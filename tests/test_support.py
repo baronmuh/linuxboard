@@ -361,6 +361,36 @@ class ImportSafetyTests(unittest.TestCase):
         self.assertEqual(batches, sorted(batches))
         self.assertGreaterEqual(len(seen), 3)
 
+    def test_failed_import_rolls_back_partial_statistics(self):
+        class FailingStore(PersonalStore):
+            def __init__(self, path):
+                super().__init__(path)
+                self.import_batches = 0
+
+            def record_event(self, lang, source, payload, ts=None, dataset_id=None, session=None):
+                if source == "import":
+                    self.import_batches += 1
+                    if self.import_batches >= 2:
+                        raise RuntimeError("simulated write failure")
+                return super().record_event(lang, source, payload, ts=ts, dataset_id=dataset_id, session=session)
+
+        failing = FailingStore(str(self.store.path) + ".failing")
+        try:
+            failing.record_event("en", "typing", {"w": {"preexisting": 2}}, ts=int(time.time()) - 100)
+            p = Path(self.tmp) / "fail.txt"
+            p.write_text("needle " * 30000, encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                import_text_file(p, "en", failing, dataset_name="fail", batch_tokens=50)
+            self.assertEqual(failing.list_datasets(), [])
+            self.assertEqual(failing.word_counts("en", "needle"), (0, 0))
+            self.assertEqual(failing.word_counts("en", "preexisting"), (0, 2))
+            self.assertEqual(failing.summary()["import_events"], 0)
+            # cache size restored after the failed import
+            row = failing.con.execute("PRAGMA cache_size").fetchone()
+            self.assertEqual(int(row[0]), -8000)
+        finally:
+            failing.close()
+
     def test_cancel_rolls_back_partial_import(self):
         p = Path(self.tmp) / "cancel.txt"
         p.write_text(("Another long calibration text with many words and repetitions. " * 1000 + "\n") * 3,

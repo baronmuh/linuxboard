@@ -14,12 +14,12 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import paths
 from .store import PersonalStore, finalize_payload
-from .tokenizer import normalize_apostrophes, WORD_RE
+from .tokenizer import SENTENCE_END, normalize_apostrophes, WORD_RE
 
 CHUNK_BYTES = 64 * 1024  # 64 KiB decoded incrementally, keeping memory bounded
 SENT_END_RE = re.compile(r"[.!?…]")
+PARTIAL_WORD_RE = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]*)?$")
 
 
 class ImportCancelled(Exception):
@@ -73,7 +73,7 @@ class _ImportBuilder:
         self._n(4, p3 + " " + p2 + " " + p1, "</s>")
         self._s("sentences")
         self._s("sentence_words", self.sent_len)
-        if ending_punct:
+        if ending_punct and any(c in SENTENCE_END for c in ending_punct):
             self._s("periods")
             if "?" in ending_punct:
                 self._s("questions")
@@ -177,7 +177,12 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     builder = _ImportBuilder(lang, batch_tokens=batch_tokens)
     ts0 = int(timestamp or time.time())
     # A larger page cache for the bulk writer cuts random B-tree spills without
-    # affecting the engine's own connections; restored before returning.
+    # affecting the engine's own connections; restored to the previous value.
+    try:
+        _row = store.con.execute("PRAGMA cache_size").fetchone()
+        orig_cache_size = int(_row[0]) if _row else -8000
+    except Exception:
+        orig_cache_size = -8000
     try:
         store.con.execute("PRAGMA cache_size=-32768")
     except Exception:
@@ -187,10 +192,11 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     batches = 0
     t0 = time.time()
     carry = ""
-    partial_word = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]*)?$")
     try:
         with open(path, "rb") as f:
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ImportCancelled()
                 raw = f.read(CHUNK_BYTES)
                 if not raw:
                     break
@@ -198,7 +204,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                 text = carry + decoder.decode(raw)
                 carry = ""
                 # Never tokenise a word that straddles two chunks.
-                m = partial_word.search(text)
+                m = PARTIAL_WORD_RE.search(text)
                 if m and m.start() > 0:
                     carry = text[m.start():]
                     text = text[:m.start()]
@@ -242,16 +248,17 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
         except Exception:
             pass
         raise
-    except Exception as exc:
+    except Exception:
+        # A failed import must never leave partial statistics or a dangling
+        # dataset behind: undo everything written so far, then report the error.
         try:
-            store.finish_dataset(dataset_id, bytes_read, builder.total_tokens, builder.total_words,
-                                 builder.total_ngrams, status="error", error=str(exc))
+            store.remove_dataset(dataset_id, progress=None)
         except Exception:
             pass
         raise
     finally:
         try:
-            store.con.execute("PRAGMA cache_size=-8000")
+            store.con.execute(f"PRAGMA cache_size={int(orig_cache_size)}")
         except Exception:
             pass
         if own_store:
