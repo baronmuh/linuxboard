@@ -186,6 +186,55 @@ class CompletionAndSpaceTests(Base):
         self.assertIn(r["commit"], ("hello", None))
         self.assertEqual(ts.buffer, "")
 
+    def test_show_predictions_after_space_setting_is_honoured(self):
+        s_true = config.validate({**self.settings,
+                                  "panel": {**self.settings["panel"],
+                                            "show_predictions_after_space": True}})
+        ts = self.session(s_true)
+        for ch in "I would like to ":
+            if ch == " ":
+                ts.handle_space()
+            else:
+                ts.handle_char(ch)
+        cands_true = [c["text"] for c in ts.ui()["candidates"]]
+        self.assertTrue(cands_true)
+        s_false = config.validate({**self.settings,
+                                   "panel": {**self.settings["panel"],
+                                             "show_predictions_after_space": False}})
+        ts2 = self.session(s_false)
+        for ch in "I would like to ":
+            if ch == " ":
+                ts2.handle_space()
+            else:
+                ts2.handle_char(ch)
+        self.assertEqual(ts2.ui()["candidates"], [])
+        self.assertEqual(ts2.ui()["preedit"], "")
+        # application-pushed surrounding text after a space must respect it too
+        ts3 = self.session(s_false)
+        ts3.sync_surrounding("I would like to ", 16, 16)
+        self.assertEqual(ts3.ui()["candidates"], [])
+        # explicitly selected next-word with Space still commits, then hides panel
+        ts4 = self.session(s_true)
+        for ch in "I would like to ":
+            if ch == " ":
+                ts4.handle_space()
+            else:
+                ts4.handle_char(ch)
+        ts4.update_settings(s_false)
+        ts4.handle_tab()
+        r = ts4.handle_space()
+        self.assertTrue(r["commit"].endswith(" "))
+        self.assertEqual(r["ui"]["candidates"], [])
+        self.assertEqual(r["ui"]["preedit"], "")
+
+    def test_surrounding_context_updates_sentence_length(self):
+        ts = self.session()
+        ts.sync_surrounding("Hello brave new world ", 22, 22)
+        self.assertEqual(ts.context_words, ["hello", "brave", "new", "world"])
+        self.assertFalse(ts.sentence_start)
+        self.assertEqual(ts.sentence_len, 4)
+        self.assertFalse(hasattr(ts, "_sentence_len"))
+
     def test_show_suggestions_off_hides_ui(self):
         s = config.validate({**self.settings, "show_suggestions": False})
         ts = self.session(s)

@@ -55,7 +55,6 @@ class TypingSession:
         self.suffix_len = 0
         self.lookup_visible = False
         self._last_surrounding: tuple[str, int, int] | None = None
-        self._suppress_refresh = False
 
     # ------------------------------------------------------------------- gate
     def _update_gate(self) -> None:
@@ -191,12 +190,15 @@ class TypingSession:
         context_changed = words != self.context_words or sstart != self.sentence_start
         if words != self.context_words:
             self.context_words = words
-            self._sentence_len = len(words)
+            self.sentence_len = len(words)
         self.sentence_start = sstart
         if context_changed and not self.buffer and self.active and not self.selection_mode:
             # The application edited committed text (Space/Backspace, a mouse
             # edit, …): refresh next-word predictions for the new context.
-            self._refresh()
+            if text[:cursor].endswith(" "):
+                self._refresh_after_space()
+            else:
+                self._refresh()
         return commit
 
     def reset(self) -> str | None:
@@ -256,6 +258,18 @@ class TypingSession:
                 self.selected_index = max(0, min(self.selected_index, len(cands) - 1))
         self.candidates = cands
         self.lookup_visible = bool(cands) and bool(self.settings.get("show_suggestions", True))
+        self._compute_preedit()
+
+    def _refresh_after_space(self) -> None:
+        """Refresh predictions after a space, honouring the panel preference."""
+        if self.settings.get("panel", {}).get("show_predictions_after_space", True):
+            self._refresh()
+            return
+        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self.candidates = []
+        self.lookup_visible = False
+        self.selection_mode = False
+        self.selected_index = -1
         self._compute_preedit()
 
     def _compute_preedit(self) -> None:
@@ -493,7 +507,7 @@ class TypingSession:
                 self.selection_mode = False
                 self.selected_index = -1
             # Auto-capitalisation at sentence start (only letters)
-            if self.sentence_start and self.settings.get("auto_capitalize", True) and ch.isalpha() and not self.buffer:
+            if self.sentence_start and self.settings.get("auto_capitalize", False) and ch.isalpha() and not self.buffer:
                 ch = ch.upper()
             if ch in "'’" and not self.buffer:
                 # Leading apostrophe (French elision typing) starts a word.
@@ -560,7 +574,7 @@ class TypingSession:
         if not self.buffer:
             # Normal space: refresh predictions for the context (the application
             # inserts the space itself).
-            self._refresh()
+            self._refresh_after_space()
             return self._result(False)
         sug = self._suggestion
         active_comp = sug.get("active_completion") if self.settings.get("autocomplete", True) \
@@ -569,7 +583,7 @@ class TypingSession:
             if self.settings.get("autocorrect", True) else None
         if active_comp is not None or active_corr is not None:
             info = self._commit_with_correction(" ")
-            self._refresh()  # next-word predictions for the new context
+            self._refresh_after_space()  # next-word predictions for the new context
             return self._result(True, info["display"] + " ")
         # No change to the word: commit typed text together with the space.
         # Committing the space ourselves (instead of letting the toolkit insert
@@ -579,7 +593,7 @@ class TypingSession:
         self._commit_raw_word(raw, record=True)
         self._simple_reset_ui()
         self.sentence_start = False
-        self._refresh()  # predictions after the space; preedit remains hidden
+        self._refresh_after_space()  # predictions after the space; preedit stays hidden
         return self._result(True, raw + " ")
 
     def handle_backspace(self) -> dict:
@@ -605,7 +619,14 @@ class TypingSession:
         self.selection_mode = False
         self.selected_index = -1
         self._clear_dead()
-        self._refresh()
+        after_space = False
+        if self._last_surrounding is not None:
+            text, cursor, _anchor = self._last_surrounding
+            after_space = text[:cursor].endswith(" ")
+        if after_space:
+            self._refresh_after_space()
+        else:
+            self._refresh()
         return self._result(False)
 
     def handle_tab(self) -> dict:
@@ -777,7 +798,7 @@ class TypingSession:
         self.sentence_len += 1
         commit = text + (" " if add_space else "")
         if add_space:
-            self._refresh()  # next-word predictions after the inserted space
+            self._refresh_after_space()  # next-word predictions after the inserted space
         else:
             self._simple_reset_ui()
         return self._result(True, commit)
