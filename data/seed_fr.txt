@@ -1,0 +1,155 @@
+Je voudrais savoir comment cela fonctionne.
+Je voudrais voir les résultats.
+Je voudrais comprendre la situation.
+Je voudrais recevoir votre avis.
+Je voudrais essayer moi-même.
+Je voudrais vous remercier pour votre aide.
+Je voudrais poser une question rapide.
+Je voudrais partager cette idée avec vous.
+Je voudrais m'assurer que tout est prêt.
+Je voudrais regarder le document.
+
+Je veux savoir ce qui s'est passé.
+Je veux voir la nouvelle version.
+Je veux comprendre le problème.
+Je veux essayer autre chose.
+Je veux que cela fonctionne correctement.
+J'ai besoin de savoir plus de choses sur le projet.
+J'ai besoin de voir le dernier rapport.
+J'ai besoin de finir cette tâche aujourd'hui.
+J'ai besoin de vérifier les paramètres d'abord.
+J'ai besoin de parler à l'équipe.
+
+Merci beaucoup pour votre aide.
+Merci de me tenir informé.
+Merci pour votre réponse rapide.
+Merci pour cette mise à jour.
+Comment allez-vous aujourd'hui ?
+Comment se passe le projet ?
+Que pensez-vous de cette idée ?
+Qu'est-ce que vous voulez dire ?
+À quelle heure êtes-vous disponible ?
+Quand voulez-vous vous rencontrer ?
+Où puis-je trouver la documentation ?
+Pourquoi cela arrive-t-il encore ?
+Pourriez-vous m'envoyer le fichier ?
+Pouvez-vous m'aider avec ce problème ?
+Pouvez-vous vérifier les détails ?
+Pouvez-vous me dire comment configurer cela ?
+Voulez-vous déjeuner avec nous ?
+Pourriez-vous jeter un œil à cela ?
+Faites-moi savoir si vous avez besoin d'autre chose.
+Dites-moi quand vous êtes disponible.
+S'il vous plaît, dites-moi ce que vous en pensez.
+Merci de m'envoyer les détails dès que possible.
+À bientôt.
+À tout à l'heure.
+Bonne journée.
+Bon week-end.
+Enchanté de faire votre connaissance.
+C'était un plaisir de discuter avec vous.
+Je suis désolé pour le retard.
+Je suis désolé d'apprendre cela.
+Je vous remercie de votre patience.
+Je suis tout à fait d'accord avec vous.
+Je pense que c'est une bonne idée.
+Je pense que c'est la meilleure solution.
+Je crois que nous pouvons faire mieux.
+J'espère que tout va bien.
+J'espère que vous allez mieux bientôt.
+J'attends votre réponse avec impatience.
+Je travaille sur ce sujet en ce moment.
+Je vous tiendrai au courant dès que possible.
+Je serai là dans quelques minutes.
+J'ai réfléchi à cette question pendant un moment.
+J'ai déjà terminé la première partie.
+Je n'ai jamais vu cela auparavant.
+Nous allons avoir besoin de plus de temps.
+Nous travaillons sur une nouvelle fonctionnalité.
+Nous devrions tester cela plus attentivement.
+Nous devons prendre une décision rapidement.
+Nous pouvons en discuter demain matin.
+Ils attendent notre réponse.
+Elle a dit qu'elle nous appellerait plus tard.
+Il veut participer à la réunion.
+Cela ne fonctionne pas comme prévu.
+Cela me semble très bien.
+Il semble que ce soit un petit problème.
+Cela ressemble à un excellent projet.
+Cela a du sens pour moi.
+C'est exactement ce dont j'avais besoin.
+C'est très important pour le projet.
+Cela pourrait prendre un peu plus de temps.
+Il y a quelques points à prendre en compte.
+Il n'y a pas lieu de s'inquiéter.
+D'un autre côté, il faut être prudent.
+Dès que possible, s'il vous plaît.
+Par exemple, nous pourrions essayer une autre approche.
+À mon avis, c'est le bon choix.
+D'ailleurs, j'aime beaucoup le nouveau design.
+Pour le moment, tout semble aller.
+Laissez-moi vérifier mon calendrier.
+Laissez-moi réfléchir un instant.
+Un instant, s'il vous plaît.
+Pas de problème.
+De rien.
+Bien sûr, je peux vous aider.
+D'accord, cela me convient.
+Absolument, faisons-le.
+Peut-être devrions-nous demander à quelqu'un d'autre.
+Probablement pas, mais cela dépend.
+Presque fini avec le rapport.
+En ce moment, je suis occupé par une autre tâche.
+La meilleure façon d'apprendre est de pratiquer.
+L'équipe de développement teste la nouvelle version.
+Le développement de cette application prend du temps.
+Nous développons des logiciels pour les utilisateurs de Linux.
+Veuillez relire le document avant vendredi.
+Veuillez confirmer votre présence par courriel.
+Je joins le fichier à ce message.
+La réunion a été déplacée à jeudi après-midi.
+Il fait très beau aujourd'hui.
+Je vais au magasin acheter du lait.
+Tu veux aller boire un café ?
+Allons nous promener dans le parc.
+Mon livre préféré est sur la table.
+Le train part à huit heures.
+J'ai encore oublié mon mot de passe.
+J'ai reçu votre message ce matin.
+Je dois partir maintenant, mais je reviens vite.
+Nous devons rester en contact.
+Ce fut un plaisir de travailler avec vous.
+Cordialement,
+Bien cordialement,
+Madame, Monsieur,
+Bonjour à tous,
+Bonjour,
+Bonsoir,
+Bonne nuit,
+Bienvenue dans l'équipe.
+Félicitations pour votre nouveau poste !
+Joyeux anniversaire !
+Merci infiniment pour tout.
+Je vous en suis très reconnaissant.
+C'est très gentil de votre part.
+Excusez-moi, pourriez-vous répéter ?
+Je n'ai pas bien compris, désolé.
+Pourriez-vous parler un peu plus lentement ?
+Comment dit-on cela en anglais ?
+Que signifie ce mot ?
+J'apprends une nouvelle langue.
+Je pratique la dactylographie tous les jours.
+La petite phrase sert à tester le clavier.
+Le moteur de prédiction propose le mot suivant.
+Le panneau de suggestions apparaît au-dessus du curseur.
+Appuyez sur la barre d'espace pour accepter la complétion.
+L'application de configuration reste simple et claire.
+Je résume la réunion en quelques mots.
+Un résumé de la réunion sera envoyé demain.
+Il a résumé le document pour l'équipe.
+Nous résumons les résultats dans ce rapport.
+Les données restent sur votre ordinateur.
+J'ai résumé le rapport pour la réunion.
+J'ai résumé les points importants.
+J'ai résumé le document en une page.
+J'ai résumé la situation pour l'équipe.

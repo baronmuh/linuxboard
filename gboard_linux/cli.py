@@ -1,0 +1,443 @@
+"""Command line companion for Gboard for Linux.
+
+Everything the configuration GUI can do is also available here, which makes the
+assistant scriptable (desktop-environment custom shortcuts, shell scripts,
+session startup hooks).  No X server is required except for ``tray``.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import config, paths
+
+
+# --------------------------------------------------------------------- helpers
+def _fmt_time(ts: int) -> str:
+    if not ts:
+        return "never"
+    delta = max(0, int(time.time()) - int(ts))
+    if delta < 60:
+        return "just now"
+    if delta < 3600:
+        return f"{delta // 60} min ago"
+    if delta < 86400:
+        return f"{delta // 3600} h ago"
+    if delta < 86400 * 30:
+        return f"{delta // 86400} d ago"
+    return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+
+def _rel(ts: int) -> str:
+    return _fmt_time(ts)
+
+
+def autostart_apply(enabled: bool) -> Path:
+    """Create or remove the XDG autostart entry (used by GUI and CLI)."""
+    p = paths.autostart_path()
+    if enabled:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        launcher = shutil.which("gboard")
+        if launcher:
+            exec_line = launcher
+        else:
+            exec_line = f"{sys.executable} -m gboard_linux.cli"
+        content = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Gboard for Linux\n"
+            "Comment=Typing assistant tray indicator\n"
+            f"Exec={exec_line} tray\n"
+            "Icon=input-keyboard\n"
+            "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+            "Categories=Utility;\n"
+        )
+        p.write_text(content, encoding="utf-8")
+        try:
+            os.chmod(p, 0o644)
+        except OSError:
+            pass
+    else:
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
+    return p
+
+
+def set_enabled(value: bool) -> dict:
+    return config.update_settings(lambda s: s.__setitem__("enabled", bool(value)))
+
+
+def toggle_enabled() -> dict:
+    return config.update_settings(lambda s: s.__setitem__("enabled", not bool(s.get("enabled", True))))
+
+
+def set_private(value: bool) -> dict:
+    return config.update_settings(lambda s: s.__setitem__("private_mode", bool(value)))
+
+
+def toggle_private() -> dict:
+    return config.update_settings(lambda s: s.__setitem__("private_mode", not bool(s.get("private_mode", False))))
+
+
+# ------------------------------------------------------------------- commands
+def cmd_status(args) -> int:
+    s = config.load_settings()
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        summary = st.summary()
+    except Exception:
+        summary = {}
+    finally:
+        st.close()
+    info = {
+        "enabled": s["enabled"],
+        "private_mode": s["private_mode"],
+        "languages": s["languages"],
+        "primary_language": s["primary_language"],
+        "engine": "gboard" if _ibus_engine() == "gboard" else "not selected",
+        "settings_file": str(paths.settings_path()),
+        "data_file": str(paths.db_path()),
+        "learned": {k: summary.get(k) for k in ("words", "ngrams", "typing_events", "import_events",
+                                                  "manual_words", "blocked_words")},
+    }
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
+    state = "on" if info["enabled"] else "off"
+    print(f"Assistant: {state}{' (private mode)' if info['private_mode'] else ''}")
+    print(f"Languages: {', '.join(info['languages'])}  (primary: {info['primary_language']})")
+    print(f"IBus engine: {info['engine']}")
+    l = info["learned"]
+    print(f"Learned: {l['words']} words, {l['ngrams']} phrases, {l['typing_events']} typing events, "
+          f"{l['import_events']} imported batches, {l['manual_words']} manual words, "
+          f"{l['blocked_words']} blocked words")
+    return 0
+
+
+def _ibus_engine() -> str:
+    exe = shutil.which("ibus")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "engine"], capture_output=True, text=True, timeout=2)
+        lines = [x.strip() for x in out.stdout.splitlines() if x.strip() and "machine-id" not in x]
+        return lines[-1] if lines else None
+    except Exception:
+        return None
+
+
+def cmd_enable(args) -> int:
+    set_enabled(True); print("Assistant enabled"); return 0
+
+
+def cmd_disable(args) -> int:
+    set_enabled(False); print("Assistant disabled"); return 0
+
+
+def cmd_toggle(args) -> int:
+    s = toggle_enabled()
+    print("Assistant enabled" if s["enabled"] else "Assistant disabled")
+    return 0
+
+
+def cmd_private(args) -> int:
+    if args.state == "toggle":
+        s = toggle_private()
+    else:
+        s = set_private(args.state == "on")
+    print("Private mode on (predictions stay on, nothing is learned)" if s["private_mode"]
+          else "Private mode off")
+    return 0
+
+
+def _parse_duration(text: str) -> float:
+    text = text.strip().lower()
+    units = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
+    for suf in sorted(units, key=len, reverse=True):
+        if text.endswith(suf):
+            num = text[:-len(suf)].strip()
+            if not num:
+                break
+            return float(num) * units[suf]
+    return float(text)
+
+
+def cmd_forget(args) -> int:
+    from .store import PersonalStore
+    seconds = _parse_duration(args.period) if not args.custom else _parse_duration(args.custom)
+    if args.minutes is not None:
+        seconds = float(args.minutes) * 60
+    if seconds <= 0:
+        print("Duration must be positive", file=sys.stderr)
+        return 2
+    st = PersonalStore()
+    try:
+        res = st.forget_recent(seconds=seconds)
+    finally:
+        st.close()
+    label = _duration_label(seconds)
+    print(f"Forgot learning from the last {label}: removed {res.get('events', 0)} events; "
+          f"restored {res.get('words', 0)} word statistics; {res.get('ngrams', 0)} phrase entries; "
+          f"{res.get('corrections', 0)} correction adjustments")
+    return 0
+
+
+def _duration_label(seconds: float) -> str:
+    if seconds % 3600 == 0:
+        return f"{int(seconds // 3600)} h"
+    if seconds % 60 == 0:
+        return f"{int(seconds // 60)} min"
+    return f"{seconds:g} s"
+
+
+def cmd_import(args) -> int:
+    from .importer import import_text_file
+    from .store import PersonalStore
+    path = Path(args.file).expanduser()
+    if not path.exists():
+        print(f"File not found: {path}", file=sys.stderr)
+        return 2
+    st = PersonalStore()
+    last = {"t": time.time()}
+
+    def progress(d: dict):
+        now = time.time()
+        total = max(1, int(d.get("total", 0)))
+        done = int(d.get("bytes", 0))
+        if now - last["t"] >= 0.5 or d.get("stage") == "done":
+            pct = 100.0 if not total else min(100.0, done * 100.0 / total)
+            print(f"\rImporting: {pct:5.1f}%  {int(d.get('tokens', 0)):,} tokens  "
+                  f"batch {int(d.get('batch', 0))}", end="", flush=True, file=sys.stderr)
+            last["t"] = now
+
+    try:
+        res = import_text_file(path, args.lang, st, progress=None if args.quiet else progress,
+                               dataset_name=args.name)
+    finally:
+        st.close()
+    print(f"\nImported {path.name} ({args.lang}) as “{res.get('name', path.name)}”: "
+          f"{int(res.get('tokens', 0)):,} tokens, {res.get('batches', 0)} batches, "
+          f"{res.get('seconds', 0)} s, {res.get('tokens_per_second', 0):,} tokens/s, "
+          f"{res.get('bytes', 0) / 1e6:.1f} MB",
+          file=sys.stderr if not args.quiet else sys.stdout)
+    return 0
+
+
+def cmd_datasets(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        action = getattr(args, "action", None) or "list"
+        ds = st.list_datasets()
+        if action == "list":
+            if not ds:
+                print("No imported datasets")
+            for d in ds:
+                print(f"#{d['id']}  {d['name']}  [{d['lang']}]  {d.get('tokens', 0):,} tokens  "
+                      f"{d.get('bytes', 0) / 1e6:.1f} MB  {time.strftime('%Y-%m-%d %H:%M', time.localtime(d['imported_at']))}")
+            return 0
+        if action == "remove":
+            res = st.remove_dataset(int(args.id))
+            print(f"Removed dataset #{args.id}: rolled back {res.get('events', 0)} learning events")
+            return 0
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_word(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        lang = args.lang
+        w = args.word.strip()
+        if args.action == "add":
+            st.add_manual_word(lang, w)
+            print(f"Added {w!r} to the {lang} personal dictionary")
+        elif args.action == "remove":
+            st.remove_manual_word(lang, w)
+            print(f"Removed {w!r} from the {lang} personal dictionary")
+        elif args.action == "block":
+            st.block_word(lang, w)
+            print(f"Blocked {w!r} ({lang}) from predictions and learning")
+        elif args.action == "unblock":
+            st.unblock_word(lang, w)
+            print(f"Unblocked {w!r} ({lang})")
+        elif args.action == "reset":
+            ok = st.reset_word_statistics(lang, w)
+            print(f"Reset learned statistics for {w!r}" if ok else f"No learned statistics for {w!r}")
+        elif args.action == "delete":
+            res = st.delete_words(lang, [w], block=args.block)
+            print(f"Deleted {w!r}: {res}")
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_search(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        rows = st.search_vocabulary(args.query, lang=args.lang, sort=args.sort, limit=args.limit)
+        for r in rows:
+            flags = []
+            if r.get("manual"):
+                flags.append("manual")
+            if r.get("blocked"):
+                flags.append("blocked")
+            print(f"{r['word']}\t{r['lang']}\ttotal {r.get('total', 0)} "
+                  f"(typing {r.get('learn_count', 0)}, imported {r.get('import_count', 0)})\t"
+                  f"last {_fmt_time(r.get('last_used', 0))}" + ("\t" + ",".join(flags) if flags else ""))
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_export_model(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        st.export_to(args.path)
+        print(f"Personal model exported to {args.path} ({os.path.getsize(args.path) / 1024:.0f} KB)")
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_import_model(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        res = st.import_from(args.path)
+        print(f"Personal model imported from {args.path}: {res}")
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_reset(args) -> int:
+    from .store import PersonalStore
+    st = PersonalStore()
+    try:
+        st.reset_learning(keep_manual=not args.drop_manual, keep_blocked=not args.drop_blocked)
+        print("All learned statistics were reset" + (" (manual words kept)" if not args.drop_manual else ""))
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_autostart(args) -> int:
+    p = autostart_apply(not args.off)
+    config.update_settings(lambda s: s.__setitem__("start_at_login", not args.off))
+    print(("Autostart enabled: " if not args.off else "Autostart disabled: ") + str(p))
+    return 0
+
+
+def cmd_settings(args) -> int:
+    s = config.load_settings()
+    if args.json:
+        print(json.dumps(s, ensure_ascii=False, indent=2))
+        return 0
+    print(json.dumps(s, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_set(args) -> int:
+    def mut(s):
+        config.set_dotted(s, args.key, _coerce(args.value))
+    s = config.update_settings(mut)
+    print(f"{args.key} = {config.get_dotted(s, args.key)}")
+    return 0
+
+
+def _coerce(v: str):
+    low = v.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+def cmd_gui(args) -> int:
+    from .gui import main as gui_main
+    argv = ["--page", args.page] if getattr(args, "page", None) else []
+    return gui_main(argv)
+
+
+def cmd_tray(args) -> int:
+    from .tray import main as tray_main
+    return tray_main([])
+
+
+def cmd_doctor(args) -> int:
+    """Print a compact health report (useful when filing/installing)."""
+    s = config.load_settings()
+    print("Gboard for Linux health check")
+    print(f"  settings: {paths.settings_path()} ({'OK' if paths.settings_path().exists() else 'defaults'})")
+    print(f"  personal data: {paths.db_path()} ({'OK' if paths.db_path().exists() else 'not created yet'})")
+    print(f"  base models: {paths.base_model_dir()} -> " + ", ".join(
+        f"{p.name} ({p.stat().st_size / 1e6:.1f} MB)" for p in sorted(paths.base_model_dir().glob("base_*.db"))))
+    print(f"  IBus engine selected: {_ibus_engine() or 'none'}")
+    print(f"  enabled={s['enabled']} private={s['private_mode']} languages={s['languages']}")
+    print(f"  autostart file: {paths.autostart_path()} ({'present' if paths.autostart_path().exists() else 'absent'})")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="gboard", description="Gboard for Linux typing assistant")
+    sub = p.add_subparsers(dest="command", required=True)
+    sp = sub.add_parser("status", help="show state and learned statistics"); sp.add_argument("--json", action="store_true"); sp.set_defaults(func=cmd_status)
+    sp = sub.add_parser("enable", help="enable assistance"); sp.set_defaults(func=cmd_enable)
+    sp = sub.add_parser("disable", help="disable assistance"); sp.set_defaults(func=cmd_disable)
+    sp = sub.add_parser("toggle", help="toggle assistance"); sp.set_defaults(func=cmd_toggle)
+    sp = sub.add_parser("private", help="private typing mode"); sp.add_argument("state", choices=["on", "off", "toggle"], default="toggle", nargs="?"); sp.set_defaults(func=cmd_private)
+    sp = sub.add_parser("forget", help="undo learning from a recent time window")
+    sp.add_argument("period", nargs="?", default="15m", help="e.g. 5m, 15m, 30m, 60m, 2h (default 15m)")
+    sp.add_argument("--custom", help="custom duration, e.g. 7m or 90s")
+    sp.add_argument("--minutes", type=float, help="custom duration in minutes")
+    sp.set_defaults(func=cmd_forget)
+    sp = sub.add_parser("import", help="import a .txt training file"); sp.add_argument("file"); sp.add_argument("--lang", choices=["en", "fr"], default="en"); sp.add_argument("--name"); sp.add_argument("--quiet", action="store_true"); sp.set_defaults(func=cmd_import)
+    sp = sub.add_parser("datasets", help="manage imported datasets"); dsub = sp.add_subparsers(dest="action")
+    dsub.add_parser("list"); rm = dsub.add_parser("remove"); rm.add_argument("id", type=int); sp.set_defaults(func=cmd_datasets)
+    sp = sub.add_parser("word", help="personal dictionary / learned vocabulary"); sp.add_argument("action", choices=["add", "remove", "block", "unblock", "reset", "delete"]); sp.add_argument("word"); sp.add_argument("--lang", choices=["en", "fr"], default="en"); sp.add_argument("--block", action="store_true"); sp.set_defaults(func=cmd_word)
+    sp = sub.add_parser("search", help="search learned vocabulary"); sp.add_argument("query", nargs="?", default=""); sp.add_argument("--lang", choices=["en", "fr", ""], default=""); sp.add_argument("--sort", choices=["recent", "freq", "alpha"], default="recent"); sp.add_argument("--limit", type=int, default=50); sp.set_defaults(func=cmd_search)
+    sp = sub.add_parser("export-model", help="export the personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_export_model)
+    sp = sub.add_parser("import-model", help="import a personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_import_model)
+    sp = sub.add_parser("reset", help="reset all learned statistics"); sp.add_argument("--drop-manual", action="store_true"); sp.add_argument("--drop-blocked", action="store_true"); sp.set_defaults(func=cmd_reset)
+    sp = sub.add_parser("autostart", help="enable/disable start at login"); sp.add_argument("--off", action="store_true"); sp.set_defaults(func=cmd_autostart)
+    sp = sub.add_parser("settings", help="dump settings JSON"); sp.add_argument("--json", action="store_true"); sp.set_defaults(func=cmd_settings)
+    sp = sub.add_parser("set", help="change one setting, e.g. gboard set autocorrect false"); sp.add_argument("key"); sp.add_argument("value"); sp.set_defaults(func=cmd_set)
+    sp = sub.add_parser("gui", help="open the configuration application"); sp.add_argument("--page", help="open a specific page (assistant, suggestions, appearance, learning, dictionary, vocabulary, training, applications, shortcuts, advanced)"); sp.set_defaults(func=cmd_gui)
+    sp = sub.add_parser("tray", help="run the system tray indicator"); sp.set_defaults(func=cmd_tray)
+    sp = sub.add_parser("doctor", help="diagnostics"); sp.set_defaults(func=cmd_doctor)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except BrokenPipeError:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

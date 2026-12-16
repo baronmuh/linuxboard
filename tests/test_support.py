@@ -1,0 +1,304 @@
+"""Tests for shortcuts, exclusions, configuration validation, CLI and import safety."""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout, redirect_stderr
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from gboard_linux import cli, config, hotkeys, paths  # noqa: E402
+from gboard_linux.apps import app_excluded  # noqa: E402
+from gboard_linux.importer import ImportCancelled, import_text_file  # noqa: E402
+from gboard_linux.store import PersonalStore  # noqa: E402
+
+
+class HotkeyTests(unittest.TestCase):
+    def test_parse_and_normalize(self):
+        mods, key = hotkeys.parse("<Control><Alt>g")
+        self.assertEqual(mods, frozenset({"control", "alt"}))
+        self.assertEqual(key, "g")
+        self.assertEqual(hotkeys.normalize("<alt><ctrl>G"), "<Control><Alt>g")
+        self.assertEqual(hotkeys.normalize("<Primary><Shift>space"), "<Control><Shift>space")
+        self.assertEqual(hotkeys.normalize("<Super>k"), "<Super>k")
+
+    def test_invalid_specs(self):
+        for bad in ("", "<Control>", "<Hyper>a", "gg", "<Control><Alt>", "<Control>++", "<Control>returnx"):
+            with self.assertRaises(ValueError, msg=bad):
+                hotkeys.parse(bad)
+        # uppercase single-letter shortcuts are valid and normalize to lowercase
+        self.assertEqual(hotkeys.normalize("<Control>G"), "<Control>g")
+
+    def test_matches_requires_exact_modifiers(self):
+        p = hotkeys.parse("<Control><Alt>g")
+        self.assertTrue(hotkeys.matches(p, {"control", "alt"}, "g", "g"))
+        self.assertTrue(hotkeys.matches(p, {"control", "alt"}, "G", "g"))
+        self.assertFalse(hotkeys.matches(p, {"control"}, "g", "g"))
+        self.assertFalse(hotkeys.matches(p, {"control", "alt", "shift"}, "g", "g"))
+        self.assertFalse(hotkeys.matches(p, {"control", "alt"}, "h", "h"))
+        sp = hotkeys.parse("<Control>space")
+        self.assertTrue(hotkeys.matches(sp, {"control"}, "space", " "))
+        self.assertTrue(hotkeys.matches(sp, {"control"}, "space", None))
+        self.assertFalse(hotkeys.matches(sp, {"control"}, "g", "g"))
+        self.assertTrue(hotkeys.matches(hotkeys.parse("<Control><Alt>G"), {"control", "alt"}, "g", None))
+        # keypad variants map to the base key
+        self.assertTrue(hotkeys.matches(hotkeys.parse("<Control>kp_1"), {"control"}, "KP_1", None))
+        self.assertTrue(hotkeys.matches(hotkeys.parse("F5"), set(), "F5", None))
+
+
+class ExclusionRuleTests(unittest.TestCase):
+    def test_blacklist_matching(self):
+        s = {"exclusions": {"mode": "blacklist", "apps": ["code", "org.gnome.Terminal"]}}
+        self.assertTrue(app_excluded(s, {"code", "python3"}))
+        self.assertTrue(app_excluded(s, {"org.gnome.Terminal"}))
+        self.assertFalse(app_excluded(s, {"firefox"}))
+        self.assertFalse(app_excluded(s, None))  # unknown app: allow in blacklist mode
+
+    def test_whitelist_matching_fails_closed(self):
+        s = {"exclusions": {"mode": "whitelist", "apps": ["org.gnome.TextEditor"]}}
+        self.assertFalse(app_excluded(s, {"org.gnome.TextEditor"}))
+        self.assertTrue(app_excluded(s, {"firefox"}))
+        self.assertTrue(app_excluded(s, None))  # unknown app: never assist in whitelist mode
+
+    def test_prefix_matching_for_gtk_application_ids(self):
+        s = {"exclusions": {"mode": "blacklist", "apps": ["org.gnome.nautilus"]}}
+        self.assertTrue(app_excluded(s, {"org.gnome.nautilus"}))
+        self.assertTrue(app_excluded(s, {"org.gnome.nautilus-desktop"}))
+        self.assertFalse(app_excluded(s, {"org.gnome.nautilusx"}))
+
+
+class ConfigTests(unittest.TestCase):
+    def test_defaults_are_sane(self):
+        s = config.validate({})
+        self.assertEqual(s["languages"], ["en"])
+        self.assertEqual(s["primary_language"], "en")
+        self.assertTrue(s["enabled"])
+        self.assertFalse(s["private_mode"])
+        self.assertTrue(s["autocorrect"])
+        self.assertEqual(s["max_suggestions"], 5)
+        self.assertEqual(s["panel"]["position"], "above")
+        self.assertEqual(s["panel"]["mode"], "auto")
+        self.assertEqual(s["shortcuts"]["toggle"], "<Control><Alt>g")
+
+    def test_validation_clamps_and_repairs(self):
+        s = config.validate({"languages": ["de", "fr", "fr"], "primary_language": "de",
+                             "max_suggestions": 99, "autocorrect_threshold": 5,
+                             "panel": {"position": "left", "size": "huge", "mode": "bogus"},
+                             "learning": {"history_days": -1},
+                             "exclusions": {"mode": "weird", "apps": [" x ", ""]},
+                             "advanced": {"min_word_length_completion": 0}})
+        self.assertEqual(s["languages"], ["fr"])
+        self.assertEqual(s["primary_language"], "fr")
+        self.assertEqual(s["max_suggestions"], 5)
+        self.assertTrue(0.05 <= s["autocorrect_threshold"] <= 0.99)
+        self.assertEqual(s["panel"]["position"], "above")
+        self.assertEqual(s["panel"]["size"], "normal")
+        self.assertEqual(s["panel"]["mode"], "auto")
+        self.assertEqual(s["learning"]["history_days"], 0)
+        self.assertEqual(s["exclusions"]["mode"], "blacklist")
+        self.assertEqual(s["exclusions"]["apps"], ["x"])
+        self.assertEqual(s["advanced"]["min_word_length_completion"], 1)
+
+    def test_partial_merge_preserves_nested_defaults(self):
+        s = config.validate({"panel": {"size": "large"}, "learning": {"learn_words": False}})
+        self.assertEqual(s["panel"]["size"], "large")
+        self.assertEqual(s["panel"]["position"], "above")  # nested default kept
+        self.assertTrue(s["learning"]["enabled"])
+        self.assertFalse(s["learning"]["learn_words"])
+        self.assertTrue(s["learning"]["learn_context"])
+
+
+class CliAndAutostartTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="gbcli-")
+        self._old_env = {k: os.environ.get(k) for k in ("GBOARD_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")}
+        os.environ["GBOARD_HOME"] = self.tmp
+
+    def tearDown(self):
+        for k, v in self._old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_toggle_private_and_status(self):
+        code, out, _ = self.run_cli("status", "--json")
+        self.assertEqual(code, 0)
+        self.assertIn('"enabled": true', out)
+        self.run_cli("disable")
+        self.assertFalse(config.load_settings()["enabled"])
+        self.run_cli("toggle")
+        self.assertTrue(config.load_settings()["enabled"])
+        self.run_cli("private", "on")
+        self.assertTrue(config.load_settings()["private_mode"])
+        self.run_cli("private", "toggle")
+        self.assertFalse(config.load_settings()["private_mode"])
+        code, out, _ = self.run_cli("status")
+        self.assertIn("Assistant: on", out)
+
+    def test_set_coercion(self):
+        self.run_cli("set", "autocorrect", "false")
+        self.assertFalse(config.load_settings()["autocorrect"])
+        self.run_cli("set", "max_suggestions", "3")
+        self.assertEqual(config.load_settings()["max_suggestions"], 3)
+        self.run_cli("set", "advanced.personal_boost", "3.5")
+        s = config.load_settings()
+        self.assertEqual(s["advanced"]["personal_boost"], 3.5)
+
+    def test_word_management_and_forget(self):
+        self.run_cli("word", "add", "photobioreactor", "--lang", "en")
+        self.run_cli("word", "block", "badword", "--lang", "fr")
+        st = PersonalStore()
+        try:
+            self.assertIn("photobioreactor", st.manual_words("en"))
+            self.assertIn("badword", st.blocked_set("fr"))
+        finally:
+            st.close()
+        code, out, _ = self.run_cli("forget", "15m")
+        self.assertEqual(code, 0)
+        self.assertIn("last 15 min", out)
+
+    def test_import_command_updates_word_and_dataset(self):
+        p = Path(self.tmp) / "train.txt"
+        p.write_text("The photobioreactor calibration is precise.\n" * 100, encoding="utf-8")
+        code, out, err = self.run_cli("import", str(p), "--lang", "en", "--name", "my-notes", "--quiet")
+        self.assertEqual(code, 0)
+        self.assertIn("Imported train.txt", out)
+        st = PersonalStore()
+        try:
+            self.assertGreater(st.word_counts("en", "photobioreactor")[0], 0)
+            ds = st.list_datasets()
+            self.assertEqual(len(ds), 1)
+            self.assertEqual(ds[0]["name"], "my-notes")
+            did = ds[0]["id"]
+        finally:
+            st.close()
+        code, out, _ = self.run_cli("datasets", "remove", str(did))
+        self.assertEqual(code, 0)
+        self.assertIn("Removed dataset", out)
+        st = PersonalStore()
+        try:
+            self.assertEqual(st.word_counts("en", "photobioreactor"), (0, 0))
+            self.assertEqual(st.list_datasets(), [])
+        finally:
+            st.close()
+
+    def test_export_and_import_model(self):
+        st = PersonalStore()
+        st.add_manual_word("en", "exportword")
+        st.close()
+        dest = Path(self.tmp) / "backup.gboard"
+        code, out, _ = self.run_cli("export-model", str(dest))
+        self.assertEqual(code, 0)
+        self.assertTrue(dest.exists())
+        self.run_cli("word", "remove", "exportword", "--lang", "en")
+        st = PersonalStore()
+        self.assertNotIn("exportword", st.manual_words("en"))
+        st.close()
+        self.run_cli("import-model", str(dest))
+        st = PersonalStore()
+        self.assertIn("exportword", st.manual_words("en"))
+        st.close()
+
+    def test_autostart_file_lifecycle(self):
+        self.run_cli("autostart")
+        ap = paths.autostart_path()
+        self.assertTrue(ap.exists())
+        text = ap.read_text()
+        self.assertIn("Exec=", text)
+        self.assertIn("tray", text)
+        self.assertTrue(config.load_settings()["start_at_login"])
+        self.run_cli("autostart", "--off")
+        self.assertFalse(ap.exists())
+        self.assertFalse(config.load_settings()["start_at_login"])
+
+    def test_doctor_runs(self):
+        code, out, _ = self.run_cli("doctor")
+        self.assertEqual(code, 0)
+        self.assertIn("Gboard for Linux health check", out)
+        self.assertIn("base_en.db", out)
+
+
+class ImportSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="gbimp-")
+        self._home = os.environ.get("GBOARD_HOME")
+        os.environ["GBOARD_HOME"] = self.tmp
+        self.store = PersonalStore()
+
+    def tearDown(self):
+        self.store.close()
+        if self._home is None:
+            os.environ.pop("GBOARD_HOME", None)
+        else:
+            os.environ["GBOARD_HOME"] = self._home
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_import_progress_is_incremental_by_batch(self):
+        p = Path(self.tmp) / "big.txt"
+        p.write_text(("Generic sentence about calibration and measurement. " * 2000 + "\n") * 3,
+                     encoding="utf-8")
+        seen = []
+        res = import_text_file(p, "en", self.store, progress=lambda d: seen.append(dict(d)),
+                               batch_tokens=3000)
+        self.assertGreater(res["batches"], 3)
+        self.assertEqual([d["stage"] for d in seen][-1], "done")
+        self.assertEqual(seen[-1]["bytes"], seen[-1]["total"])
+        # batches are monotonic and there is more than one progress callback
+        batches = [d["batch"] for d in seen]
+        self.assertEqual(batches, sorted(batches))
+        self.assertGreaterEqual(len(seen), 3)
+
+    def test_cancel_rolls_back_partial_import(self):
+        p = Path(self.tmp) / "cancel.txt"
+        p.write_text(("Another long calibration text with many words and repetitions. " * 1000 + "\n") * 3,
+                     encoding="utf-8")
+        before_words = self.store.word_counts("en", "calibration")
+        seen = []
+        def progress(d):
+            seen.append(d)
+            if d["batch"] >= 1:
+                import threading
+                ev.set()
+        import threading
+        ev = threading.Event()
+        with self.assertRaises(ImportCancelled):
+            import_text_file(p, "en", self.store, progress=progress, cancel_event=ev, batch_tokens=1000)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(self.store.list_datasets(), [])
+        self.assertEqual(self.store.word_counts("en", "calibration"), before_words)
+        self.assertFalse(self.store.con.execute(
+            "SELECT 1 FROM events WHERE dataset_id IS NOT NULL").fetchone())
+
+    def test_import_uses_supplied_timestamp_and_last_used(self):
+        p = Path(self.tmp) / "old.txt"
+        p.write_text("Old imported knowledge about spectroscopy.\n" * 10, encoding="utf-8")
+        old_ts = int(time.time()) - 7200
+        import_text_file(p, "en", self.store, timestamp=old_ts)
+        imp, learn = self.store.word_counts("en", "spectroscopy")
+        self.assertGreater(imp, 0)
+        ts = self.store.con.execute(
+            "SELECT MIN(ts), MAX(ts) FROM events WHERE source='import'").fetchone()
+        self.assertEqual(ts[0], old_ts)
+        self.assertEqual(ts[1], old_ts)
+        self.store.forget_recent(seconds=300)
+        # old import is outside the window and must stay
+        self.assertGreater(self.store.word_counts("en", "spectroscopy")[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

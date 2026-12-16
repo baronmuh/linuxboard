@@ -1,0 +1,175 @@
+I would like to know more about this.
+I would like to see the results.
+I would like to understand how it works.
+I would like to receive your feedback.
+I would like to try it myself.
+I would like to thank you for your help.
+I would like to ask a quick question.
+I would like to share this idea with you.
+I would like to make sure everything is ready.
+I would like to have a look at the document.
+
+I want to know what happened.
+I want to see the new version.
+I want to understand the problem.
+I want to try something different.
+I want to make this work properly.
+I need to know more about the project.
+I need to see the latest report.
+I need to finish this task today.
+I need to check the settings first.
+I need to talk to the team.
+
+Thank you very much for your help.
+Thank you for letting me know.
+Thank you for your quick reply.
+Thanks a lot for the update.
+How are you doing today?
+How are things going with the project?
+What do you think about this idea?
+What do you mean by that?
+What time would work for you?
+When would you like to meet?
+Where can I find the documentation?
+Why does this happen again?
+Could you please send me the file?
+Could you help me with this issue?
+Can you please check the details?
+Can you tell me how to configure it?
+Would you like to join us for lunch?
+Would you mind taking a look at this?
+Let me know if you need anything else.
+Let me know when you are available.
+Please let me know what you think.
+Please send me the details as soon as possible.
+See you soon.
+Talk to you later.
+Have a nice day.
+Have a great weekend.
+Nice to meet you.
+It was nice talking to you.
+I am sorry for the delay.
+I am sorry to hear that.
+I appreciate your patience.
+I completely agree with you.
+I think that is a good idea.
+I think this is the best solution.
+I believe we can do better.
+I hope everything goes well.
+I hope you feel better soon.
+I am looking forward to hearing from you.
+I am working on it right now.
+I will let you know as soon as possible.
+I will be there in a few minutes.
+I have been thinking about this for a while.
+I have already finished the first part.
+I have not seen that before.
+We are going to need more time.
+We are working on a new feature.
+We should probably test this more carefully.
+We need to make a decision soon.
+We can discuss it tomorrow morning.
+They are waiting for our answer.
+She said she would call us later.
+He wants to join the meeting.
+It is not working as expected.
+It looks really good to me.
+It seems to be a small problem.
+That sounds like a great plan.
+That makes sense to me.
+That is exactly what I needed.
+This is very important for the project.
+This could take a little longer.
+There are a few things to consider.
+There is no need to worry.
+On the other hand, we should be careful.
+As soon as possible, please.
+For example, we could try another approach.
+In my opinion, this is the right choice.
+By the way, I really like the new design.
+At the moment, everything seems fine.
+Let me check my calendar.
+Let me think about it.
+Just a moment, please.
+One moment, please.
+No problem at all.
+You are welcome.
+Of course, I can help with that.
+Sure, that works for me.
+Absolutely, let us do it.
+Maybe we should ask someone else.
+Probably not, but it depends.
+Almost done with the report.
+Right now I am busy with another task.
+The best way to learn is to practice.
+The development team is testing the new build.
+The development of this application takes time.
+We develop software for Linux desktop users.
+Please review the document before Friday.
+Please confirm your attendance by email.
+I am attaching the file to this message.
+The meeting has been moved to Thursday afternoon.
+The weather is really nice today.
+I am going to the store to buy some milk.
+Do you want to grab a coffee?
+Let us go for a walk in the park.
+My favorite book is on the table.
+The train leaves at eight o'clock.
+I forgot my password again.
+I received your message this morning.
+I have to go now, but I will be back soon.
+We should keep in touch.
+It was a pleasure working with you.
+Best regards,
+Kind regards,
+Dear team,
+Hi everyone,
+Good morning,
+Good afternoon,
+Good evening,
+Good night,
+Welcome to the team.
+Congratulations on your new job!
+Happy birthday!
+Thank you so much for everything.
+I really appreciate it.
+That is very kind of you.
+Excuse me, could you repeat that?
+I did not catch that, sorry.
+Could you speak a little slower, please?
+How do you say this in French?
+What does this word mean?
+I am learning a new language.
+I practice typing every day.
+The quick brown fox jumps over the lazy dog.
+The prediction engine suggests the next word.
+The suggestion panel appears above the cursor.
+Press the space bar to accept the completion.
+The configuration application keeps everything simple.
+Your data stays on your computer.
+Software development is a team effort.
+The development of new features takes time.
+We care about development quality and performance.
+Development requires patience and attention to detail.
+The development process starts with a clear plan.
+Our development team meets every Monday morning.
+Good development practices prevent many bugs.
+The development environment is ready to use.
+This project is in active development.
+The development roadmap was shared with everyone.
+Development work continues until the release date.
+We use version control for all development.
+The development branch contains the latest changes.
+Thanks to everyone involved in the development.
+Development costs have decreased this year.
+The next development milestone is next month.
+Open source development welcomes new contributors.
+The development documentation is easy to follow.
+He works in research and development.
+She leads the development of the mobile application.
+I would like to know when it will be ready.
+I would like to see how it works in practice.
+I would like to understand your point of view.
+I would like to know your opinion on this.
+I would like to see you again soon.
+I would like to understand what went wrong.

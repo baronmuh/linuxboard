@@ -1,0 +1,1092 @@
+"""Personal language model: SQLite store with a reversible learning ledger.
+
+Design notes
+------------
+* The bundled base dictionaries/models are read-only.  Everything the user
+  teaches the assistant lives in ``personal.db`` and can be deleted, exported or
+  rolled back without touching the standard dictionary.
+* Every learning commit is stored twice: as materialised counters (fast reads)
+  and as a small delta record in ``events`` (fast, exact rollback).  No raw
+  sentences or typing transcripts are stored; an event only carries the model
+  keys and count changes it produced.
+* Imported datasets are recorded as ``source='import'`` events, so time-based
+  forgetting (which only reverses ``source='typing'`` events) never destroys
+  imported knowledge.  Removing a dataset removes its events and replays the
+  remaining events for that language to rebuild exact statistics.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sqlite3
+import threading
+import time
+import zlib
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+from . import paths
+
+SCHEMA_VERSION = 3
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(
+    key TEXT PRIMARY KEY, value TEXT
+);
+CREATE TABLE IF NOT EXISTS words(
+    lang TEXT NOT NULL, word TEXT NOT NULL,
+    import_count INTEGER NOT NULL DEFAULT 0,
+    learn_count INTEGER NOT NULL DEFAULT 0,
+    first_seen INTEGER NOT NULL DEFAULT 0,
+    last_used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, word)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS words_lang_last ON words(lang, last_used);
+CREATE TABLE IF NOT EXISTS ngrams(
+    lang TEXT NOT NULL, ord INTEGER NOT NULL, ctx TEXT NOT NULL, word TEXT NOT NULL,
+    import_count INTEGER NOT NULL DEFAULT 0,
+    learn_count INTEGER NOT NULL DEFAULT 0,
+    last_used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, ord, ctx, word)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ngrams_word ON ngrams(lang, word);
+CREATE TABLE IF NOT EXISTS assoc(
+    lang TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL,
+    import_count INTEGER NOT NULL DEFAULT 0,
+    learn_count INTEGER NOT NULL DEFAULT 0,
+    last_used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, a, b)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS assoc_b ON assoc(lang, b);
+CREATE TABLE IF NOT EXISTS corrections(
+    lang TEXT NOT NULL, wrong TEXT NOT NULL, right TEXT NOT NULL,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    rejected INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, wrong, right)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS corrections_right ON corrections(lang, right);
+CREATE TABLE IF NOT EXISTS blocked(
+    lang TEXT NOT NULL, word TEXT NOT NULL, added_at INTEGER NOT NULL,
+    PRIMARY KEY(lang, word)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS manual_words(
+    lang TEXT NOT NULL, word TEXT NOT NULL, added_at INTEGER NOT NULL,
+    PRIMARY KEY(lang, word)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    lang TEXT NOT NULL,
+    source TEXT NOT NULL,
+    session INTEGER NOT NULL DEFAULT 0,
+    dataset_id INTEGER,
+    updated_at INTEGER,
+    payload BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS events_lang_ts ON events(lang, ts);
+CREATE INDEX IF NOT EXISTS events_dataset ON events(dataset_id);
+CREATE TABLE IF NOT EXISTS datasets(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL, path TEXT NOT NULL, lang TEXT NOT NULL,
+    bytes INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,
+    words_learned INTEGER NOT NULL DEFAULT 0,
+    ngrams_learned INTEGER NOT NULL DEFAULT 0,
+    imported_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'done',
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS style(
+    lang TEXT NOT NULL, key TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS style_lang ON style(lang);
+"""
+
+
+def _connect(path: str | Path) -> sqlite3.Connection:
+    con = sqlite3.connect(str(path), timeout=10.0, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout=8000")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA temp_store=MEMORY")
+    con.execute("PRAGMA cache_size=-8000")  # ~8 MB page cache per connection
+    return con
+
+
+def encode_payload(payload: dict) -> bytes:
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if len(raw) > 240:
+        return b"\x01" + zlib.compress(raw, 6)
+    return b"\x00" + raw
+
+
+def decode_payload(blob: bytes) -> dict:
+    if not blob:
+        return {}
+    if blob[0:1] == b"\x01":
+        return json.loads(zlib.decompress(blob[1:]).decode("utf-8"))
+    return json.loads(blob[1:].decode("utf-8"))
+
+
+# Payload shape (all deltas are positive integers):
+#   w: {word: delta}
+#   n: [[ord, ctx, word, delta], ...]
+#   a: [[a, b, delta], ...]
+#   c: [[wrong, right, delta], ...]      # +1 accepted, -1 rejected at commit
+#   s: {style_key: delta}
+def merge_payload(dst: dict, src: dict) -> None:
+    w = dst.setdefault("w", {})
+    for k, v in src.get("w", {}).items():
+        w[k] = w.get(k, 0) + v
+    n = dst.setdefault("n", {})
+    for o, c, x, v in src.get("n", []):
+        key = (o, c, x)
+        n[key] = n.get(key, 0) + v
+    a = dst.setdefault("a", {})
+    for x, y, v in src.get("a", []):
+        key = (x, y)
+        a[key] = a.get(key, 0) + v
+    c = dst.setdefault("c", {})
+    for x, y, v in src.get("c", []):
+        key = (x, y)
+        c[key] = c.get(key, 0) + v
+    s = dst.setdefault("s", {})
+    for k, v in src.get("s", {}).items():
+        s[k] = s.get(k, 0) + v
+
+
+def finalize_payload(p: dict) -> dict:
+    """Convert internal dict form to the compact serialisable form."""
+    out: dict[str, Any] = {}
+    if p.get("w"):
+        out["w"] = p["w"]
+    n = p.get("n")
+    if isinstance(n, dict):
+        out["n"] = [[o, c, x, v] for (o, c, x), v in n.items()]
+    elif n:
+        out["n"] = [[o, c, x, v] for o, c, x, v in n]
+    a = p.get("a")
+    if isinstance(a, dict):
+        out["a"] = [[x, y, v] for (x, y), v in a.items()]
+    elif a:
+        out["a"] = [[x, y, v] for x, y, v in a]
+    c = p.get("c")
+    if isinstance(c, dict):
+        out["c"] = [[x, y, v] for (x, y), v in c.items()]
+    elif c:
+        out["c"] = [[x, y, v] for x, y, v in c]
+    if p.get("s"):
+        out["s"] = p["s"]
+    return out
+
+
+class PersonalStore:
+    def __init__(self, path: str | Path | None = None, create: bool = True):
+        self.path = Path(path) if path else paths.db_path()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not create and not self.path.exists():
+            self.path = Path(":memory:")
+        self.con = _connect(self.path)
+        self._in_tx = False
+        if create:
+            self._init_schema()
+        self._blocked_cache: dict[str, set[str]] = {}
+        self._manual_cache: dict[str, set[str]] = {}
+        self._cache_rev = -1
+        self.session_id = random.randint(1, 2**31 - 1)
+
+    # ------------------------------------------------------------------ schema
+    def _init_schema(self) -> None:
+        self.con.executescript(_SCHEMA)
+        cur = self.con.execute("SELECT value FROM meta WHERE key='schema_version'")
+        row = cur.fetchone()
+        ver = int(row["value"]) if row else 0
+        if ver < SCHEMA_VERSION:
+            self.con.execute("BEGIN IMMEDIATE")
+            # Additive migrations for early development databases.
+            cols = {r[1] for r in self.con.execute("PRAGMA table_info(events)")}
+            if "dataset_id" not in cols:
+                self.con.execute("ALTER TABLE events ADD COLUMN dataset_id INTEGER")
+            if "updated_at" not in cols:
+                self.con.execute("ALTER TABLE events ADD COLUMN updated_at INTEGER")
+            if "session" not in cols:
+                self.con.execute("ALTER TABLE events ADD COLUMN session INTEGER DEFAULT 0")
+            dcols = {r[1] for r in self.con.execute("PRAGMA table_info(datasets)")}
+            if "words_learned" not in dcols:
+                self.con.execute("ALTER TABLE datasets ADD COLUMN words_learned INTEGER DEFAULT 0")
+            if "ngrams_learned" not in dcols:
+                self.con.execute("ALTER TABLE datasets ADD COLUMN ngrams_learned INTEGER DEFAULT 0")
+            self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
+            self.con.execute("COMMIT")
+
+    # ------------------------------------------------------------- transactions
+    @contextmanager
+    def transaction(self, immediate: bool = True):
+        """Re-entrant transaction context.  Nested uses join the outer tx."""
+        if self._in_tx:
+            yield self.con
+            return
+        self.con.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
+        self._in_tx = True
+        try:
+            yield self.con
+            self.con.execute("COMMIT")
+        except BaseException:
+            self.con.execute("ROLLBACK")
+            raise
+        finally:
+            self._in_tx = False
+
+    def close(self) -> None:
+        try:
+            self.con.close()
+        except Exception:
+            pass
+
+    def data_version(self) -> int:
+        row = self.con.execute("PRAGMA data_version").fetchone()
+        return int(row[0]) if row else 0
+
+    # ---------------------------------------------------------------- caches
+    def blocked_set(self, lang: str) -> set[str]:
+        rv = self.data_version()
+        if self._cache_rev != rv:
+            self._blocked_cache.clear()
+            self._manual_cache.clear()
+            self._cache_rev = rv
+        s = self._blocked_cache.get(lang)
+        if s is None:
+            s = {r["word"] for r in self.con.execute("SELECT word FROM blocked WHERE lang=?", (lang,))}
+            self._blocked_cache[lang] = s
+        return set(s)
+
+    def manual_set(self, lang: str) -> set[str]:
+        self.blocked_set(lang)  # refresh co-caches
+        s = self._manual_cache.get(lang)
+        if s is None:
+            s = {r["word"] for r in self.con.execute("SELECT word FROM manual_words WHERE lang=?", (lang,))}
+            self._manual_cache[lang] = s
+        return set(s)
+
+    def invalidate_caches(self) -> None:
+        self._blocked_cache.clear()
+        self._manual_cache.clear()
+        self._cache_rev = self.data_version()
+
+    # ------------------------------------------------------------ basic reads
+    def word_row(self, lang: str, word: str):
+        return self.con.execute(
+            "SELECT word, import_count, learn_count, first_seen, last_used FROM words WHERE lang=? AND word=?",
+            (lang, word)).fetchone()
+
+    def word_counts(self, lang: str, word: str) -> tuple[int, int]:
+        r = self.word_row(lang, word)
+        if not r:
+            return 0, 0
+        return int(r["import_count"]), int(r["learn_count"])
+
+    def lookup_word(self, lang: str, word: str) -> bool:
+        if self.word_row(lang, word):
+            return True
+        if word in self.manual_set(lang):
+            return True
+        return False
+
+    def prefix_words(self, lang: str, prefix: str, limit: int = 4000) -> list[tuple[str, int, int, int]]:
+        """Return (word, import_count, learn_count, last_used) for words with prefix."""
+        hi = prefix + "\uffff"
+        rows = self.con.execute(
+            "SELECT word, import_count, learn_count, last_used FROM words "
+            "WHERE lang=? AND word>=? AND word<? LIMIT ?",
+            (lang, prefix, hi, limit)).fetchall()
+        out = [(r["word"], int(r["import_count"]), int(r["learn_count"]), int(r["last_used"])) for r in rows]
+        seen = {r[0] for r in out}
+        for w in self.manual_set(lang):
+            if w.startswith(prefix) and w not in seen:
+                out.append((w, 0, 0, 0))
+        return out
+
+    def prefix_has(self, lang: str, prefix: str) -> bool:
+        hi = prefix + "\uffff"
+        row = self.con.execute(
+            "SELECT 1 FROM words WHERE lang=? AND word>=? AND word<? LIMIT 1", (lang, prefix, hi)).fetchone()
+        if row:
+            return True
+        for w in self.manual_set(lang):
+            if w.startswith(prefix):
+                return True
+        return False
+
+    def words_counts_batch(self, lang: str, words: Iterable[str]) -> dict[str, tuple[int, int, int]]:
+        """Return {word: (import, learn, last_used)} for the given words."""
+        words = list(words)
+        out: dict[str, tuple[int, int, int]] = {}
+        # SQLite max variables: chunk safely.
+        for i in range(0, len(words), 400):
+            chunk = words[i:i + 400]
+            q = ",".join("?" * len(chunk))
+            for r in self.con.execute(
+                    f"SELECT word, import_count, learn_count, last_used FROM words WHERE lang=? AND word IN ({q})",
+                    (lang, *chunk)):
+                out[r["word"]] = (int(r["import_count"]), int(r["learn_count"]), int(r["last_used"]))
+        return out
+
+    def all_personal_words(self, lang: str, limit: int = 200000) -> list[str]:
+        return [r["word"] for r in self.con.execute(
+            "SELECT word FROM words WHERE lang=? ORDER BY (import_count+learn_count) DESC LIMIT ?", (lang, limit))]
+
+    def next_word_counts(self, lang: str, ord_: int, ctx: str, limit: int = 40):
+        rows = self.con.execute(
+            "SELECT word, import_count, learn_count, last_used FROM ngrams "
+            "WHERE lang=? AND ord=? AND ctx=? ORDER BY (import_count+learn_count) DESC LIMIT ?",
+            (lang, ord_, ctx, limit)).fetchall()
+        return [(r["word"], int(r["import_count"]), int(r["learn_count"]), int(r["last_used"])) for r in rows]
+
+    def next_word_counts_total(self, lang: str, ord_: int, ctx: str) -> float:
+        r = self.con.execute(
+            "SELECT COALESCE(SUM(import_count+learn_count),0) FROM ngrams WHERE lang=? AND ord=? AND ctx=?",
+            (lang, ord_, ctx)).fetchone()
+        return float(r[0]) if r else 0.0
+
+    def word_ngram_pairs(self, lang: str, word: str, limit: int = 30):
+        rows = self.con.execute(
+            "SELECT ord, ctx, word, import_count, learn_count, last_used FROM ngrams "
+            "WHERE lang=? AND word=? ORDER BY (import_count+learn_count) DESC LIMIT ?",
+            (lang, word, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def correction_bias(self, lang: str, wrong: str, right: str) -> tuple[int, int]:
+        r = self.con.execute(
+            "SELECT accepted, rejected FROM corrections WHERE lang=? AND wrong=? AND right=?",
+            (lang, wrong, right)).fetchone()
+        if not r:
+            return 0, 0
+        return int(r["accepted"]), int(r["rejected"])
+
+    def correction_map(self, lang: str) -> dict[str, tuple[int, int]]:
+        """All learned correction outcomes for a language: (wrong,right)->(acc,rej)."""
+        rows = self.con.execute("SELECT wrong, right, accepted, rejected FROM corrections WHERE lang=?", (lang,)).fetchall()
+        return {(r["wrong"], r["right"]): (int(r["accepted"]), int(r["rejected"])) for r in rows}
+
+    def applied_corrections_for(self, lang: str) -> dict[tuple[str, str], tuple[int, int]]:
+        return self.correction_map(lang)
+
+    def style_counts(self, lang: str) -> dict[str, int]:
+        return {r["key"]: int(r["value"]) for r in self.con.execute("SELECT key, value FROM style WHERE lang=?", (lang,))}
+
+    def manual_words(self, lang: str) -> list[str]:
+        return sorted(self.manual_set(lang))
+
+    # ------------------------------------------------------------ event apply
+    def _apply_word_delta(self, lang: str, word: str, delta: int, source: str,
+                          ts: int, first_seen: int | None = None, last_used: int | None = None) -> None:
+        col = "import_count" if source == "import" else "learn_count"
+        if delta == 0:
+            return
+        fs = first_seen if first_seen is not None else ts
+        lu = last_used if last_used is not None else ts
+        self.con.execute(
+            f"INSERT INTO words(lang,word,import_count,learn_count,first_seen,last_used) VALUES(?,?,?,?,?,?) "
+            f"ON CONFLICT(lang,word) DO UPDATE SET {col}={col}+excluded.{col}, "
+            f"last_used=MAX(words.last_used, excluded.last_used), "
+            f"first_seen=MIN(CASE WHEN words.first_seen=0 THEN excluded.first_seen ELSE words.first_seen END, excluded.first_seen)",
+            (lang, word, delta if source == "import" else 0, delta if source != "import" else 0, fs, lu))
+
+    def _apply_ngram_delta(self, lang: str, ord_: int, ctx: str, word: str, delta: int,
+                           source: str, ts: int, last_used: int | None = None) -> None:
+        col = "import_count" if source == "import" else "learn_count"
+        lu = last_used if last_used is not None else ts
+        self.con.execute(
+            f"INSERT INTO ngrams(lang,ord,ctx,word,import_count,learn_count,last_used) VALUES(?,?,?,?,?,?,?) "
+            f"ON CONFLICT(lang,ord,ctx,word) DO UPDATE SET {col}={col}+excluded.{col}, "
+            f"last_used=MAX(ngrams.last_used, excluded.last_used)",
+            (lang, ord_, ctx, word, delta if source == "import" else 0, delta if source != "import" else 0, lu))
+
+    def _apply_assoc_delta(self, lang: str, a: str, b: str, delta: int, source: str, ts: int) -> None:
+        col = "import_count" if source == "import" else "learn_count"
+        self.con.execute(
+            f"INSERT INTO assoc(lang,a,b,import_count,learn_count,last_used) VALUES(?,?,?,?,?,?) "
+            f"ON CONFLICT(lang,a,b) DO UPDATE SET {col}={col}+excluded.{col}, "
+            f"last_used=MAX(assoc.last_used, excluded.last_used)",
+            (lang, a, b, delta if source == "import" else 0, delta if source != "import" else 0, ts))
+
+    def _apply_payload(self, lang: str, payload: dict, source: str, ts: int) -> None:
+        """Apply a materialised delta payload using bulk statements (executemany).
+
+        Used for typing commits, dataset imports and ledger replay; bulk
+        binding keeps large imports fast without changing the data model.
+        """
+        con = self.con
+        is_import = source == "import"
+        words = payload.get("w", {})
+        if words:
+            rows = [(lang, w, d if is_import else 0, 0 if is_import else d, ts, ts) for w, d in words.items()]
+            con.executemany(
+                "INSERT INTO words(lang,word,import_count,learn_count,first_seen,last_used) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(lang,word) DO UPDATE SET import_count=words.import_count+excluded.import_count, "
+                "learn_count=words.learn_count+excluded.learn_count, "
+                "last_used=MAX(words.last_used, excluded.last_used), "
+                "first_seen=CASE WHEN words.first_seen=0 THEN excluded.first_seen "
+                "WHEN excluded.first_seen=0 THEN words.first_seen ELSE MIN(words.first_seen, excluded.first_seen) END",
+                rows)
+        ng = payload.get("n", [])
+        if ng:
+            if is_import:
+                con.executemany(
+                    "INSERT INTO ngrams(lang,ord,ctx,word,import_count,learn_count,last_used) VALUES(?,?,?,?,?,?,?) "
+                    "ON CONFLICT(lang,ord,ctx,word) DO UPDATE SET import_count=ngrams.import_count+excluded.import_count, "
+                    "learn_count=ngrams.learn_count+excluded.learn_count, "
+                    "last_used=MAX(ngrams.last_used, excluded.last_used)",
+                    ((lang, int(o), c, x, int(d), 0, ts) for o, c, x, d in ng))
+            else:
+                con.executemany(
+                    "INSERT INTO ngrams(lang,ord,ctx,word,import_count,learn_count,last_used) VALUES(?,?,?,?,?,?,?) "
+                    "ON CONFLICT(lang,ord,ctx,word) DO UPDATE SET import_count=ngrams.import_count+excluded.import_count, "
+                    "learn_count=ngrams.learn_count+excluded.learn_count, "
+                    "last_used=MAX(ngrams.last_used, excluded.last_used)",
+                    ((lang, int(o), c, x, 0, int(d), ts) for o, c, x, d in ng))
+        assoc = payload.get("a", [])
+        if assoc:
+            if is_import:
+                assoc_iter = ((lang, a, b, int(d), 0, ts) for a, b, d in assoc)
+            else:
+                assoc_iter = ((lang, a, b, 0, int(d), ts) for a, b, d in assoc)
+            con.executemany(
+                "INSERT INTO assoc(lang,a,b,import_count,learn_count,last_used) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(lang,a,b) DO UPDATE SET import_count=assoc.import_count+excluded.import_count, "
+                "learn_count=assoc.learn_count+excluded.learn_count, "
+                "last_used=MAX(assoc.last_used, excluded.last_used)",
+                assoc_iter)
+        corr = payload.get("c", [])
+        if corr:
+            rows = [(lang, wrong, right, int(d) if int(d) > 0 else 0, -int(d) if int(d) < 0 else 0, ts)
+                    for wrong, right, d in corr]
+            con.executemany(
+                "INSERT INTO corrections(lang,wrong,right,accepted,rejected,updated_at) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(lang,wrong,right) DO UPDATE SET accepted=corrections.accepted+excluded.accepted, "
+                "rejected=corrections.rejected+excluded.rejected, updated_at=excluded.updated_at",
+                rows)
+        style = payload.get("s", {})
+        if style:
+            rows = [(lang, k, int(d)) for k, d in style.items()]
+            con.executemany(
+                "INSERT INTO style(lang,key,value) VALUES(?,?,?) "
+                "ON CONFLICT(lang,key) DO UPDATE SET value=style.value+excluded.value",
+                rows)
+
+    def _apply_correction_delta(self, lang: str, wrong: str, right: str, delta: int, ts: int) -> None:
+        if delta == 0:
+            return
+        acc = delta if delta > 0 else 0
+        rej = -delta if delta < 0 else 0
+        self.con.execute(
+            "INSERT INTO corrections(lang,wrong,right,accepted,rejected,updated_at) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(lang,wrong,right) DO UPDATE SET accepted=accepted+excluded.accepted, "
+            "rejected=rejected+excluded.rejected, updated_at=excluded.updated_at",
+            (lang, wrong, right, acc, rej, ts))
+
+    def record_event(self, lang: str, source: str, payload: dict, ts: int | None = None,
+                     dataset_id: int | None = None, session: int | None = None) -> int:
+        """Apply a payload to materialised tables and append it to the ledger."""
+        ts = int(time.time() if ts is None else ts)
+        payload = finalize_payload(payload)
+        with self.transaction():
+            self._apply_payload(lang, payload, source, ts)
+            cur = self.con.execute(
+                "INSERT INTO events(ts,lang,source,session,dataset_id,payload) VALUES(?,?,?,?,?,?)",
+                (ts, lang, source, session if session is not None else self.session_id, dataset_id, encode_payload(payload)))
+        return cur.lastrowid
+
+    # --------------------------------------------------------------- learning
+    def apply_typing_update(self, lang: str, payload: dict, ts: int | None = None) -> int:
+        """Record one committed word's learning.  Returns event id."""
+        return self.record_event(lang, "typing", payload, ts=ts, session=self.session_id)
+
+    # --------------------------------------------------------------- rollback
+    def count_events_since(self, since_ts: int, until_ts: int | None = None) -> tuple[int, int]:
+        until_ts = int(time.time() if until_ts is None else until_ts)
+        row = self.con.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload)),0) AS b FROM events "
+            "WHERE source='typing' AND ts>=? AND ts<=?", (since_ts, until_ts)).fetchone()
+        return int(row["n"]), int(row["b"])
+
+    def forget_recent(self, seconds: float | None = None, since_ts: int | None = None,
+                      until_ts: int | None = None, lang: str | None = None,
+                      include_import: bool = True) -> dict:
+        """Reverse learning recorded in a time window (typing and imports).
+
+        Materialised counters receive the exact inverse of every recorded
+        delta.  Rows whose both counts fall to zero are removed; rows that also
+        contain older imported counts are kept with the surviving part.  When
+        every event of an imported dataset falls inside the window, the dataset
+        record is removed as well; knowledge older than the window is untouched.
+        """
+        now = int(time.time())
+        until_ts = now if until_ts is None else int(until_ts)
+        since_ts = int(now - seconds) if since_ts is None else int(since_ts)
+        if seconds is None and since_ts is None:
+            raise ValueError("either seconds or since_ts is required")
+        touched_w: set[tuple[str, str]] = set()
+        touched_n: set[tuple[str, int, str, str]] = set()
+        touched_a: set[tuple[str, str, str]] = set()
+        touched_s: set[tuple[str, str]] = set()
+        touched_datasets: set[int] = set()
+        events_reverted = 0
+        deltas_removed = 0
+        with self.transaction():
+            if include_import:
+                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE ts>=? AND ts<=? ORDER BY id"
+                args: tuple = (since_ts, until_ts)
+            elif lang:
+                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE source='typing' AND ts>=? AND ts<=? AND lang=? ORDER BY id"
+                args = (since_ts, until_ts, lang)
+            else:
+                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE source='typing' AND ts>=? AND ts<=? ORDER BY id"
+                args = (since_ts, until_ts)
+            rows = self.con.execute(sql, args).fetchall()
+            ids = []
+            for ev in rows:
+                payload = decode_payload(ev["payload"])
+                l = ev["lang"]
+                from_import = ev["source"] == "import"
+                ids.append(ev["id"])
+                if ev["dataset_id"] is not None:
+                    touched_datasets.add(int(ev["dataset_id"]))
+                events_reverted += 1
+                for w, d in payload.get("w", {}).items():
+                    d = int(d)
+                    deltas_removed += 1
+                    touched_w.add((l, w))
+                    cur = self.con.execute(
+                        "SELECT import_count, learn_count, last_used, first_seen FROM words WHERE lang=? AND word=?",
+                        (l, w)).fetchone()
+                    if cur is None:
+                        continue
+                    if from_import:
+                        new_imp = int(cur["import_count"]) - d
+                        if new_imp <= 0:
+                            if int(cur["learn_count"]) <= 0 and not self._is_manual_or_protected(l, w):
+                                self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (l, w))
+                            else:
+                                self.con.execute("UPDATE words SET import_count=0 WHERE lang=? AND word=?", (l, w))
+                        else:
+                            self.con.execute("UPDATE words SET import_count=? WHERE lang=? AND word=?",
+                                             (new_imp, l, w))
+                    else:
+                        new_learn = int(cur["learn_count"]) - d
+                        if new_learn <= 0:
+                            if int(cur["import_count"]) <= 0 and not self._is_manual_or_protected(l, w):
+                                self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (l, w))
+                            else:
+                                self.con.execute("UPDATE words SET learn_count=0 WHERE lang=? AND word=?", (l, w))
+                        else:
+                            self.con.execute("UPDATE words SET learn_count=? WHERE lang=? AND word=?",
+                                             (new_learn, l, w))
+                for o, c, x, d in payload.get("n", []):
+                    d = int(d)
+                    touched_n.add((l, int(o), c, x))
+                    cur = self.con.execute(
+                        "SELECT import_count, learn_count FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                        (l, int(o), c, x)).fetchone()
+                    if cur is None:
+                        continue
+                    if from_import:
+                        new_imp = int(cur["import_count"]) - d
+                        if new_imp <= 0:
+                            if int(cur["learn_count"]) <= 0:
+                                self.con.execute("DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                                 (l, int(o), c, x))
+                            else:
+                                self.con.execute("UPDATE ngrams SET import_count=0 WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                                 (l, int(o), c, x))
+                        else:
+                            self.con.execute("UPDATE ngrams SET import_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                             (new_imp, l, int(o), c, x))
+                    else:
+                        new_learn = int(cur["learn_count"]) - d
+                        if new_learn <= 0:
+                            if int(cur["import_count"]) <= 0:
+                                self.con.execute("DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                                 (l, int(o), c, x))
+                            else:
+                                self.con.execute("UPDATE ngrams SET learn_count=0 WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                                 (l, int(o), c, x))
+                        else:
+                            self.con.execute("UPDATE ngrams SET learn_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                                             (new_learn, l, int(o), c, x))
+                for a, b, d in payload.get("a", []):
+                    d = int(d)
+                    touched_a.add((l, a, b))
+                    cur = self.con.execute(
+                        "SELECT import_count, learn_count FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b)).fetchone()
+                    if cur is None:
+                        continue
+                    if from_import:
+                        new_imp = int(cur["import_count"]) - d
+                        if new_imp <= 0:
+                            if int(cur["learn_count"]) <= 0:
+                                self.con.execute("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b))
+                            else:
+                                self.con.execute("UPDATE assoc SET import_count=0 WHERE lang=? AND a=? AND b=?", (l, a, b))
+                        else:
+                            self.con.execute("UPDATE assoc SET import_count=? WHERE lang=? AND a=? AND b=?",
+                                             (new_imp, l, a, b))
+                    else:
+                        new_learn = int(cur["learn_count"]) - d
+                        if new_learn <= 0:
+                            if int(cur["import_count"]) <= 0:
+                                self.con.execute("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b))
+                            else:
+                                self.con.execute("UPDATE assoc SET learn_count=0 WHERE lang=? AND a=? AND b=?", (l, a, b))
+                        else:
+                            self.con.execute("UPDATE assoc SET learn_count=? WHERE lang=? AND a=? AND b=?",
+                                             (new_learn, l, a, b))
+                for wrong, right, d in payload.get("c", []):
+                    d = int(d)
+                    cur = self.con.execute(
+                        "SELECT accepted, rejected FROM corrections WHERE lang=? AND wrong=? AND right=?",
+                        (l, wrong, right)).fetchone()
+                    if cur is None:
+                        continue
+                    if d > 0:
+                        acc = max(0, int(cur["accepted"]) - d)
+                        rej = int(cur["rejected"])
+                    else:
+                        acc = int(cur["accepted"])
+                        rej = max(0, int(cur["rejected"]) + d)  # d is negative
+                    if acc == 0 and rej == 0:
+                        self.con.execute("DELETE FROM corrections WHERE lang=? AND wrong=? AND right=?", (l, wrong, right))
+                    else:
+                        self.con.execute("UPDATE corrections SET accepted=?, rejected=? WHERE lang=? AND wrong=? AND right=?",
+                                         (acc, rej, l, wrong, right))
+                for k, d in payload.get("s", {}).items():
+                    touched_s.add((l, k))
+                    self.con.execute(
+                        "UPDATE style SET value=MAX(0, value-?) WHERE lang=? AND key=?", (int(d), l, k))
+            # Remove reverted events in chunks (SQLite variable limit safety).
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                self.con.executemany("DELETE FROM events WHERE id=?", [(x,) for x in chunk])
+            for did in touched_datasets:
+                left = self.con.execute("SELECT COUNT(*) FROM events WHERE dataset_id=?", (did,)).fetchone()[0]
+                if int(left) == 0:
+                    self.con.execute("DELETE FROM datasets WHERE id=?", (did,))
+            # Refresh last_used for surviving touched rows using earlier typing events.
+            self._refresh_last_used_locked(touched_w, touched_n, touched_a)
+        self.invalidate_caches()
+        return {
+            "events": events_reverted,
+            "seconds": since_ts,
+            "since": since_ts,
+            "until": until_ts,
+            "deltas": deltas_removed,
+        }
+
+    def _is_manual_or_protected(self, lang: str, word: str) -> bool:
+        return self._is_manual(lang, word)
+
+    def _is_manual(self, lang: str, word: str) -> bool:
+        row = self.con.execute("SELECT 1 FROM manual_words WHERE lang=? AND word=?", (lang, word)).fetchone()
+        return bool(row)
+
+    def _is_blocked(self, lang: str, word: str) -> bool:
+        row = self.con.execute("SELECT 1 FROM blocked WHERE lang=? AND word=?", (lang, word)).fetchone()
+        return bool(row)
+
+    def _refresh_last_used_locked(self, touched_w, touched_n, touched_a) -> None:
+        """Recompute last_used for touched survivors from the retained ledger."""
+        if not (touched_w or touched_n or touched_a):
+            return
+        langs = {x[0] for x in touched_w} | {x[0] for x in touched_n} | {x[0] for x in touched_a}
+        remaining_w = {k for k in touched_w}
+        remaining_n = {k for k in touched_n}
+        remaining_a = {k for k in touched_a}
+        newest: dict[tuple, int] = {}
+        for lang in langs:
+            rows = self.con.execute(
+                "SELECT ts, lang, payload FROM events WHERE lang=? AND source='typing' ORDER BY ts DESC, id DESC", (lang,)).fetchall()
+            wanted_w = {w for (l, w) in remaining_w if l == lang}
+            wanted_n = {k for k in remaining_n if k[0] == lang}
+            wanted_a = {k for k in remaining_a if k[0] == lang}
+            for ev in rows:
+                if not (wanted_w or wanted_n or wanted_a):
+                    break
+                ts = int(ev["ts"])
+                try:
+                    p = decode_payload(ev["payload"])
+                except Exception:
+                    continue
+                if wanted_w:
+                    for w in p.get("w", {}):
+                        if w in wanted_w:
+                            newest[(lang, w)] = ts
+                            wanted_w.discard(w)
+                if wanted_n:
+                    for o, c, x, d in p.get("n", []):
+                        key = (lang, int(o), c, x)
+                        if key in wanted_n:
+                            newest[key] = ts
+                            wanted_n.discard(key)
+                if wanted_a:
+                    for a, b, d in p.get("a", []):
+                        key = (lang, a, b)
+                        if key in wanted_a:
+                            newest[key] = ts
+                            wanted_a.discard(key)
+        for (lang, w), ts in [(k, v) for k, v in newest.items() if len(k) == 2]:
+            cur = self.con.execute("SELECT last_used FROM words WHERE lang=? AND word=?", (lang, w)).fetchone()
+            if cur is not None and int(cur["last_used"]) > ts:
+                self.con.execute("UPDATE words SET last_used=? WHERE lang=? AND word=?", (ts, lang, w))
+        for key, ts in newest.items():
+            if len(key) == 4:
+                _, o, c, x = key
+                l = key[0]
+                cur = self.con.execute("SELECT last_used FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?", (l, o, c, x)).fetchone()
+                if cur is not None and int(cur["last_used"]) > ts:
+                    self.con.execute("UPDATE ngrams SET last_used=? WHERE lang=? AND ord=? AND ctx=? AND word=?", (ts, l, o, c, x))
+            elif len(key) == 3:
+                l, a, b = key
+                cur = self.con.execute("SELECT last_used FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b)).fetchone()
+                if cur is not None and int(cur["last_used"]) > ts:
+                    self.con.execute("UPDATE assoc SET last_used=? WHERE lang=? AND a=? AND b=?", (ts, l, a, b))
+
+    # ----------------------------------------------------- word management API
+    def _strip_events_for_words_locked(self, lang: str, words: set[str], ngram_filter=None) -> int:
+        """Remove references to deleted words from the ledger, preserving
+        rollback correctness for everything else."""
+        rows = self.con.execute("SELECT id, source, payload FROM events WHERE lang=?", (lang,)).fetchall()
+        removed = 0
+        for ev in rows:
+            try:
+                p = decode_payload(ev["payload"])
+            except Exception:
+                continue
+            changed = False
+            w = p.get("w", {})
+            for x in list(w):
+                if x in words:
+                    del w[x]
+                    changed = True
+            if "n" in p:
+                new_n = []
+                for o, c, x, d in p["n"]:
+                    if x in words or (ngram_filter and ngram_filter(c)):
+                        changed = True
+                        continue
+                    # remove contexts that mention any deleted word
+                    if any(tok in words for tok in c.split(" ")):
+                        changed = True
+                        continue
+                    new_n.append([o, c, x, d])
+                p["n"] = new_n
+            if "a" in p:
+                new_a = [row for row in p["a"] if row[0] not in words and row[1] not in words]
+                if len(new_a) != len(p["a"]):
+                    changed = True
+                p["a"] = new_a
+            if "c" in p:
+                new_c = [row for row in p["c"] if row[0] not in words and row[1] not in words]
+                if len(new_c) != len(p["c"]):
+                    changed = True
+                p["c"] = new_c
+            if changed:
+                if p.get("w") or p.get("n") or p.get("a") or p.get("c") or p.get("s"):
+                    self.con.execute("UPDATE events SET payload=? WHERE id=?", (encode_payload(finalize_payload(p)), ev["id"]))
+                else:
+                    self.con.execute("DELETE FROM events WHERE id=?", (ev["id"],))
+                removed += 1
+        return removed
+
+    def _delete_word_rows_locked(self, lang: str, word: str) -> None:
+        # words
+        self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (lang, word))
+        # ngrams where word is prediction or part of context
+        patterns = [word, word + " %", "% " + word, "% " + word + " %"]
+        self.con.execute(
+            "DELETE FROM ngrams WHERE lang=? AND (word=? OR ctx=? OR ctx LIKE ? OR ctx LIKE ? OR ctx LIKE ?)",
+            (lang, word, patterns[0], patterns[1], patterns[2], patterns[3]))
+        self.con.execute("DELETE FROM assoc WHERE lang=? AND (a=? OR b=?)", (lang, word, word))
+        self.con.execute("DELETE FROM corrections WHERE lang=? AND (wrong=? OR right=?)", (lang, word, word))
+
+    def delete_words(self, lang: str, words: Iterable[str], block: bool = False) -> dict:
+        """Permanently remove personalized data for the given words.
+
+        The base dictionary is untouched.  Optionally prevents the words from
+        being learned or suggested again (separate blocklist entry).
+        """
+        words = {w.strip().lower() for w in words if w and w.strip()}
+        if not words:
+            return {"deleted": 0, "blocked": 0, "events_cleaned": 0}
+        now = int(time.time())
+        with self.transaction():
+            ned = 0
+            for w in words:
+                was_manual = self._is_manual(lang, w)
+                self._delete_word_rows_locked(lang, w)
+                # manual dictionary entries are controlled separately; deleting
+                # "learned statistics" must not silently erase an explicit word.
+                if not was_manual:
+                    self.con.execute("DELETE FROM manual_words WHERE lang=? AND word=?", (lang, w))
+                if block:
+                    self.con.execute(
+                        "INSERT INTO blocked(lang,word,added_at) VALUES(?,?,?) ON CONFLICT(lang,word) DO NOTHING",
+                        (lang, w, now))
+                    ned += 1
+            cleaned = self._strip_events_for_words_locked(lang, words)
+        self.invalidate_caches()
+        return {"deleted": len(words), "blocked": ned, "events_cleaned": cleaned}
+
+    def reset_word_statistics(self, lang: str, word: str) -> bool:
+        if not self.word_row(lang, word):
+            return False
+        self.delete_words(lang, [word], block=False)
+        return True
+
+    def block_word(self, lang: str, word: str) -> None:
+        with self.transaction():
+            self.con.execute(
+                "INSERT INTO blocked(lang,word,added_at) VALUES(?,?,?) ON CONFLICT(lang,word) DO NOTHING",
+                (lang, word, int(time.time())))
+        self.invalidate_caches()
+
+    def unblock_word(self, lang: str, word: str) -> None:
+        with self.transaction():
+            self.con.execute("DELETE FROM blocked WHERE lang=? AND word=?", (lang, word))
+        self.invalidate_caches()
+
+    def add_manual_word(self, lang: str, word: str) -> None:
+        word = word.strip().lower()
+        if not word:
+            return
+        with self.transaction():
+            self.con.execute(
+                "INSERT INTO manual_words(lang,word,added_at) VALUES(?,?,?) ON CONFLICT(lang,word) DO NOTHING",
+                (lang, word, int(time.time())))
+            self.con.execute("DELETE FROM blocked WHERE lang=? AND word=?", (lang, word))
+        self.invalidate_caches()
+
+    def remove_manual_word(self, lang: str, word: str) -> None:
+        with self.transaction():
+            self.con.execute("DELETE FROM manual_words WHERE lang=? AND word=?", (lang, word))
+        self.invalidate_caches()
+
+    # ----------------------------------------------------------- style / stats
+    def add_style_delta(self, lang: str, counters: dict[str, int]) -> None:
+        with self.transaction():
+            for k, v in counters.items():
+                self.con.execute(
+                    "INSERT INTO style(lang,key,value) VALUES(?,?,?) ON CONFLICT(lang,key) DO UPDATE SET value=value+excluded.value",
+                    (lang, k, int(v)))
+
+    def summary(self, lang: str | None = None) -> dict:
+        if lang:
+            wc = self.con.execute("SELECT COUNT(*) FROM words WHERE lang=? AND (import_count+learn_count)>0", (lang,)).fetchone()[0]
+            nc = self.con.execute("SELECT COUNT(*) FROM ngrams WHERE lang=? AND (import_count+learn_count)>0", (lang,)).fetchone()[0]
+            ec = self.con.execute("SELECT COUNT(*) FROM events WHERE lang=? AND source='typing'", (lang,)).fetchone()[0]
+            ic = self.con.execute("SELECT COUNT(*) FROM events WHERE lang=? AND source='import'", (lang,)).fetchone()[0]
+            mc = self.con.execute("SELECT COUNT(*) FROM manual_words WHERE lang=?", (lang,)).fetchone()[0]
+            bc = self.con.execute("SELECT COUNT(*) FROM blocked WHERE lang=?", (lang,)).fetchone()[0]
+        else:
+            wc = self.con.execute("SELECT COUNT(*) FROM words WHERE (import_count+learn_count)>0").fetchone()[0]
+            nc = self.con.execute("SELECT COUNT(*) FROM ngrams WHERE (import_count+learn_count)>0").fetchone()[0]
+            ec = self.con.execute("SELECT COUNT(*) FROM events WHERE source='typing'").fetchone()[0]
+            ic = self.con.execute("SELECT COUNT(*) FROM events WHERE source='import'").fetchone()[0]
+            mc = self.con.execute("SELECT COUNT(*) FROM manual_words").fetchone()[0]
+            bc = self.con.execute("SELECT COUNT(*) FROM blocked").fetchone()[0]
+        return {"words": wc, "ngrams": nc, "typing_events": ec, "import_events": ic,
+                "manual_words": mc, "blocked_words": bc}
+
+    def search_vocabulary(self, query: str = "", lang: str = "", sort: str = "recent",
+                          limit: int = 200, offset: int = 0) -> list[dict]:
+        """Search learned + imported + manual words for the vocabulary manager."""
+        order = {
+            "recent": "last_used DESC, total DESC, word ASC",
+            "frequency": "total DESC, word ASC",
+            "alpha": "word ASC",
+            "learned": "learn_total DESC, word ASC",
+        }.get(sort, "last_used DESC, total DESC, word ASC")
+        q = (query or "").strip().lower()
+        params: list[Any] = []
+        where = []
+        if lang:
+            where.append("lang=?")
+            params.append(lang)
+        if q:
+            where.append("word LIKE ? ESCAPE '\\'")
+            params.append("%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+        sql = f"""
+        SELECT * FROM (
+            SELECT w.lang AS lang, w.word AS word,
+                   (w.import_count + w.learn_count) AS total,
+                   w.import_count AS import_count, w.learn_count AS learn_count,
+                   w.last_used AS last_used,
+                   CASE WHEN m.word IS NOT NULL THEN 1 ELSE 0 END AS manual,
+                   CASE WHEN b.word IS NOT NULL THEN 1 ELSE 0 END AS blocked
+            FROM words w
+            LEFT JOIN manual_words m ON m.lang=w.lang AND m.word=w.word
+            LEFT JOIN blocked b ON b.lang=w.lang AND b.word=w.word
+            UNION ALL
+            SELECT m.lang AS lang, m.word AS word, 0 AS total, 0 AS import_count, 0 AS learn_count,
+                   0 AS last_used, 1 AS manual,
+                   CASE WHEN b.word IS NOT NULL THEN 1 ELSE 0 END AS blocked
+            FROM manual_words m
+            LEFT JOIN blocked b ON b.lang=m.lang AND b.word=m.word
+            LEFT JOIN words w ON w.lang=m.lang AND w.word=m.word
+            WHERE w.word IS NULL
+        ) {where_sql}
+        ORDER BY {order} LIMIT ? OFFSET ?
+        """
+        rows = self.con.execute(sql, (*params, limit, offset)).fetchall()
+        out = []
+        for r in rows:
+            out.append({
+                "lang": r["lang"], "word": r["word"], "total": int(r["total"]),
+                "import_count": int(r["import_count"]), "learn_count": int(r["learn_count"]),
+                "last_used": int(r["last_used"]), "manual": bool(r["manual"]), "blocked": bool(r["blocked"]),
+            })
+        return out
+
+    def vocabulary_count(self, query: str = "", lang: str = "") -> int:
+        q = (query or "").strip().lower()
+        params: list[Any] = []
+        where = []
+        if lang:
+            where.append("lang=?")
+            params.append(lang)
+        if q:
+            where.append("word LIKE ? ESCAPE '\\'")
+            params.append("%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        wsql = ("WHERE " + " AND ".join(where)) if where else ""
+        a = self.con.execute(f"SELECT COUNT(*) FROM words {wsql}", params).fetchone()[0]
+        # manual-only entries
+        extra_where = [w.replace("lang", "m.lang").replace("word", "m.word") for w in where]
+        extra_sql = ("WHERE " + " AND ".join(extra_where)) if extra_where else ""
+        b = self.con.execute(
+            f"SELECT COUNT(*) FROM manual_words m LEFT JOIN words w ON w.lang=m.lang AND w.word=m.word "
+            f"{'WHERE ' if not extra_sql else extra_sql + ' AND '} w.word IS NULL", params).fetchone()[0]
+        return int(a) + int(b)
+
+    # --------------------------------------------------------------- datasets
+    def create_dataset(self, name: str, path: str, lang: str) -> int:
+        with self.transaction():
+            cur = self.con.execute(
+                "INSERT INTO datasets(name,path,lang,imported_at,status) VALUES(?,?,?,?,'running')",
+                (name, path, lang, int(time.time())))
+        return cur.lastrowid
+
+    def finish_dataset(self, dataset_id: int, bytes_: int, tokens: int, words_learned: int,
+                       ngrams_learned: int, status: str = "done", error: str | None = None) -> None:
+        with self.transaction():
+            self.con.execute(
+                "UPDATE datasets SET bytes=?, tokens=?, words_learned=?, ngrams_learned=?, status=?, error=? WHERE id=?",
+                (bytes_, tokens, words_learned, ngrams_learned, status, error, dataset_id))
+
+    def list_datasets(self) -> list[dict]:
+        rows = self.con.execute("SELECT * FROM datasets ORDER BY imported_at DESC, id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    def remove_dataset(self, dataset_id: int, progress: Callable | None = None) -> dict:
+        """Remove a dataset and rebuild exact statistics from remaining events.
+
+        Import batches and typing events both live in the ledger, so the rebuild
+        is a deterministic replay and does not need the original .txt file.
+        """
+        ds = self.con.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+        if not ds:
+            raise KeyError(f"dataset {dataset_id} not found")
+        lang = ds["lang"]
+        with self.transaction():
+            removed_events = self.con.execute(
+                "SELECT COUNT(*) FROM events WHERE dataset_id=?", (dataset_id,)).fetchone()[0]
+            self.con.execute("DELETE FROM events WHERE dataset_id=?", (dataset_id,))
+            self.con.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
+            # Clear materialised tables for this language, keep manual/blocked.
+            self.con.execute("DELETE FROM words WHERE lang=?", (lang,))
+            self.con.execute("DELETE FROM ngrams WHERE lang=?", (lang,))
+            self.con.execute("DELETE FROM assoc WHERE lang=?", (lang,))
+            self.con.execute("DELETE FROM corrections WHERE lang=?", (lang,))
+            self.con.execute("DELETE FROM style WHERE lang=?", (lang,))
+            # Replay all remaining events for the language in chronological order.
+            rows = self.con.execute(
+                "SELECT ts, lang, source, payload FROM events WHERE lang=? ORDER BY ts ASC, id ASC", (lang,)).fetchall()
+            total = len(rows)
+            for i, ev in enumerate(rows):
+                p = decode_payload(ev["payload"])
+                self._apply_payload(lang, p, ev["source"], int(ev["ts"]))
+                if progress and (i % 25 == 0 or i == total - 1):
+                    progress(i + 1, total)
+        self.invalidate_caches()
+        return {"dataset": dataset_id, "lang": lang, "events": int(removed_events),
+                "events_replayed": len(rows)}
+
+    # ---------------------------------------------------------- export/import
+    def export_to(self, dest: str | Path) -> None:
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".tmp")
+        if tmp.exists():
+            tmp.unlink()
+        target = sqlite3.connect(str(tmp))
+        try:
+            self.con.backup(target)
+            target.commit()
+        finally:
+            target.close()
+        tmp.replace(dest)
+
+    def import_from(self, source: str | Path) -> dict:
+        source = Path(source)
+        if not source.exists():
+            raise FileNotFoundError(source)
+        # Validate the file is one of our databases.
+        src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+        try:
+            tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"words", "ngrams", "events"} <= tables:
+                raise ValueError("not a Gboard for Linux personal model")
+            src.backup(self.con)
+        finally:
+            src.close()
+        self._init_schema()
+        self.invalidate_caches()
+        return self.summary()
+
+    def reset_learning(self, keep_manual: bool = True, keep_blocked: bool = True) -> None:
+        with self.transaction():
+            self.con.execute("DELETE FROM words")
+            self.con.execute("DELETE FROM ngrams")
+            self.con.execute("DELETE FROM assoc")
+            self.con.execute("DELETE FROM corrections")
+            self.con.execute("DELETE FROM style")
+            self.con.execute("DELETE FROM events")
+            self.con.execute("DELETE FROM datasets")
+            if not keep_manual:
+                self.con.execute("DELETE FROM manual_words")
+            if not keep_blocked:
+                self.con.execute("DELETE FROM blocked")
+        self.invalidate_caches()
+
+    def prune_history(self, days: int, now: int | None = None) -> int:
+        """Drop typing ledger entries older than the retention window.
+
+        Counts stay materialised; only the ability to roll back that far is
+        lost.  Dataset import batches are kept while their dataset exists so
+        that dataset removal can still rebuild statistics.
+        """
+        if days <= 0:
+            return 0
+        now = int(time.time() if now is None else now)
+        cutoff = now - days * 86400
+        with self.transaction():
+            cur = self.con.execute("DELETE FROM events WHERE source='typing' AND ts < ?", (cutoff,))
+        return cur.rowcount
+
+    def checkpoint(self) -> None:
+        try:
+            self.con.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        except Exception:
+            pass

@@ -1,0 +1,795 @@
+"""Framework-independent typing session (the IME state machine).
+
+The IBus adapter feeds key events and surrounding/content-type updates into a
+``TypingSession`` and renders the returned UI state (preedit text, completion
+suffix, candidate list, selection highlight).  Keeping the state machine free
+of IBus/GTK lets the exact same logic be exercised by unit tests and a headless
+integration harness.
+"""
+from __future__ import annotations
+
+import time
+import unicodedata
+from typing import Any
+
+from . import config
+from .prediction import PredictionEngine
+from .store import PersonalStore
+from .tokenizer import normalize_apostrophes, split_words_prefix, tokenize
+
+BOUNDARY_PUNCT = set(",.;:!?)]}\"'…")
+SENTENCE_END = set(".!?…")
+WORD_EXTRA = set("'’-")
+
+
+class TypingSession:
+    def __init__(self, store: PersonalStore, settings: dict, predict: PredictionEngine | None = None,
+                 primary: str | None = None, now_fn=None):
+        self.store = store
+        self.settings = settings
+        self.predict = predict or PredictionEngine(store)
+        self.primary = primary or settings.get("primary_language", "en")
+        self._now = now_fn or time.time
+        # gate inputs
+        self.purpose = "FREE_FORM"
+        self.hint = 0
+        self.private_hint = False
+        self.app_excluded = False
+        self.pending_dead_combining: str | None = None
+        self.pending_dead_spacing = ""
+        self.pending_dead_visual = ""
+        self.active = True
+        self.learning_allowed = True
+        self._update_gate()
+        # composition state
+        self.buffer = ""
+        self.context_words: list[str] = []
+        self.sentence_start = True
+        self.sentence_len = 0
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates: list[dict] = []
+        self._suggestion: dict = {"candidates": [], "active_completion": None, "active_correction": None}
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self.lookup_visible = False
+        self._last_surrounding: tuple[str, int, int] | None = None
+        self._suppress_refresh = False
+
+    # ------------------------------------------------------------------- gate
+    def _update_gate(self) -> None:
+        s = self.settings
+        lang_ok = bool(s.get("enabled", True))
+        sensitive = self.purpose in ("PASSWORD", "PIN") or self.private_hint
+        terminal_excluded = self.purpose == "TERMINAL" and s.get("exclusions", {}).get("exclude_terminals", True)
+        excluded = self.app_excluded or terminal_excluded
+        self.active = bool(lang_ok and not sensitive and not excluded)
+        self.learning_allowed = bool(
+            self.active and s.get("learning", {}).get("enabled", True) and not s.get("private_mode", False)
+        )
+        if not self.active:
+            # Drop displayed results immediately so a sensitive/excluded field can
+            # never keep showing stale suggestions from the previous context.
+            self.candidates = []
+            self.selection_mode = False
+            self.selected_index = -1
+            self.lookup_visible = False
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+
+    def update_settings(self, settings: dict) -> None:
+        self.settings = settings
+        self.primary = settings.get("primary_language", self.primary)
+        self._update_gate()
+
+    def set_content_type(self, purpose: str, hint: int = 0, private_hint: bool = False) -> None:
+        self.purpose = purpose or "FREE_FORM"
+        self.hint = hint
+        self.private_hint = bool(private_hint)
+        self._update_gate()
+        if not self.active and (self.buffer or self.selection_mode):
+            self._abandon_composition()
+
+    def set_app_excluded(self, excluded: bool) -> None:
+        self.app_excluded = bool(excluded)
+        self._update_gate()
+        if not self.active and (self.buffer or self.selection_mode):
+            self._abandon_composition()
+
+    def deactivate(self) -> None:
+        """Called when the global toggle disables assistance mid-composition."""
+        self._update_gate()
+        self._abandon_composition()
+
+    def _abandon_composition(self) -> None:
+        """Commit whatever has been typed as raw text, drop all UI."""
+        commit = None
+        if self.buffer:
+            commit = self.buffer
+            self._learn_commit(self.buffer, typed=self.buffer, context=list(self.context_words),
+                               lang=self.predict.guess_lang(self.buffer, self.context_words,
+                                                            list(self.settings.get("languages", ["en"])), self.primary))
+            self.context_words = (self.context_words + [self.buffer.lower()])[-4:]
+            self.sentence_len += 1
+            self.sentence_start = False
+        self.buffer = ""
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = []
+        self.lookup_visible = False
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self._last_commit_hint = commit
+
+    def take_abandon_commit(self) -> str | None:
+        c = getattr(self, "_last_commit_hint", None)
+        self._last_commit_hint = None
+        return c
+
+    # -------------------------------------------------------------- UI state
+    def ui(self) -> dict:
+        cands = self.candidates if (self.lookup_visible and self.active) else []
+        return {
+            "active": self.active,
+            "preedit": self.preedit if self.active else "",
+            "preedit_visible": bool(self.preedit_visible and self.active),
+            "suffix_len": self.suffix_len if self.active else 0,
+            "candidates": [dict(c) for c in cands],
+            "lookup_visible": bool(self.lookup_visible and cands and self.active),
+            "selection": bool(self.selection_mode and self.active),
+            "selected": self.selected_index if (self.selection_mode and self.active) else -1,
+            "buffer": self.buffer,
+            "context": list(self.context_words),
+            "sentence_start": self.sentence_start,
+        }
+
+    def _result(self, consume: bool, commit: str | None = None) -> dict:
+        return {"consume": bool(consume), "commit": commit, "ui": self.ui()}
+
+    # -------------------------------------------------------------- context
+    def _derive_context(self, text: str, cursor: int) -> tuple[list[str], bool]:
+        before = text[:cursor]
+        words, _ends = split_words_prefix(before, 4)
+        stripped = before.rstrip(" \t")
+        if not stripped or stripped.endswith("\n") or stripped[-1] in SENTENCE_END:
+            sstart = True
+        else:
+            sstart = False
+        return words, sstart
+
+    def sync_surrounding(self, text: str, cursor: int, anchor: int) -> str | None:
+        """Native surrounding-text update.  Returns text to commit if the user
+        moved the caret while a composition was in progress."""
+        key = (text, cursor, anchor)
+        if self._last_surrounding == key:
+            return None
+        old = self._last_surrounding
+        self._last_surrounding = key
+        commit = None
+        if old is not None and self.buffer:
+            # The surrounding text is reported without the preedit, so any
+            # change while composing means the caret/selection moved.
+            commit = self.buffer
+            raw = self.buffer
+            self._learn_commit(raw, typed=raw, context=list(self.context_words),
+                               lang=self.predict.guess_lang(raw, self.context_words,
+                                                            list(self.settings.get("languages", ["en"])), self.primary))
+            self.context_words = (self.context_words + [raw.lower()])[-4:]
+            self.sentence_len += 1
+            self.buffer = ""
+            self.selection_mode = False
+            self.candidates = []
+            self.lookup_visible = False
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+            self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        words, sstart = self._derive_context(text, cursor)
+        context_changed = words != self.context_words or sstart != self.sentence_start
+        if words != self.context_words:
+            self.context_words = words
+            self._sentence_len = len(words)
+        self.sentence_start = sstart
+        if context_changed and not self.buffer and self.active and not self.selection_mode:
+            # The application edited committed text (Space/Backspace, a mouse
+            # edit, …): refresh next-word predictions for the new context.
+            self._refresh()
+        return commit
+
+    def reset(self) -> str | None:
+        """Focus-out / reset: preserve typed text, clear composition & UI."""
+        commit = None
+        if self.buffer and self.active:
+            commit = self._commit_raw_word(self.buffer)
+        self.buffer = ""
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = []
+        self.lookup_visible = False
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self._clear_dead()
+        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._last_surrounding = None
+        return commit
+
+    def focus_out(self) -> str | None:
+        c = self.reset()
+        self.context_words = []
+        self.sentence_start = True
+        self.sentence_len = 0
+        return c
+
+    # -------------------------------------------------------------- refresh
+    def _langs(self) -> list[str]:
+        langs = [l for l in self.settings.get("languages", ["en"]) if l in ("en", "fr")]
+        return langs or ["en"]
+
+    def _refresh(self, keep_selection: bool = False) -> None:
+        """Recompute suggestions and UI presentation from buffer + context."""
+        if not self.active:
+            self.candidates = []
+            self.lookup_visible = False
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+            return
+        langs = self._langs()
+        # strip anything that is not word-like from the buffer for lookup
+        self._suggestion = self.predict.suggest(self.buffer, list(self.context_words),
+                                                self.sentence_start, self.settings, self.primary)
+        cands = list(self._suggestion.get("candidates", []))
+        if not self.settings.get("show_suggestions", True):
+            cands = []
+        if not keep_selection:
+            self.selection_mode = False
+            self.selected_index = -1
+        if self.selection_mode:
+            if not cands:
+                self.selection_mode = False
+                self.selected_index = -1
+            else:
+                self.selected_index = max(0, min(self.selected_index, len(cands) - 1))
+        self.candidates = cands
+        self.lookup_visible = bool(cands) and bool(self.settings.get("show_suggestions", True))
+        self._compute_preedit()
+
+    def _compute_preedit(self) -> None:
+        if not self.active:
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+            return
+        if self.pending_dead_combining and not self.selection_mode:
+            visual = self.pending_dead_visual or self.pending_dead_spacing
+            self.preedit = self.buffer + visual
+            self.suffix_len = len(visual)
+            self.preedit_visible = bool(self.preedit)
+            return
+        if self.selection_mode and 0 <= self.selected_index < len(self.candidates):
+            c = self.candidates[self.selected_index]
+            text = c.get("text") or c.get("word") or ""
+            if c.get("kind") == "completion" and c.get("word", "").lower().startswith(self.buffer.lower()) \
+                    and len(text) >= len(self.buffer):
+                self.preedit = text
+                self.suffix_len = len(text) - len(self.buffer)
+            else:
+                self.preedit = text
+                self.suffix_len = len(text)
+            self.preedit_visible = bool(self.preedit)
+            return
+        if self.buffer:
+            ac = self._suggestion.get("active_completion") if self.settings.get("inline_completion", True) else None
+            if ac and self.settings.get("autocomplete", True) and self.settings.get("inline_completion", True) \
+                    and ac.get("text", "").lower().startswith(self.buffer.lower()):
+                self.preedit = ac["text"]
+                self.suffix_len = max(0, len(ac["text"]) - len(self.buffer))
+            else:
+                self.preedit = self.buffer
+                self.suffix_len = 0
+            self.preedit_visible = True
+        else:
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+
+    # -------------------------------------------------------------- learning
+    def _ctx_for_next(self, context: list[str], k: int) -> str:
+        if len(context) >= k:
+            c = context[-k:]
+        else:
+            c = ["<s>"] * (k - len(context)) + context
+        return " ".join(c)
+
+    def learning_enabled(self) -> bool:
+        return bool(self.learning_allowed)
+
+    def _learn_commit(self, word: str, typed: str, context: list[str], lang: str,
+                      correction: tuple[str, str, int] | None = None,
+                      style: dict[str, int] | None = None) -> None:
+        """Record one committed word as a reversible learning event."""
+        if not self.learning_enabled() or not word:
+            return
+        lrn = self.settings.get("learning", {})
+        w = word.lower()
+        blocked = self.store.blocked_set(lang)
+        if w in blocked:
+            return
+        payload: dict[str, Any] = {}
+        if lrn.get("learn_words", True):
+            payload["w"] = {w: 1}
+        if lrn.get("learn_context", True):
+            n = []
+            for ord_ in (2, 3, 4):
+                n.append([ord_, self._ctx_for_next(context, ord_ - 1), w, 1])
+            payload["n"] = n
+            if len(context) >= 2:
+                payload["a"] = [[context[-2], w, 1]]
+        if correction and lrn.get("learn_corrections", True) and self.learning_allowed:
+            wrong, right, delta = correction
+            payload["c"] = [[wrong.lower(), right.lower(), int(delta)]]
+        if lrn.get("learn_style", True):
+            st = {"words": 1}
+            if typed[:1].isupper():
+                st["capitalized_words"] = 1
+            if style:
+                for k, v in style.items():
+                    st[k] = st.get(k, 0) + int(v)
+            payload["s"] = st
+        try:
+            self.store.apply_typing_update(lang, payload, ts=int(self._now()))
+        except Exception:
+            # Learning must never break typing; keep the composition alive.
+            return
+        self.predict.invalidate()
+
+    def _record_sentence_end(self, punct: str, lang: str | None = None) -> None:
+        if not self.learning_enabled():
+            return
+        lrn = self.settings.get("learning", {})
+        if not lrn.get("learn_style", True):
+            return
+        if self.sentence_len <= 0:
+            return
+        style = {"sentences": 1, "sentence_words": int(self.sentence_len)}
+        if "?" in punct:
+            style["questions"] = 1
+            style["periods"] = 1
+        elif "!" in punct:
+            style["exclamations"] = 1
+            style["periods"] = 1
+        else:
+            style["periods"] = 1
+        lang = lang or self.predict.context_lang(self.context_words, self._langs(), self.primary)
+        try:
+            self.store.apply_typing_update(lang, {"s": style}, ts=int(self._now()))
+        except Exception:
+            return
+        self.predict.invalidate()
+
+    def _finish_word_state(self, word: str, typed: str = "", lang: str | None = None,
+                           correct_punct: str | None = None, extra_style: dict | None = None) -> None:
+        """Update list context/sentence counters after a word is committed.
+        Does not record learning: callers handle that with _learn_commit."""
+        lw = word.lower()
+        self.context_words = (self.context_words + [lw])[-4:]
+        self.sentence_len += 1
+        self.sentence_start = False
+        self.buffer = ""
+        self.selection_mode = False
+        self.selected_index = -1
+
+    # -------------------------------------------------------------- commits
+    def _commit_raw_word(self, raw: str, record: bool = True) -> str:
+        langs = self._langs()
+        lang = self.predict.guess_lang(raw, self.context_words, langs, self.primary)
+        if record:
+            self._learn_commit(raw, typed=raw, context=list(self.context_words), lang=lang)
+        self._finish_word_state(raw, raw, lang)
+        return raw
+
+    def _simple_reset_ui(self) -> None:
+        self.buffer = ""
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = []
+        self.lookup_visible = False
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self._clear_dead()
+
+    def _clear_dead(self) -> None:
+        self.pending_dead_combining = None
+        self.pending_dead_spacing = ""
+        self.pending_dead_visual = ""
+
+    # ------------------------------------------------------------ dead keys
+    def handle_dead(self, combining: str, spacing: str, visual: str = "") -> dict:
+        """Handle an XKB dead key (dead_acute, dead_circumflex, dead_cedilla…)."""
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.selection_mode:
+            self.selection_mode = False
+            self.selected_index = -1
+        # A second dead key flushes the first as its spacing form.
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        self.pending_dead_combining = combining
+        self.pending_dead_spacing = spacing
+        self.pending_dead_visual = visual or spacing
+        self.candidates = []
+        self.lookup_visible = False
+        self._compute_preedit()
+        return self._result(True)
+
+    def _commit_with_correction(self, punct: str, allow_completion: bool = True) -> dict:
+        """Called when buffer is non-empty and a sentence/clause boundary key
+        (space or punctuation) is pressed."""
+        langs = self._langs()
+        sug = self._suggestion
+        active_comp = None
+        if allow_completion and self.settings.get("autocomplete", True) \
+                and self.settings.get("accept_completion_on_space", True):
+            active_comp = sug.get("active_completion")
+        active_corr = None
+        if self.settings.get("autocorrect", True):
+            active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings)
+        typed = self.buffer
+        context_before = list(self.context_words)
+        lang = None
+        if active_comp is not None:
+            word = active_comp["word"]
+            lang = active_comp.get("lang")
+            display = active_comp["text"]
+            self._learn_commit(word, typed=typed, context=context_before, lang=lang,
+                               style={"completions_accepted": 1})
+        elif active_corr is not None:
+            word = active_corr["word"]
+            lang = active_corr.get("lang")
+            display = active_corr["text"]
+            self._learn_commit(word, typed=typed, context=context_before, lang=lang,
+                               correction=(typed, word, 1), style={"corrections_accepted": 1})
+        else:
+            word = typed
+            lang = self.predict.guess_lang(typed, context_before, langs, self.primary)
+            display = typed
+            self._learn_commit(word, typed=typed, context=context_before, lang=lang)
+        self._finish_word_state(word, typed, lang)
+        self._simple_reset_ui()
+        return {"word": word, "display": display, "lang": lang, "typed": typed}
+
+    # --------------------------------------------------------------- keys
+    def handle_char(self, ch: str) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        ch = normalize_apostrophes(ch)
+        if not ch:
+            return self._result(False)
+        if self.pending_dead_combining:
+            combining = self.pending_dead_combining
+            spacing = self.pending_dead_spacing
+            composed = None
+            if ch.isalpha():
+                norm = unicodedata.normalize("NFC", ch + combining)
+                if len(norm) == 1 and norm != ch:
+                    composed = norm
+            self._clear_dead()
+            if composed is None:
+                if spacing:
+                    self.buffer += spacing
+            else:
+                ch = composed
+        if ch.isalpha() or ch.isdigit() or ch in WORD_EXTRA:
+            if self.selection_mode:
+                self.selection_mode = False
+                self.selected_index = -1
+            # Auto-capitalisation at sentence start (only letters)
+            if self.sentence_start and self.settings.get("auto_capitalize", True) and ch.isalpha() and not self.buffer:
+                ch = ch.upper()
+            if ch in "'’" and not self.buffer:
+                # Leading apostrophe (French elision typing) starts a word.
+                ch = "'"
+            self.buffer += ch
+            self.selected_index = -1
+            self._refresh()
+            return self._result(True)
+        # Punctuation / symbols
+        return self._handle_punct(ch)
+
+    def _handle_punct(self, ch: str) -> dict:
+        is_boundary = ch in BOUNDARY_PUNCT
+        if self.buffer:
+            if is_boundary:
+                # Autocorrection applies before punctuation, but automatic word
+                # completion is only accepted by Space or an explicit choice.
+                info = self._commit_with_correction(ch, allow_completion=False)
+                commit = info["display"] + ch
+                sent_end = ch in SENTENCE_END
+                if sent_end:
+                    # sentence style is recorded on the word commit's counters
+                    self._record_sentence_end(ch, info.get("lang"))
+                    self.context_words = []
+                    self.sentence_start = True
+                    self.sentence_len = 0
+                    self._refresh()
+                else:
+                    self._refresh()
+                return self._result(True, commit)
+            else:
+                # Non-boundary symbol: commit the typed word untouched and let
+                # the application insert the symbol itself.
+                raw = self.buffer
+                commit = self._commit_raw_word(raw, record=True)
+                self._simple_reset_ui()
+                self.sentence_start = False
+                self._last_surrounding = None
+                return self._result(False, commit)
+        # empty buffer
+        if is_boundary:
+            if ch in SENTENCE_END:
+                self._record_sentence_end(ch)
+                self.context_words = []
+                self.sentence_len = 0
+                self.sentence_start = True
+                self._refresh()
+            # For punctuation typed with no word composing, the application
+            # inserts it; refresh predictions for the new context.
+            return self._result(False)
+        self._simple_reset_ui()
+        return self._result(False)
+
+    def handle_space(self) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.selection_mode:
+            return self._accept_selected(add_space=True)
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        if not self.buffer:
+            # Normal space: refresh predictions for the context (the application
+            # inserts the space itself).
+            self._refresh()
+            return self._result(False)
+        sug = self._suggestion
+        active_comp = sug.get("active_completion") if self.settings.get("autocomplete", True) \
+            and self.settings.get("accept_completion_on_space", True) else None
+        active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
+            if self.settings.get("autocorrect", True) else None
+        if active_comp is not None or active_corr is not None:
+            info = self._commit_with_correction(" ")
+            self._refresh()  # next-word predictions for the new context
+            return self._result(True, info["display"] + " ")
+        # No change to the word: commit typed text together with the space.
+        # Committing the space ourselves (instead of letting the toolkit insert
+        # it after an engine-side commit) keeps the caret/selection state sane
+        # in GTK4's GtkText and produces identical text in the application.
+        raw = self.buffer
+        self._commit_raw_word(raw, record=True)
+        self._simple_reset_ui()
+        self.sentence_start = False
+        self._refresh()  # predictions after the space; preedit remains hidden
+        return self._result(True, raw + " ")
+
+    def handle_backspace(self) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.pending_dead_combining:
+            self._clear_dead()
+            self._refresh()
+            return self._result(True)
+        if self.selection_mode:
+            self.selection_mode = False
+            self.selected_index = -1
+            self._compute_preedit()
+            self.lookup_visible = bool(self.candidates)
+            return self._result(True)
+        if self.buffer:
+            self.buffer = self.buffer[:-1]
+            self._refresh()
+            return self._result(True)
+        # Let the application delete committed text, then keep context-aware
+        # predictions up to date (for example after removing an extra space).
+        self.selection_mode = False
+        self.selected_index = -1
+        self._clear_dead()
+        self._refresh()
+        return self._result(False)
+
+    def handle_tab(self) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        if self.candidates and self.lookup_visible:
+            if self.selection_mode:
+                self.selected_index = (self.selected_index + 1) % len(self.candidates)
+            else:
+                self.selection_mode = True
+                self.selected_index = 0
+            self._compute_preedit()
+            return self._result(True)
+        return self._leave_composition_for_navigation()
+
+    def handle_escape(self) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.pending_dead_combining:
+            self._clear_dead()
+            self._compute_preedit()
+            return self._result(True)
+        if self.selection_mode:
+            self.selection_mode = False
+            self.selected_index = -1
+            self._compute_preedit()
+            return self._result(True)
+        # Outside selection mode: keep typed text, let Escape do its normal job.
+        if self.buffer:
+            # Record rejection of a proposed correction when the user escapes.
+            ac = self._suggestion.get("active_correction")
+            recorded = False
+            if ac and self.settings.get("autocorrect", True):
+                langs = self._langs()
+                lang = ac.get("lang") or self.predict.guess_lang(self.buffer, self.context_words, langs, self.primary)
+                self._learn_commit(self.buffer, typed=self.buffer, context=list(self.context_words), lang=lang,
+                                   correction=(self.buffer, ac["word"], -1))
+                recorded = self.learning_enabled()
+            raw = self.buffer
+            self._commit_raw_word(raw, record=not recorded)
+            self._simple_reset_ui()
+            return self._result(False, raw)
+        self._simple_reset_ui()
+        self._last_surrounding = None
+        return self._result(False)
+
+    def handle_arrow(self, direction: str) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        if self.selection_mode and self.candidates:
+            delta = -1 if direction in ("up", "left") else 1
+            self.selected_index = max(0, min(len(self.candidates) - 1, self.selected_index + delta))
+            self._compute_preedit()
+            return self._result(True)
+        return self._leave_composition_for_navigation()
+
+    def handle_enter(self) -> dict:
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.selection_mode:
+            return self._accept_selected(add_space=False)
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        if self.buffer:
+            # Newline/search submit: preserve typed text untouched, no auto-change.
+            raw = self.buffer
+            self._commit_raw_word(raw, record=True)
+            self._simple_reset_ui()
+            self.sentence_start = True
+            self.context_words = []
+            self.sentence_len = 0
+            self._last_surrounding = None
+            return self._result(False, raw)
+        self._simple_reset_ui()
+        self.sentence_start = True
+        self.context_words = []
+        self.sentence_len = 0
+        return self._result(False)
+
+    def handle_other(self) -> dict:
+        """Unhandled keys (function keys, dead keys, etc.)."""
+        if not self.active:
+            self._update_gate()
+            return self._result(False)
+        if self.pending_dead_combining:
+            if self.pending_dead_spacing:
+                self.buffer += self.pending_dead_spacing
+            self._clear_dead()
+        if self.buffer:
+            raw = self.buffer
+            self._commit_raw_word(raw, record=True)
+            self._simple_reset_ui()
+            return self._result(False, raw)
+        return self._result(False)
+
+    def candidate_clicked(self, index: int) -> dict:
+        """Mouse/touch click on a suggestion in the native panel."""
+        if not self.active or not (0 <= index < len(self.candidates)):
+            return self._result(False)
+        self.selection_mode = True
+        self.selected_index = index
+        return self._accept_selected(add_space=True)
+
+    def _leave_composition_for_navigation(self) -> dict:
+        """Commit raw text and get out of the way for Tab/arrows/etc.
+        Returns consume=False so the application keeps its normal key behavior."""
+        if self.buffer:
+            raw = self.buffer
+            self._commit_raw_word(raw, record=True)
+            self._simple_reset_ui()
+            self.sentence_start = False
+            return self._result(False, raw)
+        if self.selection_mode or self.candidates:
+            self.selection_mode = False
+            self.selected_index = -1
+            self._simple_reset_ui()
+        return self._result(False)
+
+    # ------------------------------------------------------------ selection
+    def _accept_selected(self, add_space: bool) -> dict:
+        if not (0 <= self.selected_index < len(self.candidates)):
+            self.selection_mode = False
+            self.selected_index = -1
+            return self._result(True)
+        c = self.candidates[self.selected_index]
+        kind = c.get("kind")
+        word = c.get("word", "")
+        text = c.get("text") or word
+        typed = self.buffer
+        context_before = list(self.context_words)
+        langs = self._langs()
+        lang = c.get("lang") or self.predict.guess_lang(word, context_before, langs, self.primary)
+        style_extra = {}
+        correction = None
+        if kind == "completion":
+            style_extra["completions_accepted"] = 1
+        elif kind == "correction":
+            correction = (typed or word, word, 1)
+            style_extra["corrections_accepted"] = 1
+        elif kind == "prediction":
+            style_extra["predictions_accepted"] = 1
+        # If the buffer still has text, commit it as accepted output. If empty
+        # (prediction chosen after a space), commit prediction text directly.
+        self._learn_commit(word, typed=typed or word, context=context_before, lang=lang,
+                           correction=correction, style=style_extra)
+        self.buffer = ""
+        self.selected_index = -1
+        self.selection_mode = False
+        self._clear_dead()
+        self.sentence_start = False
+        if kind == "prediction" or kind == "completion":
+            self.context_words = (context_before + [word.lower()])[-4:]
+        elif kind == "correction" or typed:
+            self.context_words = (context_before + [word.lower()])[-4:]
+        self.sentence_len += 1
+        commit = text + (" " if add_space else "")
+        if add_space:
+            self._refresh()  # next-word predictions after the inserted space
+        else:
+            self._simple_reset_ui()
+        return self._result(True, commit)
+
+    # -------------------------------------------------------------- helpers
+    def force_refresh(self) -> None:
+        self._refresh()
+
+    def status(self) -> dict:
+        return {
+            "active": self.active, "sensitive": self.purpose in ("PASSWORD", "PIN"),
+            "purpose": self.purpose, "excluded": self.app_excluded,
+            "private": bool(self.settings.get("private_mode")),
+            "learning": self.learning_enabled(), "buffer": self.buffer,
+        }
