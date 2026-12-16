@@ -351,6 +351,20 @@ class PersonalStore:
             (lang, ord_, ctx)).fetchone()
         return float(r[0]) if r else 0.0
 
+    def next_word_totals(self, lang: str, ord_: int, ctx: str) -> tuple[int, int]:
+        """Return separate (import_total, learn_total) for weighted scoring."""
+        r = self.con.execute(
+            "SELECT COALESCE(SUM(import_count),0) AS imp, COALESCE(SUM(learn_count),0) AS lrn "
+            "FROM ngrams WHERE lang=? AND ord=? AND ctx=?", (lang, ord_, ctx)).fetchone()
+        if not r:
+            return 0, 0
+        return int(r["imp"]), int(r["lrn"])
+
+    def associations_after(self, lang: str, a: str, limit: int = 25):
+        return self.con.execute(
+            "SELECT b, import_count, learn_count FROM assoc WHERE lang=? AND a=? "
+            "ORDER BY (import_count+learn_count) DESC LIMIT ?", (lang, a, int(limit))).fetchall()
+
     def word_ngram_pairs(self, lang: str, word: str, limit: int = 30):
         rows = self.con.execute(
             "SELECT ord, ctx, word, import_count, learn_count, last_used FROM ngrams "

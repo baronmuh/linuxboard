@@ -218,8 +218,67 @@ class AutocorrectTests(Base):
         for ch in "recieve":
             ts.handle_char(ch)
         self.assertIsNone(ts._suggestion.get("active_correction"))
+        # correction candidates may still be offered for explicit selection
+        self.assertIn("receive", [c["text"] for c in ts.ui()["candidates"]])
         r = ts.handle_space()
         self.assertEqual(r["commit"], "recieve ")
+
+    def test_correction_kind_toggles_are_independent(self):
+        # autocorrect off, accent correction on (French): accent candidate offered but never auto-applied
+        s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr",
+                             "autocorrect": False, "accent_correction": True, "typo_correction": True})
+        ts = self.session(s)
+        for ch in "etre":
+            ts.handle_char(ch)
+        self.assertIsNone(ts._suggestion.get("active_correction"))
+        self.assertIn("être", [c["text"] for c in ts.ui()["candidates"]])
+        self.assertEqual(ts.handle_space()["commit"], "etre ")
+        # all three off => no correction candidates at all (and no completion)
+        s2 = config.validate({**self.settings, "autocorrect": False, "accent_correction": False,
+                              "typo_correction": False, "autocomplete": False})
+        ts2 = self.session(s2)
+        for ch in "recieve":
+            ts2.handle_char(ch)
+        self.assertEqual(ts2.ui()["candidates"], [])
+        self.assertIsNone(ts2._suggestion.get("active_correction"))
+        # accent off, typo on: French accented variant must not sneak in through typo edits
+        s3 = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr",
+                              "autocorrect": True, "accent_correction": False, "typo_correction": True})
+        ts3 = self.session(s3)
+        for ch in "etre":
+            ts3.handle_char(ch)
+        self.assertIsNone(ts3._suggestion.get("active_correction"))
+
+    def test_max_candidates_setting_changes_search_depth(self):
+        predict = PredictionEngine(self.store)
+        s_small = config.validate({**self.settings, "advanced": {**self.settings["advanced"],
+                                                                  "max_candidates": 12}})
+        s_big = config.validate({**self.settings, "advanced": {**self.settings["advanced"],
+                                                                "max_candidates": 200}})
+        predict.invalidate()
+        small = predict.completions("de", ["en"], s_small, limit=40)
+        predict.invalidate()
+        big = predict.completions("de", ["en"], s_big, limit=40)
+        self.assertLessEqual(len(small), 12)
+        self.assertGreater(len(big), len(small))
+        # changing the setting must invalidate the cached completion list
+        again = predict.completions("de", ["en"], s_small, limit=40)
+        self.assertEqual([c["word"] for c in again], [c["word"] for c in small])
+
+    def test_personal_next_word_denominator_respects_import_weight(self):
+        self.store.record_event("en", "import", {"n": [[2, "zzctxzz", "alpha", 9]]},
+                                ts=int(time.time()) - 100)
+        self.store.record_event("en", "typing", {"n": [[2, "zzctxzz", "beta", 1]]},
+                                ts=int(time.time()) - 50)
+        s = config.validate({**self.settings, "learning": {**self.settings["learning"],
+                                                           "import_weight": 0.1},
+                             "advanced": {**self.settings["advanced"], "personal_boost": 2.0}})
+        predict = PredictionEngine(self.store)
+        predict.sync(s)
+        dist, total = predict._ctx_distribution("en", ["zzctxzz"], 2)
+        self.assertAlmostEqual(dist["alpha"], 0.9, places=6)
+        self.assertAlmostEqual(dist["beta"], 2.0, places=6)
+        self.assertAlmostEqual(total, 2.9, places=6)
 
     def test_threshold_blocks_low_confidence_correction(self):
         s = config.validate({**self.settings, "autocorrect_threshold": 0.95})

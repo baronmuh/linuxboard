@@ -120,6 +120,7 @@ class PredictionEngine:
             s.get("max_suggestions"), s.get("autocorrect_threshold"),
             a.get("base_weight"), a.get("personal_boost"),
             a.get("recency_half_life_days"), a.get("min_word_length_completion"),
+            a.get("max_candidates"),
             l.get("import_weight"), p.get("min_confidence"),
         )
 
@@ -217,10 +218,16 @@ class PredictionEngine:
         return self.context_lang(context_words, langs, primary)
 
     # ------------------------------------------------------------ completion
+    def _depth(self, settings: dict) -> int:
+        try:
+            return max(8, min(400, int(settings.get("advanced", {}).get("max_candidates", 48))))
+        except (TypeError, ValueError):
+            return 48
+
     def _prefix_key(self, langs, prefix, settings):
         return (tuple(langs), prefix, settings.get("max_suggestions", 5),
                 settings.get("advanced", {}).get("base_weight"), settings.get("learning", {}).get("import_weight"),
-                settings.get("advanced", {}).get("personal_boost"))
+                settings.get("advanced", {}).get("personal_boost"), self._depth(settings))
 
     def completions(self, buffer: str, langs: list[str], settings: dict, limit: int = 8,
                     sentence_start: bool = False) -> list[dict]:
@@ -233,6 +240,7 @@ class PredictionEngine:
         if cached is not None:
             return [dict(c) for c in cached[:limit]]
         bw = self._base_weight(settings)
+        depth = self._depth(settings)
         now = _now()
         blocked = set()
         for lang in langs:
@@ -241,10 +249,10 @@ class PredictionEngine:
         for lang in langs:
             base = self.base(lang)
             merged: dict[str, dict] = {}
-            for w, freq in base.prefix(prefix, 45):
+            for w, freq in base.prefix(prefix, depth):
                 merged[w] = {"word": w, "lang": lang, "score": freq * bw, "base": freq, "personal": 0.0}
             manual = self.store.manual_set(lang)
-            for w, imp, learn, last in self.store.prefix_words(lang, prefix, 120):
+            for w, imp, learn, last in self.store.prefix_words(lang, prefix, depth):
                 ent = merged.get(w)
                 if ent is None:
                     ent = {"word": w, "lang": lang, "score": 0.0, "base": 0.0, "personal": 0.0}
@@ -274,7 +282,7 @@ class PredictionEngine:
             })
         out = out[:40]
         self._completion_cache[key] = out
-        if len(key) > 0 and len(self._completion_cache) > 400:
+        if len(self._completion_cache) > 400:
             self._completion_cache.clear()
         return [dict(c) for c in out[:limit]]
 
@@ -328,13 +336,15 @@ class PredictionEngine:
         bw = self._base_weight(settings)
         pb = float(settings.get("advanced", {}).get("personal_boost", 2.0))
         iw = float(settings.get("learning", {}).get("import_weight", 1.0))
+        count_limit = max(20, min(100, self._depth(settings)))
         dist: dict[str, float] = {}
         base = self.base(lang)
-        for w, c in base.ngram_counts(ord_, ctx, 60):
+        for w, c in base.ngram_counts(ord_, ctx, count_limit):
             dist[w] = dist.get(w, 0.0) + c * bw
-        for w, imp, learn, _last in self.store.next_word_counts(lang, ord_, ctx, 60):
+        for w, imp, learn, _last in self.store.next_word_counts(lang, ord_, ctx, count_limit):
             dist[w] = dist.get(w, 0.0) + imp * iw + learn * pb
-        total = base.ngram_total(ord_, ctx) * bw + self.store.next_word_counts_total(lang, ord_, ctx) * pb
+        imp_total, learn_total = self.store.next_word_totals(lang, ord_, ctx)
+        total = base.ngram_total(ord_, ctx) * bw + imp_total * iw + learn_total * pb
         res = (dist, total)
         self._ctx_cache[key] = res
         if len(self._ctx_cache) > 600:
@@ -377,17 +387,11 @@ class PredictionEngine:
             # Skip-gram association (the word two positions back)
             if len(context) >= 2:
                 prev2 = context[-2]
-                rows = self.store.con.execute(
-                    "SELECT b, import_count, learn_count FROM assoc WHERE lang=? AND a=? ORDER BY (import_count+learn_count) DESC LIMIT 25",
-                    (lang, prev2)).fetchall()
+                rows = self.store.associations_after(lang, prev2, max(10, min(50, self._depth(settings))))
                 tot_a = sum(int(r["import_count"]) + int(r["learn_count"]) for r in rows)
                 if tot_a > 0:
                     for r in rows:
                         lang_scores[r["b"]] += 0.05 * (int(r["import_count"]) + int(r["learn_count"])) / tot_a
-            # Unigram backoff so that an unseen context still yields something sensible.
-            if not lang_scores and not context:
-                for w, freq in self.base(lang).prefix("", 1):
-                    pass
             weight = 1.0 if lang == ctx_lang else 0.4
             for w, sc in lang_scores.items():
                 if not w or w in blocked or w.startswith("<") or w == "</s>":
@@ -587,7 +591,8 @@ class PredictionEngine:
         typed = buffer.lower()
         if len(typed) < 2 or not typed.isalpha():
             return []
-        if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)):
+        if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
+                or settings.get("typo_correction", True)):
             return []
         self.sync(settings)
         key = ("corr", typed, tuple(context[-4:]), tuple(langs), sentence_start, self._cache_version)
@@ -648,7 +653,8 @@ class PredictionEngine:
                 settings.get("advanced", {}).get("min_word_length_completion", 2)):
             comps = self.completions(buffer, langs, settings, limit=maxs + 3, sentence_start=cap_start)
         corrs = []
-        if settings.get("autocorrect", True):
+        if settings.get("autocorrect", True) or settings.get("typo_correction", True) \
+                or settings.get("accent_correction", True):
             corrs = self.corrections(buffer, context, langs, settings, limit=3,
                                      sentence_start=cap_start, primary=primary)
         # Build the panel list: completions first, then corrections.
