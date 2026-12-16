@@ -6,6 +6,7 @@ tested deterministically.  Full integration is covered by tests/e2e/run_e2e.sh.
 """
 from __future__ import annotations
 
+import os
 import time
 import unittest
 
@@ -154,6 +155,122 @@ class ResetHandlingTests(unittest.TestCase):
         GboardEngine.do_reset(eng)
         self.assertEqual(eng.session.reset_calls, 1)
         self.assertEqual(eng.renders, 1)
+
+
+class FakePanel:
+    def __init__(self):
+        self.closed = 0
+        self.updates = 0
+
+    def close(self):
+        self.closed += 1
+
+    def update(self, ui, settings, cursor_rect, force_hide=False):
+        self.updates += 1
+
+
+class PanelSelectionTests(unittest.TestCase):
+    def _engine(self, mode="auto", panel=None):
+        eng = FakeEngine()
+        eng._settings = {"panel": {"mode": mode}}
+        eng.panel = panel
+        eng._on_panel_click = lambda i: None
+        return eng
+
+    def test_wayland_selects_native_lookup_table(self):
+        old_w, old_d = os.environ.get("WAYLAND_DISPLAY"), os.environ.get("DISPLAY")
+        try:
+            os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+            os.environ["DISPLAY"] = ":99"
+            p = FakePanel()
+            eng = self._engine("auto", p)
+            GboardEngine._init_panel(eng)
+            self.assertIsNone(eng.panel)
+            self.assertEqual(p.closed, 1)  # previous custom overlay released
+        finally:
+            if old_w is None: os.environ.pop("WAYLAND_DISPLAY", None)
+            else: os.environ["WAYLAND_DISPLAY"] = old_w
+            if old_d is None: os.environ.pop("DISPLAY", None)
+            else: os.environ["DISPLAY"] = old_d
+
+    def test_native_mode_or_missing_display_disables_outer_panel(self):
+        old_w, old_d = os.environ.get("WAYLAND_DISPLAY"), os.environ.get("DISPLAY")
+        try:
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            os.environ["DISPLAY"] = ":99"
+            p = FakePanel(); eng = self._engine("native", p)
+            GboardEngine._init_panel(eng)
+            self.assertIsNone(eng.panel)
+            os.environ.pop("DISPLAY", None)
+            p2 = FakePanel(); eng2 = self._engine("custom", p2)
+            GboardEngine._init_panel(eng2)
+            self.assertIsNone(eng2.panel)
+        finally:
+            if old_w is None: os.environ.pop("WAYLAND_DISPLAY", None)
+            else: os.environ["WAYLAND_DISPLAY"] = old_w
+            if old_d is None: os.environ.pop("DISPLAY", None)
+            else: os.environ["DISPLAY"] = old_d
+
+
+class FakeRenderEngine:
+    def __init__(self):
+        self._settings = {"panel": {"suffix_style": "underline", "suffix_color": "#7a7a7a"}}
+        self.panel = None
+        self._lookup_native_visible = False
+        self._cursor_rect = (10, 20, 1, 18)
+        self.preedit = []
+        self.lookups = []
+        self.hidden = 0
+
+    def update_preedit_text(self, text, pos, visible):
+        self.preedit.append((text.get_text(), pos, visible))
+
+    def update_lookup_table(self, table, visible):
+        cands = [table.get_candidate(i).get_text() for i in range(table.get_number_of_candidates())]
+        self.lookups.append((visible, cands, table.get_cursor_pos(), table.get_page_size()))
+
+    def hide_lookup_table(self):
+        self.hidden += 1
+
+    _log = staticmethod(lambda msg: None)
+
+
+class NativeRenderTests(unittest.TestCase):
+    def test_render_pushes_native_lookup_with_candidates_and_cursor(self):
+        eng = FakeRenderEngine()
+        ui = {"preedit": "dev", "preedit_visible": True, "suffix_len": 4,
+              "candidates": [{"text": "development"}, {"text": "devil"}],
+              "lookup_visible": True, "selection": True, "selected": 1}
+        GboardEngine._render(eng, ui)
+        self.assertEqual(eng.preedit[-1], ("dev", 3, True))
+        self.assertEqual(len(eng.lookups), 1)
+        visible, cands, cursor, page = eng.lookups[0]
+        self.assertTrue(visible)
+        self.assertEqual(cands, ["development", "devil"])
+        self.assertEqual(cursor, 1)
+        self.assertEqual(page, 2)
+
+    def test_render_hides_lookup_when_no_candidates(self):
+        eng = FakeRenderEngine()
+        ui = {"preedit": "", "preedit_visible": False, "suffix_len": 0,
+              "candidates": [], "lookup_visible": False, "selection": False, "selected": -1}
+        GboardEngine._render(eng, ui)
+        self.assertEqual(eng.hidden, 1)
+        self.assertEqual(eng.preedit[-1], ("", 0, False))
+        self.assertEqual(eng.lookups, [])
+
+    def test_render_uses_custom_panel_and_hides_native_lookup(self):
+        eng = FakeRenderEngine()
+        eng.panel = FakePanel()
+        eng._lookup_native_visible = True
+        ui = {"preedit": "dev", "preedit_visible": True, "suffix_len": 4,
+              "candidates": [{"text": "development"}], "lookup_visible": True,
+              "selection": False, "selected": -1}
+        GboardEngine._render(eng, ui)
+        self.assertEqual(eng.panel.updates, 1)
+        self.assertEqual(eng.hidden, 1)
+        self.assertFalse(eng._lookup_native_visible)
+        self.assertFalse(eng.lookups)
 
 
 if __name__ == "__main__":

@@ -145,22 +145,22 @@ class GboardEngine(IBus.Engine):
         desktop's IBus panel) is used.  Any failure falls back to native.
         """
         mode = self._settings.get("panel", {}).get("mode", "auto") if self._settings else "auto"
-        if mode == "native":
+        # Any mode change must release the previous overlay first; otherwise
+        # switching from custom to native/Wayland leaves a stray window behind.
+        if self.panel is not None:
+            try:
+                self.panel.close()
+            except Exception:
+                pass
             self.panel = None
+        if mode == "native":
             return
         if os.environ.get("WAYLAND_DISPLAY"):
-            self.panel = None
             return
         if not os.environ.get("DISPLAY"):
-            self.panel = None
             return
         try:
             from .panel import SuggestionPanel
-            if self.panel is not None:
-                try:
-                    self.panel.close()
-                except Exception:
-                    pass
             self.panel = SuggestionPanel(on_click=self._on_panel_click)
         except Exception as exc:
             self.panel = None
