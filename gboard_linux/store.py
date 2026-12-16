@@ -701,68 +701,65 @@ class PersonalStore:
 
     def _reverse_ngram_deltas(self, imp: dict, learn: dict) -> None:
         keys = set(imp) | set(learn)
-        by_lang: dict[str, list[tuple[int, str, str]]] = {}
-        for l, o, c, x in keys:
-            by_lang.setdefault(l, []).append((o, c, x))
-        for l, items in by_lang.items():
-            for chunk in self._chunks(items, 120):
-                clauses = " OR ".join("(ord=? AND ctx=? AND word=?)" for _ in chunk)
-                params = [l]
-                for o, c, x in chunk:
-                    params.extend([o, c, x])
-                rows = {(int(r["ord"]), r["ctx"], r["word"]): r for r in self.con.execute(
-                    f"SELECT ord, ctx, word, import_count, learn_count FROM ngrams WHERE lang=? AND ({clauses})",
-                    params)}
-                updates, deletes, zero = [], [], []
-                for o, c, x in chunk:
-                    r = rows.get((o, c, x))
-                    if r is None:
-                        continue
-                    key = (l, o, c, x)
-                    ni = max(0, int(r["import_count"]) - imp.get(key, 0))
-                    nl = max(0, int(r["learn_count"]) - learn.get(key, 0))
-                    if ni == 0 and nl == 0:
-                        deletes.append((l, o, c, x))
-                    else:
-                        updates.append((ni, nl, l, o, c, x))
-                if updates:
-                    self.con.executemany(
-                        "UPDATE ngrams SET import_count=?, learn_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                        updates)
-                if deletes:
-                    self.con.executemany(
-                        "DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?", deletes)
+        if not keys:
+            return
+        self.con.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS _fw_ngrams("
+            "lang TEXT NOT NULL, ord INTEGER NOT NULL, ctx TEXT NOT NULL, word TEXT NOT NULL, "
+            "imp INTEGER NOT NULL, learn INTEGER NOT NULL, PRIMARY KEY(lang,ord,ctx,word)) WITHOUT ROWID")
+        self.con.execute("DELETE FROM temp._fw_ngrams")
+        self.con.executemany(
+            "INSERT INTO temp._fw_ngrams(lang,ord,ctx,word,imp,learn) VALUES(?,?,?,?,?,?)",
+            [(l, o, c, x, imp.get((l, o, c, x), 0), learn.get((l, o, c, x), 0))
+             for (l, o, c, x) in keys])
+        updates, deletes = [], []
+        for r in self.con.execute(
+                "SELECT n.lang, n.ord, n.ctx, n.word, n.import_count, n.learn_count, f.imp, f.learn "
+                "FROM ngrams n JOIN temp._fw_ngrams f "
+                "ON f.lang=n.lang AND f.ord=n.ord AND f.ctx=n.ctx AND f.word=n.word"):
+            ni = max(0, int(r[4]) - int(r[6]))
+            nl = max(0, int(r[5]) - int(r[7]))
+            if ni == 0 and nl == 0:
+                deletes.append((r[0], int(r[1]), r[2], r[3]))
+            else:
+                updates.append((ni, nl, r[0], int(r[1]), r[2], r[3]))
+        if updates:
+            self.con.executemany(
+                "UPDATE ngrams SET import_count=?, learn_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                updates)
+        if deletes:
+            self.con.executemany(
+                "DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?", deletes)
+        self.con.execute("DROP TABLE temp._fw_ngrams")
 
     def _reverse_assoc_deltas(self, imp: dict, learn: dict) -> None:
         keys = set(imp) | set(learn)
-        by_lang: dict[str, list[tuple[str, str]]] = {}
-        for l, a, b in keys:
-            by_lang.setdefault(l, []).append((a, b))
-        for l, items in by_lang.items():
-            for chunk in self._chunks(items, 200):
-                clauses = " OR ".join("(a=? AND b=?)" for _ in chunk)
-                params = [l]
-                for a, b in chunk:
-                    params.extend([a, b])
-                rows = {(r["a"], r["b"]): r for r in self.con.execute(
-                    f"SELECT a, b, import_count, learn_count FROM assoc WHERE lang=? AND ({clauses})", params)}
-                updates, deletes = [], []
-                for a, b in chunk:
-                    r = rows.get((a, b))
-                    if r is None:
-                        continue
-                    key = (l, a, b)
-                    ni = max(0, int(r["import_count"]) - imp.get(key, 0))
-                    nl = max(0, int(r["learn_count"]) - learn.get(key, 0))
-                    if ni == 0 and nl == 0:
-                        deletes.append((l, a, b))
-                    else:
-                        updates.append((ni, nl, l, a, b))
-                if updates:
-                    self.con.executemany(
-                        "UPDATE assoc SET import_count=?, learn_count=? WHERE lang=? AND a=? AND b=?", updates)
-                if deletes:
-                    self.con.executemany("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", deletes)
+        if not keys:
+            return
+        self.con.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS _fw_assoc("
+            "lang TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, "
+            "imp INTEGER NOT NULL, learn INTEGER NOT NULL, PRIMARY KEY(lang,a,b)) WITHOUT ROWID")
+        self.con.execute("DELETE FROM temp._fw_assoc")
+        self.con.executemany(
+            "INSERT INTO temp._fw_assoc(lang,a,b,imp,learn) VALUES(?,?,?,?,?)",
+            [(l, a, b, imp.get((l, a, b), 0), learn.get((l, a, b), 0)) for (l, a, b) in keys])
+        updates, deletes = [], []
+        for r in self.con.execute(
+                "SELECT s.lang, s.a, s.b, s.import_count, s.learn_count, f.imp, f.learn "
+                "FROM assoc s JOIN temp._fw_assoc f ON f.lang=s.lang AND f.a=s.a AND f.b=s.b"):
+            ni = max(0, int(r[3]) - int(r[5]))
+            nl = max(0, int(r[4]) - int(r[6]))
+            if ni == 0 and nl == 0:
+                deletes.append((r[0], r[1], r[2]))
+            else:
+                updates.append((ni, nl, r[0], r[1], r[2]))
+        if updates:
+            self.con.executemany(
+                "UPDATE assoc SET import_count=?, learn_count=? WHERE lang=? AND a=? AND b=?", updates)
+        if deletes:
+            self.con.executemany("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", deletes)
+        self.con.execute("DROP TABLE temp._fw_assoc")
 
     def _reverse_correction_deltas(self, acc_removed: dict, rej_removed: dict) -> None:
         keys = set(acc_removed) | set(rej_removed)
