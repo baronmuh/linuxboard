@@ -7,7 +7,6 @@ the configuration app and global shortcuts remain available.
 """
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib, GdkPixbuf, Gdk  # noqa: E402
+from gi.repository import Gtk, GLib, GdkPixbuf  # noqa: E402
 
 from . import config  # noqa: E402
 
@@ -79,6 +78,7 @@ class Tray:
         self._loading = False
         self._pix = {}
         self._last_state = None
+        self._settings_cache = config.SettingsCache()
         self.refresh()
         GLib.timeout_add(600, self._poll)
 
@@ -101,7 +101,7 @@ class Tray:
         return self._pix
 
     def refresh(self):
-        s = config.load_settings()
+        s = self._settings_cache.get()
         self._loading = True
         self.item_enabled.set_active(bool(s.get("enabled", True)))
         self.item_private.set_active(bool(s.get("private_mode", False)))
@@ -134,6 +134,7 @@ class Tray:
             return
         val = item.get_active()
         config.update_settings(lambda s: s.__setitem__("enabled", bool(val)))
+        self._settings_cache.invalidate()
         self._poll()
 
     def on_private(self, item):
@@ -141,10 +142,12 @@ class Tray:
             return
         val = item.get_active()
         config.update_settings(lambda s: s.__setitem__("private_mode", bool(val)))
+        self._settings_cache.invalidate()
         self._poll()
 
     def on_activate(self, _icon):
         config.update_settings(lambda s: s.__setitem__("enabled", not bool(s.get("enabled", True))))
+        self._settings_cache.invalidate()
         self._poll()
 
     def on_popup_menu(self, icon, button, activate_time):
