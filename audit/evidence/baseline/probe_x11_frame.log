@@ -1,0 +1,5 @@
+client wid 0x400004 parent frame None
+active_window 0x400004
+apps(client) {'python3', 'python3.13'}
+apps(parent) None
+apps(active) {'python3', 'python3.13'}

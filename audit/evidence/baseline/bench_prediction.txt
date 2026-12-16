@@ -1,0 +1,74 @@
+cold start (settings+store+base_en load): 35.92 ms
+
+PredictionEngine.suggest (warm cache, 400 iterations each):
+  completion prefix 'd'                      median  0.001 ms  p95  0.002 ms  max  0.019 ms  cands=0
+  completion prefix 'de'                     median  0.009 ms  p95  0.009 ms  max  0.067 ms  cands=5
+  completion prefix 'dev'                    median  0.012 ms  p95  0.013 ms  max  0.042 ms  cands=5
+  completion prefix 'devel'                  median  0.013 ms  p95  0.014 ms  max  0.046 ms  cands=5
+  completion prefix 'developm'               median  0.005 ms  p95  0.005 ms  max  0.056 ms  cands=5
+  misspelling 'recieve'                      median  0.004 ms  p95  0.004 ms  max  0.028 ms  cands=2
+  misspelling 'adn'                          median  0.004 ms  p95  0.004 ms  max  0.021 ms  cands=2
+  context next-word after 'I would like to'  median  0.002 ms  p95  0.002 ms  max  0.023 ms  cands=5
+  context correction 'resume' after 'je'     median  0.008 ms  p95  0.008 ms  max  0.021 ms  cands=2
+
+Cold-cache suggest per prefix (fresh PredictionEngine each line):
+  prefix 'd'           0.061 ms  cands=0
+  prefix 'de'         15.143 ms  cands=5
+  prefix 'dev'         9.105 ms  cands=5
+  prefix 'deve'        6.747 ms  cands=5
+  prefix 'devel'       7.310 ms  cands=5
+  prefix 'recieve'    12.658 ms  cands=2
+  prefix 'adn'         7.535 ms  cands=4
+
+TypingSession passage (158 chars, 24 spaces):
+  key events:   n=134 median 0.097 ms  p95 0.575 ms  max 0.857 ms
+  space events: n=24 median 0.259 ms  p95 0.714 ms  max 0.771 ms
+  all events:   median 0.138 ms  p95 0.645 ms  p99 0.825 ms  max 0.857 ms
+  warmed repeated typing (n=165): median 0.153 ms  p95 0.484 ms  p99 1.109 ms  max 36.786 ms
+peak RSS (this process incl. base dicts): 87.1 MB
+
+--- cProfile: typing 3x passage (cumulative, top 35) ---
+         350637 function calls in 0.190 seconds
+
+   Ordered by: cumulative time
+   List reduced from 170 to 35 due to restriction <35>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      174    0.001    0.000    0.184    0.001 /workspace/gboard-linux/gboard_linux/engine.py:232(_refresh)
+      174    0.002    0.000    0.183    0.001 /workspace/gboard-linux/gboard_linux/prediction.py:633(suggest)
+      144    0.000    0.000    0.123    0.001 /workspace/gboard-linux/gboard_linux/engine.py:470(handle_char)
+       30    0.000    0.000    0.068    0.002 /workspace/gboard-linux/gboard_linux/engine.py:550(handle_space)
+       30    0.002    0.000    0.062    0.002 /workspace/gboard-linux/gboard_linux/prediction.py:344(next_words)
+      114    0.006    0.000    0.060    0.001 /workspace/gboard-linux/gboard_linux/prediction.py:225(completions)
+      144    0.001    0.000    0.056    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:585(corrections)
+      648    0.001    0.000    0.056    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:321(_ctx_distribution)
+      114    0.010    0.000    0.052    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:464(_batch_candidates)
+     4322    0.001    0.000    0.050    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:70(base)
+        1    0.048    0.048    0.048    0.048 /workspace/gboard-linux/gboard_linux/base.py:14(__init__)
+      114    0.002    0.000    0.041    0.000 /workspace/gboard-linux/gboard_linux/base.py:50(prefix)
+        1    0.001    0.001    0.032    0.032 /workspace/gboard-linux/gboard_linux/base.py:45(_build_sorted)
+       85    0.016    0.000    0.031    0.000 {built-in method builtins.sorted}
+       45    0.005    0.000    0.017    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:418(_edits1)
+    87713    0.015    0.000    0.015    0.000 {method 'get' of 'dict' objects}
+     1758    0.013    0.000    0.013    0.000 {method 'execute' of 'sqlite3.Connection' objects}
+    14940    0.007    0.000    0.011    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:424(add)
+     1440    0.006    0.000    0.009    0.000 {method 'sort' of 'list' objects}
+     3734    0.002    0.000    0.008    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:150(display_word)
+    56275    0.008    0.000    0.008    0.000 /workspace/gboard-linux/gboard_linux/base.py:46(<genexpr>)
+    15165    0.004    0.000    0.008    0.000 /workspace/gboard-linux/gboard_linux/base.py:31(word_info)
+    56274    0.006    0.000    0.006    0.000 /workspace/gboard-linux/gboard_linux/base.py:46(<lambda>)
+     3734    0.002    0.000    0.006    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:144(canonical)
+       45    0.000    0.000    0.005    0.000 /workspace/gboard-linux/gboard_linux/store.py:323(words_counts_batch)
+       69    0.000    0.000    0.005    0.000 /workspace/gboard-linux/gboard_linux/base.py:81(apostrophe_variants)
+       30    0.000    0.000    0.005    0.000 /workspace/gboard-linux/gboard_linux/engine.py:311(_learn_commit)
+        1    0.003    0.003    0.004    0.004 /workspace/gboard-linux/gboard_linux/base.py:71(_build_apostrophe)
+      546    0.000    0.000    0.004    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:85(sync)
+       24    0.000    0.000    0.004    0.000 /workspace/gboard-linux/gboard_linux/engine.py:387(_commit_raw_word)
+       30    0.000    0.000    0.004    0.000 /workspace/gboard-linux/gboard_linux/store.py:504(apply_typing_update)
+       30    0.000    0.000    0.004    0.000 /workspace/gboard-linux/gboard_linux/store.py:491(record_event)
+      546    0.002    0.000    0.003    0.000 /workspace/gboard-linux/gboard_linux/prediction.py:111(_settings_signature)
+       90    0.000    0.000    0.003    0.000 /workspace/gboard-linux/gboard_linux/base.py:94(ngram_counts)
+     3734    0.002    0.000    0.003    0.000 /workspace/gboard-linux/gboard_linux/base.py:37(canonical_case)
+
+
+

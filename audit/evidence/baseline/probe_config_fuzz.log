@@ -1,0 +1,10 @@
+panel_string: CRASH AttributeError: 'str' object has no attribute 'get'
+advanced_list: CRASH AttributeError: 'list' object has no attribute 'get'
+learning_string: CRASH AttributeError: 'str' object has no attribute 'get'
+exclusions_string: CRASH AttributeError: 'str' object has no attribute 'get'
+languages_int: CRASH TypeError: 'int' object is not iterable
+max_suggestions_str: CRASH ValueError: invalid literal for int() with base 10: 'abc'
+threshold_str: CRASH ValueError: could not convert string to float: 'loud'
+apps_string: OK -> panel={'mode': 'auto', 'position': 'above', 'size': 'normal', 'suf learning={'enabled': True, 'learn_words': True, 'learn_context': True, 'learn_corrections
+bad_bool_nested: OK -> panel={'mode': 'auto', 'position': 'above', 'size': 'normal', 'suf learning={'enabled': 'false', 'learn_words': True, 'learn_context': True, 'learn_correcti
+bad_color: OK -> panel={'mode': 'auto', 'position': 'above', 'size': 'normal', 'suf learning={'enabled': True, 'learn_words': True, 'learn_context': True, 'learn_corrections

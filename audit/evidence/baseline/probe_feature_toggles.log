@@ -1,0 +1,11 @@
+show_predictions_after_space True -> ui cands after space: 0
+show_predictions_after_space False -> ui cands after space: 0 []
+autocorrect=False accent=True fr etre -> cands: [] active_corr: None
+autocorrect=False typo=True recieve -> cands: [] active_corr: None
+autocorrect=True accent=False typo=True fr etre -> active_corr: None
+autocorrect=True accent=True typo=False fr etre -> active_corr: {'word': 'être', 'text': 'être', 'lang': 'fr', 'confidence': 1.0, 'why': 'accent', 'kind': 'correction'}
+max_candidates 12 vs 200 completions(de) identical: True len 40 top5 ['dead', 'dear', 'death', 'deal', 'deep']
+CLI forget output: Forgot learning from the last 5 min: removed 1 events; restored 0 word statistics; 0 phrase entries; 0 correction adjustments
+forget_recent(include_import=True, lang=en) -> {'events': 2, 'seconds': 1797457537, 'since': 1797457537, 'until': 1797457837, 'deltas': 2} en counts (0, 0) fr counts (0, 0)
+forget_recent(seconds=None): TypeError unsupported operand type(s) for -: 'int' and 'NoneType'
+block UPPERWORD stored: {'UPPERWORD'} manual after removing MixedCase: {'mixedcase'}
