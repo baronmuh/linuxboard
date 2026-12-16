@@ -7,6 +7,7 @@ everything applied immediately through the atomic settings file.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -24,6 +25,11 @@ from .cli import autostart_apply  # noqa: E402
 from .store import PersonalStore  # noqa: E402
 
 APP_ID = "com.gboardlinux.Config"
+_DICT_WORD_RE = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$", re.UNICODE)
+
+
+def _valid_dictionary_word(word: str) -> bool:
+    return bool(word) and len(word) <= 40 and bool(_DICT_WORD_RE.match(word))
 
 
 def _fmt_when(ts: int) -> str:
@@ -114,7 +120,23 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._loading = False
         self._finish_nav(start_page)
         self._refresh_after_data_change()
-        GLib.timeout_add(800, self._poll_external)
+        self._poll_id = GLib.timeout_add(800, self._poll_external)
+        self.connect("close-request", self._on_close_request)
+
+    def _on_close_request(self, *_args):
+        if self._import_cancel is not None:
+            self._import_cancel.set()
+        try:
+            if self._poll_id:
+                GLib.source_remove(self._poll_id)
+                self._poll_id = None
+        except Exception:
+            pass
+        try:
+            self.store.close()
+        except Exception:
+            pass
+        return False
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -729,8 +751,12 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self._sw("Word combinations and context", "Remember which words follow other words", "learning.learn_context"))
         g.add(self._sw("Corrections I accept", "Remember when a correction was right or rejected", "learning.learn_corrections"))
         g.add(self._sw("Writing style", "Remember capitalization and punctuation habits", "learning.learn_style"))
+        history_opts = [("7 days", 7), ("30 days", 30), ("90 days", 90), ("Forever", 0)]
+        cur_history = self.settings.get("learning", {}).get("history_days", 30)
+        if cur_history not in (7, 30, 90, 0):
+            history_opts.insert(0, (f"{cur_history} days", cur_history))
         g.add(self._combo("Keep rollback history", "How long timestamped changes are kept for Forget recent learning",
-                          "learning.history_days", [("7 days", 7), ("30 days", 30), ("90 days", 90), ("Forever", 0)]))
+                          "learning.history_days", history_opts))
         page.add(g)
 
         g = self._group("Forget recent learning",
@@ -754,6 +780,7 @@ class ConfigWindow(Adw.ApplicationWindow):
             events = res.get("events", 0) if isinstance(res, dict) else 0
             self.toast(f"Forgot the last {label}: {events} learning change{'s' if events != 1 else ''} undone")
             self._refresh_after_data_change()
+            self._update_status()
         except Exception as exc:
             self.toast(f"Could not forget learning: {exc}")
 
@@ -920,6 +947,9 @@ class ConfigWindow(Adw.ApplicationWindow):
         w = self.dict_add.get_text().strip()
         if not w:
             return
+        if not _valid_dictionary_word(w):
+            self.toast("Use a single word: letters, apostrophes or hyphens only (max 40 characters)")
+            return
         lang = self._dict_lang()
         self.store.add_manual_word(lang, w)
         self.store.invalidate_caches()
@@ -937,6 +967,9 @@ class ConfigWindow(Adw.ApplicationWindow):
     def _block_add_word(self):
         w = self.block_add.get_text().strip()
         if not w:
+            return
+        if not _valid_dictionary_word(w):
+            self.toast("Use a single word: letters, apostrophes or hyphens only (max 40 characters)")
             return
         lang = self._dict_lang()
         self.store.block_word(lang, w)
@@ -1259,6 +1292,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         gen = self._import_gen
         self._import_cancel = threading.Event()
         self.import_row.set_sensitive(False)
+        self.import_cancel_btn.set_sensitive(True)
         self.progress_box.set_visible(True)
         self.progress_bar.set_fraction(0.0)
         self.progress_label.set_text(f"Preparing {p.name}…")
@@ -1305,6 +1339,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._import_cancel = None
         self.import_row.set_sensitive(True)
         self.import_cancel_btn.set_visible(False)
+        self.import_cancel_btn.set_sensitive(True)
         self.progress_box.set_visible(False)
         if err == "cancelled":
             self.toast(f"Import of {name} cancelled; partial data was rolled back")
@@ -1326,7 +1361,6 @@ class ConfigWindow(Adw.ApplicationWindow):
             self._import_cancel.set()
             self.progress_label.set_text("Cancelling import and rolling back partial data…")
             self.import_cancel_btn.set_sensitive(False)
-        self.import_cancel_btn.set_sensitive(True)
 
     def _refresh_datasets(self):
         if not hasattr(self, "dataset_list"):
@@ -1343,7 +1377,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         for d in ds:
             sub = (f"{'English' if d.get('lang') == 'en' else 'French'} · "
                    f"{int(d.get('tokens', 0)):,} tokens · {_fmt_bytes(int(d.get('bytes', 0)))} · "
-                   f"imported {_fmt_when(int(d.get('created_at', 0)))}")
+                   f"imported {_fmt_when(int(d.get('imported_at', 0)))}")
             self.dataset_list.append(self._simple_item_row(
                 d.get("name", "dataset"), sub, "Remove",
                 lambda _b, did=d["id"], nm=d.get("name", ""): self._remove_dataset(did, nm),
@@ -1422,7 +1456,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         if not val:
             return
         cur = list(self.settings["exclusions"].get("apps", []))
-        if val in cur:
+        if any(a.lower() == val.lower() for a in cur):
             self.toast("That application is already listed")
             return
         cur.append(val)
@@ -1516,23 +1550,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         pathrow.set_subtitle_selectable(True)
         g.add(pathrow)
         page.add(g)
-
-    def _file_dialog(self, title: str, save: bool, cb):
-        d = Gtk.FileDialog()
-        d.set_title(title)
-        if save:
-            d.set_initial_name("gboard-model.gboard")
-        filt = Gtk.FileFilter()
-        filt.set_name("Gboard personal model (*.gboard)")
-        filt.add_pattern("*.gboard")
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(filt)
-        d.set_filters(filters)
-        d.set_default_filter(filt)
-        if save:
-            d.save(self, None, lambda dlg, res: cb(dlg.save_finish(res)))
-        else:
-            d.open(self, None, lambda dlg, res: cb(dlg.open_finish(res)))
 
     def _export_model(self, _btn):
         def chosen(f, path=None, err=None):
@@ -1676,6 +1693,7 @@ class ConfigWindow(Adw.ApplicationWindow):
                 self._sync_all_controls()
                 self._loading = False
                 self._refresh_language_controls()
+                self._refresh_app_list()
                 self._update_preview()
                 self._update_status()
         except Exception:

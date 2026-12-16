@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -90,11 +91,21 @@ pump(3)
 
 # 4. Personal dictionary add/remove callbacks.
 win.dict_lang_row.set_selected(0)  # English
+for badword in ("has space", "under_score", "123", "x" * 41):
+    win.dict_add.set_text(badword)
+    win._dict_add_word()
+    pump(2)
+st = PersonalStore()
+check("invalid dictionary entries rejected", not any(b in st.manual_words("en") for b in ("has space", "under_score", "123", "x" * 41)))
+st.close()
 win.dict_add.set_text("guifunctionalword")
+win._dict_add_word()
+win.dict_add.set_text("gui-hyphenword")
 win._dict_add_word()
 pump(4)
 st = PersonalStore()
 check("dictionary add", "guifunctionalword" in st.manual_words("en"))
+check("dictionary accepts hyphenated/apostrophe words", "gui-hyphenword" in st.manual_words("en"))
 st.close()
 
 # 5. Vocabulary search, block, delete via manager methods.
@@ -175,6 +186,44 @@ while child is not None:
     rows.append(child)
     child = child.get_next_sibling()
 check("dataset row rendered", len(rows) >= 1)
+
+
+def widget_texts(widget):
+    out = []
+
+    def walk(w):
+        if isinstance(w, Gtk.Label):
+            out.append(w.get_label() or "")
+        c = w.get_first_child()
+        while c is not None:
+            walk(c)
+            c = c.get_next_sibling()
+
+    walk(widget)
+    return out
+
+
+row_texts = " | ".join(widget_texts(rows[0]))
+check("imported dataset shows a real import time (schema key imported_at)", "imported just now" in row_texts and "never" not in row_texts, row_texts)
+
+# 10b. Cancel button handler disables itself while cancellation is pending.
+win._import_cancel = threading.Event()
+win.import_cancel_btn.set_sensitive(True)
+win._cancel_import(None)
+check("cancel-import disables the cancel button", win._import_cancel.is_set() and not win.import_cancel_btn.get_sensitive())
+win._import_cancel = None
+win.import_cancel_btn.set_sensitive(True)
+
+# 10c. External settings changes appear in the open window (applications list).
+config.update_settings(lambda s: s["exclusions"]["apps"].append("org.example.ExternalApp"))
+found_external = False
+for _ in range(50):
+    pump(6)
+    texts = " | ".join(widget_texts(win.app_list))
+    if "org.example.ExternalApp" in texts:
+        found_external = True
+        break
+check("external settings change refreshes application list", found_external)
 
 # 11. Reset settings callbacks restore defaults.
 win._reset_settings(None)  # calls confirm dialog; invoke the action directly instead
