@@ -24,6 +24,10 @@ xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functiona
 # real GTK panel + Gboard engine + real GTK4 IBus client + xdotool typing.
 bash tests/e2e/run_e2e.sh                                                             # 33 checks
 
+# Installer lifecycle in a throwaway prefix
+bash scripts/install.sh --prefix /tmp/gb_install_final && /tmp/gb_install_final/bin/gboard doctor
+bash scripts/uninstall.sh --prefix /tmp/gb_install_final
+
 # Benchmarks / stress / probes
 /usr/bin/python3 audit/scripts/bench_prediction.py --profile
 /usr/bin/python3 tests/bench_import.py 20
@@ -50,7 +54,7 @@ git worktree add /tmp/gboard-baseline 6d6dfd0
 * `scripts/` — benchmark, stress and scaling scripts used for the numbers.
 * `evidence/baseline/` — logs captured on commit `6d6dfd0` before fixes.
 * `evidence/final/` — logs captured on the final code, including real
-  screenshots in `evidence/final/screenshots/`.
+  screenshots in `evidence/final/screenshots/` and `install.log`.
 
 ## Commit trail (baseline → final)
 

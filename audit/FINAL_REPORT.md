@@ -44,6 +44,7 @@ Xvfb 1280×800 container, same benchmark scripts; baseline logs in
 | 20 MB import throughput | 379,961 tok/s (6.79 s) | **381,213 tok/s (6.77 s)** | parity |
 | 20 MB importer RSS / live-engine max during import | 22 MB / 8.57 ms | **21 MB / 0.97 ms** | live max −89% |
 | 20 MB `forget_recent(300)` | 0.39 s | **0.06 s** | −85% |
+| Install → doctor → uninstall in temp prefix | uninstall ignored `--prefix` (F-31) | **fixed, user home untouched** | `evidence/final/install.log` |
 | High-diversity 2.1 MB random text: DB / import / rollback | 86.2 MB / 8.51 s / **timeout >45 s** | **1.7 MB / 1.86 s / 0.13 s** | bounded (F-22) |
 | High-diversity 6.3 MB random text: DB / import / rollback | exploratory: 256.7 MB / 42.9 s / timeout >77 s | **3.6 MB / 5.89 s / 0.30 s** | bounded |
 | Unit/adapter tests | 67 | **104** | +37 |
@@ -57,7 +58,7 @@ DB 4.15 MB.
 
 ## 3. Changes and defects fixed
 
-25 commits after the baseline (full list in `audit/README.md`). Main areas:
+Commits after the baseline: see `git rev-list --count 6d6dfd0..HEAD` (list in `audit/README.md`). Main areas:
 
 **Correctness / security / privacy**
 
