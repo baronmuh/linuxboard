@@ -435,6 +435,13 @@ def main(argv=None) -> int:
         return int(args.func(args) or 0)
     except BrokenPipeError:
         return 0
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        if os.environ.get("GBOARD_DEBUG"):
+            raise
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

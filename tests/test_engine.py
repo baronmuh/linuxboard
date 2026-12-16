@@ -609,6 +609,15 @@ class DictionaryBlockedTests(Base):
         self.assertNotIn("couleur", self.store.manual_words("fr"))
         self.assertIn("colour", self.store.manual_words("en"))
 
+    def test_blocked_word_listed_by_search_and_count(self):
+        self.store.block_word("en", "OnlyBlocked")
+        rows = self.store.search_vocabulary("onlyblocked", lang="en")
+        self.assertEqual([r["word"] for r in rows], ["onlyblocked"])
+        self.assertTrue(rows[0]["blocked"])
+        self.assertEqual(self.store.vocabulary_count("onlyblocked", "en"), 1)
+        self.store.unblock_word("en", "onlyblocked")
+        self.assertEqual(self.store.search_vocabulary("onlyblocked", lang="en"), [])
+
     def test_removing_word_removes_associated_counts(self):
         ts = self.session()
         self.type_word(ts, "hello")

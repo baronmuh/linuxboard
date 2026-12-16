@@ -1026,6 +1026,13 @@ class PersonalStore:
             LEFT JOIN blocked b ON b.lang=m.lang AND b.word=m.word
             LEFT JOIN words w ON w.lang=m.lang AND w.word=m.word
             WHERE w.word IS NULL
+            UNION ALL
+            SELECT b.lang AS lang, b.word AS word, 0 AS total, 0 AS import_count, 0 AS learn_count,
+                   0 AS last_used, 0 AS manual, 1 AS blocked
+            FROM blocked b
+            LEFT JOIN words w ON w.lang=b.lang AND w.word=b.word
+            LEFT JOIN manual_words m ON m.lang=b.lang AND m.word=b.word
+            WHERE w.word IS NULL AND m.word IS NULL
         ) {where_sql}
         ORDER BY {order} LIMIT ? OFFSET ?
         """
@@ -1057,7 +1064,14 @@ class PersonalStore:
         b = self.con.execute(
             f"SELECT COUNT(*) FROM manual_words m LEFT JOIN words w ON w.lang=m.lang AND w.word=m.word "
             f"{'WHERE ' if not extra_sql else extra_sql + ' AND '} w.word IS NULL", params).fetchone()[0]
-        return int(a) + int(b)
+        c_where = [w.replace("lang", "b.lang").replace("word", "b.word") for w in where]
+        c_sql = " AND ".join(c_where) if c_where else "1=1"
+        c = self.con.execute(
+            "SELECT COUNT(*) FROM blocked b "
+            "LEFT JOIN words w ON w.lang=b.lang AND w.word=b.word "
+            "LEFT JOIN manual_words m ON m.lang=b.lang AND m.word=b.word "
+            f"WHERE w.word IS NULL AND m.word IS NULL AND {c_sql}", params).fetchone()[0]
+        return int(a) + int(b) + int(c)
 
     # --------------------------------------------------------------- datasets
     def create_dataset(self, name: str, path: str, lang: str) -> int:
