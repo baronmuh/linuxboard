@@ -609,6 +609,67 @@ class ForgetAndImportTests(Base):
         self.assertEqual(self.store.word_counts("en", "hello"), (0, 0))
         self.assertEqual(self.store.word_counts("en", "world"), (0, 0))
 
+    def test_forget_recent_language_filter_applies_to_imports(self):
+        now = int(time.time())
+        self.store.record_event("en", "typing", {"w": {"englishrecent": 3}}, ts=now - 10)
+        self.store.record_event("fr", "typing", {"w": {"motrecent": 3}}, ts=now - 10)
+        self.store.record_event("en", "import", {"w": {"englishimport": 5}}, ts=now - 20)
+        self.store.record_event("fr", "import", {"w": {"motimporte": 5}}, ts=now - 20)
+        res = self.store.forget_recent(seconds=300, lang="en")
+        self.assertEqual(res["events"], 2)
+        self.assertEqual(self.store.word_counts("en", "englishrecent"), (0, 0))
+        self.assertEqual(self.store.word_counts("en", "englishimport"), (0, 0))
+        self.assertEqual(self.store.word_counts("fr", "motrecent"), (0, 3))
+        self.assertEqual(self.store.word_counts("fr", "motimporte"), (5, 0))
+        self.assertGreaterEqual(res["words"], 2)
+        self.assertGreaterEqual(res["ngrams"], 0)
+
+    def test_forget_recent_aggregates_mixed_import_and_typing_exactly(self):
+        now = int(time.time())
+        self.store.record_event("en", "typing", {"w": {"w": 2}}, ts=now - 3600)
+        # recent window: an import adds 5, typing adds 3, a rejection and an accept
+        self.store.record_event("en", "import", {"w": {"w": 5},
+                                                 "n": [[2, "<s>", "w", 5]]}, ts=now - 20)
+        self.store.record_event("en", "typing", {"w": {"w": 3},
+                                                 "n": [[2, "<s>", "w", 3]],
+                                                 "c": [["teh", "the", 1], ["adn", "and", -1]],
+                                                 "s": {"words": 3}}, ts=now - 10)
+        self.assertEqual(self.store.word_counts("en", "w"), (5, 5))
+        res = self.store.forget_recent(seconds=300)
+        self.assertEqual(res["events"], 2)
+        self.assertEqual(self.store.word_counts("en", "w"), (0, 2))
+        self.assertEqual(self.store.next_word_counts_total("en", 2, "<s>"), 0.0)
+        self.assertEqual(self.store.correction_bias("en", "teh", "the"), (0, 0))
+        self.assertEqual(self.store.correction_bias("en", "adn", "and"), (0, 0))
+        self.assertEqual(self.store.style_counts("en").get("words", 0), 0)
+
+    def test_forget_recent_missing_window_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            self.store.forget_recent()
+
+    def test_word_management_api_is_case_insensitive(self):
+        self.store.add_manual_word("en", "MixedWord")
+        self.assertIn("mixedword", self.store.manual_words("en"))
+        self.store.block_word("en", "BLOCKEDWORD")
+        self.assertIn("blockedword", self.store.blocked_set("en"))
+        self.store.unblock_word("en", "BlockedWord")
+        self.assertNotIn("blockedword", self.store.blocked_set("en"))
+        self.store.remove_manual_word("en", "MIXEDWORD")
+        self.assertNotIn("mixedword", self.store.manual_words("en"))
+        ts = self.session()
+        self.type_word(ts, "resetme")
+        self.assertTrue(self.store.reset_word_statistics("en", "RESETME"))
+        self.assertEqual(self.store.word_counts("en", "resetme"), (0, 0))
+
+    def test_import_model_into_itself_is_rejected_and_search_limits_clamped(self):
+        with self.assertRaises(ValueError):
+            self.store.import_from(self.store.path)
+        for _ in range(5):
+            self.store.add_manual_word("en", "word" + str(_))
+        self.assertEqual(len(self.store.search_vocabulary("", limit=-3)), 1)
+        self.assertEqual(len(self.store.search_vocabulary("", limit=999999)), 5)
+        self.assertEqual(self.store.search_vocabulary("", offset=-10, limit=2)[0]["word"], "word0")
+
     def test_prune_history_keeps_counts_but_limits_rollback(self):
         old = int(time.time()) - 40 * 86400
         self.store.record_event("en", "typing", {"w": {"ancient": 2}}, ts=old)

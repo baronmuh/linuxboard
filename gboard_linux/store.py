@@ -9,9 +9,9 @@ Design notes
   and as a small delta record in ``events`` (fast, exact rollback).  No raw
   sentences or typing transcripts are stored; an event only carries the model
   keys and count changes it produced.
-* Imported datasets are recorded as ``source='import'`` events, so time-based
-  forgetting (which only reverses ``source='typing'`` events) never destroys
-  imported knowledge.  Removing a dataset removes its events and replays the
+* Imported datasets are recorded as ``source='import'`` events tied to their
+  dataset.  Time-based forgetting can reverse typing and import batches inside
+  the selected window; removing a dataset removes its events and replays the
   remaining events for that language to rebuild exact statistics.
 """
 from __future__ import annotations
@@ -523,150 +523,94 @@ class PersonalStore:
         contain older imported counts are kept with the surviving part.  When
         every event of an imported dataset falls inside the window, the dataset
         record is removed as well; knowledge older than the window is untouched.
+
+        Events are aggregated by key before touching the materialised tables,
+        so rolling back a large import window executes a bounded number of
+        statements instead of one per individual delta.
         """
-        now = int(time.time())
-        until_ts = now if until_ts is None else int(until_ts)
-        since_ts = int(now - seconds) if since_ts is None else int(since_ts)
         if seconds is None and since_ts is None:
             raise ValueError("either seconds or since_ts is required")
+        now = int(time.time())
+        until_ts = now if until_ts is None else int(until_ts)
+        since_ts = int(now - float(seconds)) if since_ts is None else int(since_ts)
+        if since_ts > until_ts:
+            since_ts, until_ts = until_ts, since_ts
+
+        ids: list[int] = []
+        events_reverted = 0
+        deltas_removed = 0
+        touched_datasets: set[int] = set()
+        imp_w: dict[tuple[str, str], int] = {}
+        learn_w: dict[tuple[str, str], int] = {}
+        imp_n: dict[tuple[str, int, str, str], int] = {}
+        learn_n: dict[tuple[str, int, str, str], int] = {}
+        imp_a: dict[tuple[str, str, str], int] = {}
+        learn_a: dict[tuple[str, str, str], int] = {}
+        corr_acc: dict[tuple[str, str, str], int] = {}
+        corr_rej: dict[tuple[str, str, str], int] = {}
+        style_rem: dict[tuple[str, str], int] = {}
         touched_w: set[tuple[str, str]] = set()
         touched_n: set[tuple[str, int, str, str]] = set()
         touched_a: set[tuple[str, str, str]] = set()
         touched_s: set[tuple[str, str]] = set()
-        touched_datasets: set[int] = set()
-        events_reverted = 0
-        deltas_removed = 0
+
         with self.transaction():
-            if include_import:
-                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE ts>=? AND ts<=? ORDER BY id"
-                args: tuple = (since_ts, until_ts)
-            elif lang:
-                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE source='typing' AND ts>=? AND ts<=? AND lang=? ORDER BY id"
-                args = (since_ts, until_ts, lang)
-            else:
-                sql = "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE source='typing' AND ts>=? AND ts<=? ORDER BY id"
-                args = (since_ts, until_ts)
-            rows = self.con.execute(sql, args).fetchall()
-            ids = []
+            where = ["ts>=?", "ts<=?"]
+            args: list[Any] = [since_ts, until_ts]
+            if not include_import:
+                where.append("source='typing'")
+            if lang:
+                where.append("lang=?")
+                args.append(lang)
+            rows = self.con.execute(
+                "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE "
+                + " AND ".join(where) + " ORDER BY id", args).fetchall()
             for ev in rows:
-                payload = decode_payload(ev["payload"])
-                l = ev["lang"]
-                from_import = ev["source"] == "import"
+                try:
+                    payload = decode_payload(ev["payload"])
+                except Exception:
+                    continue
                 ids.append(ev["id"])
+                events_reverted += 1
+                l = ev["lang"]
                 if ev["dataset_id"] is not None:
                     touched_datasets.add(int(ev["dataset_id"]))
-                events_reverted += 1
+                is_import = ev["source"] == "import"
+                target_w = imp_w if is_import else learn_w
+                target_n = imp_n if is_import else learn_n
+                target_a = imp_a if is_import else learn_a
                 for w, d in payload.get("w", {}).items():
-                    d = int(d)
-                    deltas_removed += 1
+                    target_w[(l, w)] = target_w.get((l, w), 0) + int(d)
                     touched_w.add((l, w))
-                    cur = self.con.execute(
-                        "SELECT import_count, learn_count, last_used, first_seen FROM words WHERE lang=? AND word=?",
-                        (l, w)).fetchone()
-                    if cur is None:
-                        continue
-                    if from_import:
-                        new_imp = int(cur["import_count"]) - d
-                        if new_imp <= 0:
-                            if int(cur["learn_count"]) <= 0 and not self._is_manual_or_protected(l, w):
-                                self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (l, w))
-                            else:
-                                self.con.execute("UPDATE words SET import_count=0 WHERE lang=? AND word=?", (l, w))
-                        else:
-                            self.con.execute("UPDATE words SET import_count=? WHERE lang=? AND word=?",
-                                             (new_imp, l, w))
-                    else:
-                        new_learn = int(cur["learn_count"]) - d
-                        if new_learn <= 0:
-                            if int(cur["import_count"]) <= 0 and not self._is_manual_or_protected(l, w):
-                                self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (l, w))
-                            else:
-                                self.con.execute("UPDATE words SET learn_count=0 WHERE lang=? AND word=?", (l, w))
-                        else:
-                            self.con.execute("UPDATE words SET learn_count=? WHERE lang=? AND word=?",
-                                             (new_learn, l, w))
+                    deltas_removed += 1
                 for o, c, x, d in payload.get("n", []):
-                    d = int(d)
-                    touched_n.add((l, int(o), c, x))
-                    cur = self.con.execute(
-                        "SELECT import_count, learn_count FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                        (l, int(o), c, x)).fetchone()
-                    if cur is None:
-                        continue
-                    if from_import:
-                        new_imp = int(cur["import_count"]) - d
-                        if new_imp <= 0:
-                            if int(cur["learn_count"]) <= 0:
-                                self.con.execute("DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                                 (l, int(o), c, x))
-                            else:
-                                self.con.execute("UPDATE ngrams SET import_count=0 WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                                 (l, int(o), c, x))
-                        else:
-                            self.con.execute("UPDATE ngrams SET import_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                             (new_imp, l, int(o), c, x))
-                    else:
-                        new_learn = int(cur["learn_count"]) - d
-                        if new_learn <= 0:
-                            if int(cur["import_count"]) <= 0:
-                                self.con.execute("DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                                 (l, int(o), c, x))
-                            else:
-                                self.con.execute("UPDATE ngrams SET learn_count=0 WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                                 (l, int(o), c, x))
-                        else:
-                            self.con.execute("UPDATE ngrams SET learn_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
-                                             (new_learn, l, int(o), c, x))
+                    key = (l, int(o), c, x)
+                    target_n[key] = target_n.get(key, 0) + int(d)
+                    touched_n.add(key)
+                    deltas_removed += 1
                 for a, b, d in payload.get("a", []):
-                    d = int(d)
-                    touched_a.add((l, a, b))
-                    cur = self.con.execute(
-                        "SELECT import_count, learn_count FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b)).fetchone()
-                    if cur is None:
-                        continue
-                    if from_import:
-                        new_imp = int(cur["import_count"]) - d
-                        if new_imp <= 0:
-                            if int(cur["learn_count"]) <= 0:
-                                self.con.execute("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b))
-                            else:
-                                self.con.execute("UPDATE assoc SET import_count=0 WHERE lang=? AND a=? AND b=?", (l, a, b))
-                        else:
-                            self.con.execute("UPDATE assoc SET import_count=? WHERE lang=? AND a=? AND b=?",
-                                             (new_imp, l, a, b))
-                    else:
-                        new_learn = int(cur["learn_count"]) - d
-                        if new_learn <= 0:
-                            if int(cur["import_count"]) <= 0:
-                                self.con.execute("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", (l, a, b))
-                            else:
-                                self.con.execute("UPDATE assoc SET learn_count=0 WHERE lang=? AND a=? AND b=?", (l, a, b))
-                        else:
-                            self.con.execute("UPDATE assoc SET learn_count=? WHERE lang=? AND a=? AND b=?",
-                                             (new_learn, l, a, b))
+                    key = (l, a, b)
+                    target_a[key] = target_a.get(key, 0) + int(d)
+                    touched_a.add(key)
+                    deltas_removed += 1
                 for wrong, right, d in payload.get("c", []):
+                    key = (l, wrong, right)
                     d = int(d)
-                    cur = self.con.execute(
-                        "SELECT accepted, rejected FROM corrections WHERE lang=? AND wrong=? AND right=?",
-                        (l, wrong, right)).fetchone()
-                    if cur is None:
-                        continue
-                    if d > 0:
-                        acc = max(0, int(cur["accepted"]) - d)
-                        rej = int(cur["rejected"])
+                    if d >= 0:
+                        corr_acc[key] = corr_acc.get(key, 0) + d
                     else:
-                        acc = int(cur["accepted"])
-                        rej = max(0, int(cur["rejected"]) + d)  # d is negative
-                    if acc == 0 and rej == 0:
-                        self.con.execute("DELETE FROM corrections WHERE lang=? AND wrong=? AND right=?", (l, wrong, right))
-                    else:
-                        self.con.execute("UPDATE corrections SET accepted=?, rejected=? WHERE lang=? AND wrong=? AND right=?",
-                                         (acc, rej, l, wrong, right))
+                        corr_rej[key] = corr_rej.get(key, 0) - d
                 for k, d in payload.get("s", {}).items():
-                    touched_s.add((l, k))
-                    self.con.execute(
-                        "UPDATE style SET value=MAX(0, value-?) WHERE lang=? AND key=?", (int(d), l, k))
-            # Remove reverted events in chunks (SQLite variable limit safety).
+                    key = (l, k)
+                    style_rem[key] = style_rem.get(key, 0) + int(d)
+                    touched_s.add(key)
+
+            self._reverse_word_deltas(imp_w, learn_w)
+            self._reverse_ngram_deltas(imp_n, learn_n)
+            self._reverse_assoc_deltas(imp_a, learn_a)
+            self._reverse_correction_deltas(corr_acc, corr_rej)
+            self._reverse_style_deltas(style_rem)
+
             for i in range(0, len(ids), 500):
                 chunk = ids[i:i + 500]
                 self.con.executemany("DELETE FROM events WHERE id=?", [(x,) for x in chunk])
@@ -674,16 +618,175 @@ class PersonalStore:
                 left = self.con.execute("SELECT COUNT(*) FROM events WHERE dataset_id=?", (did,)).fetchone()[0]
                 if int(left) == 0:
                     self.con.execute("DELETE FROM datasets WHERE id=?", (did,))
-            # Refresh last_used for surviving touched rows using earlier typing events.
             self._refresh_last_used_locked(touched_w, touched_n, touched_a)
         self.invalidate_caches()
         return {
             "events": events_reverted,
-            "seconds": since_ts,
+            "deltas": deltas_removed,
             "since": since_ts,
             "until": until_ts,
-            "deltas": deltas_removed,
+            "seconds": max(0, until_ts - since_ts),
+            "words": len(touched_w),
+            "ngrams": len(touched_n),
+            "associations": len(touched_a),
+            "corrections": len({(l, w, r) for (l, w, r) in list(corr_acc) + list(corr_rej)}),
+            "style": len(touched_s),
+            "datasets": len(touched_datasets),
         }
+
+    @staticmethod
+    def _chunks(items: list, size: int):
+        for i in range(0, len(items), size):
+            yield items[i:i + size]
+
+    def _reverse_word_deltas(self, imp: dict, learn: dict) -> None:
+        keys = set(imp) | set(learn)
+        by_lang: dict[str, list[str]] = {}
+        for l, w in keys:
+            by_lang.setdefault(l, []).append(w)
+        for l, words in by_lang.items():
+            for chunk in self._chunks(words, 400):
+                q = ",".join("?" * len(chunk))
+                rows = {r["word"]: r for r in self.con.execute(
+                    f"SELECT word, import_count, learn_count FROM words WHERE lang=? AND word IN ({q})",
+                    (l, *chunk))}
+                updates, deletes, zero = [], [], []
+                for w in chunk:
+                    r = rows.get(w)
+                    if r is None:
+                        continue
+                    ni = max(0, int(r["import_count"]) - imp.get((l, w), 0))
+                    nl = max(0, int(r["learn_count"]) - learn.get((l, w), 0))
+                    if ni == 0 and nl == 0 and not self._is_manual(l, w):
+                        deletes.append((l, w))
+                    elif ni == 0 and nl == 0:
+                        zero.append((0, 0, l, w))
+                    else:
+                        updates.append((ni, nl, l, w))
+                if updates:
+                    self.con.executemany(
+                        "UPDATE words SET import_count=?, learn_count=? WHERE lang=? AND word=?", updates)
+                if zero:
+                    self.con.executemany(
+                        "UPDATE words SET import_count=?, learn_count=? WHERE lang=? AND word=?", zero)
+                if deletes:
+                    self.con.executemany("DELETE FROM words WHERE lang=? AND word=?", deletes)
+
+    def _reverse_ngram_deltas(self, imp: dict, learn: dict) -> None:
+        keys = set(imp) | set(learn)
+        by_lang: dict[str, list[tuple[int, str, str]]] = {}
+        for l, o, c, x in keys:
+            by_lang.setdefault(l, []).append((o, c, x))
+        for l, items in by_lang.items():
+            for chunk in self._chunks(items, 120):
+                clauses = " OR ".join("(ord=? AND ctx=? AND word=?)" for _ in chunk)
+                params = [l]
+                for o, c, x in chunk:
+                    params.extend([o, c, x])
+                rows = {(int(r["ord"]), r["ctx"], r["word"]): r for r in self.con.execute(
+                    f"SELECT ord, ctx, word, import_count, learn_count FROM ngrams WHERE lang=? AND ({clauses})",
+                    params)}
+                updates, deletes, zero = [], [], []
+                for o, c, x in chunk:
+                    r = rows.get((o, c, x))
+                    if r is None:
+                        continue
+                    key = (l, o, c, x)
+                    ni = max(0, int(r["import_count"]) - imp.get(key, 0))
+                    nl = max(0, int(r["learn_count"]) - learn.get(key, 0))
+                    if ni == 0 and nl == 0:
+                        deletes.append((l, o, c, x))
+                    else:
+                        updates.append((ni, nl, l, o, c, x))
+                if updates:
+                    self.con.executemany(
+                        "UPDATE ngrams SET import_count=?, learn_count=? WHERE lang=? AND ord=? AND ctx=? AND word=?",
+                        updates)
+                if deletes:
+                    self.con.executemany(
+                        "DELETE FROM ngrams WHERE lang=? AND ord=? AND ctx=? AND word=?", deletes)
+
+    def _reverse_assoc_deltas(self, imp: dict, learn: dict) -> None:
+        keys = set(imp) | set(learn)
+        by_lang: dict[str, list[tuple[str, str]]] = {}
+        for l, a, b in keys:
+            by_lang.setdefault(l, []).append((a, b))
+        for l, items in by_lang.items():
+            for chunk in self._chunks(items, 200):
+                clauses = " OR ".join("(a=? AND b=?)" for _ in chunk)
+                params = [l]
+                for a, b in chunk:
+                    params.extend([a, b])
+                rows = {(r["a"], r["b"]): r for r in self.con.execute(
+                    f"SELECT a, b, import_count, learn_count FROM assoc WHERE lang=? AND ({clauses})", params)}
+                updates, deletes = [], []
+                for a, b in chunk:
+                    r = rows.get((a, b))
+                    if r is None:
+                        continue
+                    key = (l, a, b)
+                    ni = max(0, int(r["import_count"]) - imp.get(key, 0))
+                    nl = max(0, int(r["learn_count"]) - learn.get(key, 0))
+                    if ni == 0 and nl == 0:
+                        deletes.append((l, a, b))
+                    else:
+                        updates.append((ni, nl, l, a, b))
+                if updates:
+                    self.con.executemany(
+                        "UPDATE assoc SET import_count=?, learn_count=? WHERE lang=? AND a=? AND b=?", updates)
+                if deletes:
+                    self.con.executemany("DELETE FROM assoc WHERE lang=? AND a=? AND b=?", deletes)
+
+    def _reverse_correction_deltas(self, acc_removed: dict, rej_removed: dict) -> None:
+        keys = set(acc_removed) | set(rej_removed)
+        by_lang: dict[str, list[tuple[str, str]]] = {}
+        for l, wr, rt in keys:
+            by_lang.setdefault(l, []).append((wr, rt))
+        for l, items in by_lang.items():
+            for chunk in self._chunks(items, 200):
+                clauses = " OR ".join("(wrong=? AND right=?)" for _ in chunk)
+                params = [l]
+                for wr, rt in chunk:
+                    params.extend([wr, rt])
+                rows = {(r["wrong"], r["right"]): r for r in self.con.execute(
+                    f"SELECT wrong, right, accepted, rejected FROM corrections WHERE lang=? AND ({clauses})",
+                    params)}
+                updates, deletes = [], []
+                for wr, rt in chunk:
+                    r = rows.get((wr, rt))
+                    if r is None:
+                        continue
+                    key = (l, wr, rt)
+                    acc = max(0, int(r["accepted"]) - acc_removed.get(key, 0))
+                    rej = max(0, int(r["rejected"]) - rej_removed.get(key, 0))
+                    if acc == 0 and rej == 0:
+                        deletes.append((l, wr, rt))
+                    else:
+                        updates.append((acc, rej, l, wr, rt))
+                if updates:
+                    self.con.executemany(
+                        "UPDATE corrections SET accepted=?, rejected=? WHERE lang=? AND wrong=? AND right=?",
+                        updates)
+                if deletes:
+                    self.con.executemany("DELETE FROM corrections WHERE lang=? AND wrong=? AND right=?", deletes)
+
+    def _reverse_style_deltas(self, removed: dict) -> None:
+        by_lang: dict[str, list[tuple[str, int]]] = {}
+        for (l, k), d in removed.items():
+            by_lang.setdefault(l, []).append((k, d))
+        for l, items in by_lang.items():
+            updates = []
+            for k, d in items:
+                r = self.con.execute("SELECT value FROM style WHERE lang=? AND key=?", (l, k)).fetchone()
+                if r is None:
+                    continue
+                nv = max(0, int(r["value"]) - d)
+                if nv == 0:
+                    self.con.execute("DELETE FROM style WHERE lang=? AND key=?", (l, k))
+                else:
+                    updates.append((nv, l, k))
+            if updates:
+                self.con.executemany("UPDATE style SET value=? WHERE lang=? AND key=?", updates)
 
     def _is_manual_or_protected(self, lang: str, word: str) -> bool:
         return self._is_manual(lang, word)
@@ -707,7 +810,7 @@ class PersonalStore:
         newest: dict[tuple, int] = {}
         for lang in langs:
             rows = self.con.execute(
-                "SELECT ts, lang, payload FROM events WHERE lang=? AND source='typing' ORDER BY ts DESC, id DESC", (lang,)).fetchall()
+                "SELECT ts, lang, payload FROM events WHERE lang=? ORDER BY ts DESC, id DESC", (lang,)).fetchall()
             wanted_w = {w for (l, w) in remaining_w if l == lang}
             wanted_n = {k for k in remaining_n if k[0] == lang}
             wanted_a = {k for k in remaining_a if k[0] == lang}
@@ -811,13 +914,17 @@ class PersonalStore:
         self.con.execute("DELETE FROM assoc WHERE lang=? AND (a=? OR b=?)", (lang, word, word))
         self.con.execute("DELETE FROM corrections WHERE lang=? AND (wrong=? OR right=?)", (lang, word, word))
 
+    @staticmethod
+    def _norm_word(word: str) -> str:
+        return str(word).strip().lower()
+
     def delete_words(self, lang: str, words: Iterable[str], block: bool = False) -> dict:
         """Permanently remove personalized data for the given words.
 
         The base dictionary is untouched.  Optionally prevents the words from
         being learned or suggested again (separate blocklist entry).
         """
-        words = {w.strip().lower() for w in words if w and w.strip()}
+        words = {self._norm_word(w) for w in words if w and self._norm_word(w)}
         if not words:
             return {"deleted": 0, "blocked": 0, "events_cleaned": 0}
         now = int(time.time())
@@ -840,12 +947,16 @@ class PersonalStore:
         return {"deleted": len(words), "blocked": ned, "events_cleaned": cleaned}
 
     def reset_word_statistics(self, lang: str, word: str) -> bool:
+        word = self._norm_word(word)
         if not self.word_row(lang, word):
             return False
         self.delete_words(lang, [word], block=False)
         return True
 
     def block_word(self, lang: str, word: str) -> None:
+        word = self._norm_word(word)
+        if not word:
+            return
         with self.transaction():
             self.con.execute(
                 "INSERT INTO blocked(lang,word,added_at) VALUES(?,?,?) ON CONFLICT(lang,word) DO NOTHING",
@@ -853,12 +964,13 @@ class PersonalStore:
         self.invalidate_caches()
 
     def unblock_word(self, lang: str, word: str) -> None:
+        word = self._norm_word(word)
         with self.transaction():
             self.con.execute("DELETE FROM blocked WHERE lang=? AND word=?", (lang, word))
         self.invalidate_caches()
 
     def add_manual_word(self, lang: str, word: str) -> None:
-        word = word.strip().lower()
+        word = self._norm_word(word)
         if not word:
             return
         with self.transaction():
@@ -869,6 +981,7 @@ class PersonalStore:
         self.invalidate_caches()
 
     def remove_manual_word(self, lang: str, word: str) -> None:
+        word = self._norm_word(word)
         with self.transaction():
             self.con.execute("DELETE FROM manual_words WHERE lang=? AND word=?", (lang, word))
         self.invalidate_caches()
@@ -902,6 +1015,8 @@ class PersonalStore:
     def search_vocabulary(self, query: str = "", lang: str = "", sort: str = "recent",
                           limit: int = 200, offset: int = 0) -> list[dict]:
         """Search learned + imported + manual words for the vocabulary manager."""
+        limit = max(1, min(5000, int(limit)))
+        offset = max(0, int(offset))
         order = {
             "recent": "last_used DESC, total DESC, word ASC",
             "frequency": "total DESC, word ASC",
@@ -1042,6 +1157,11 @@ class PersonalStore:
         source = Path(source)
         if not source.exists():
             raise FileNotFoundError(source)
+        try:
+            if source.resolve() == self.path.resolve():
+                raise ValueError("cannot import the personal model into itself")
+        except OSError:
+            pass
         # Validate the file is one of our databases.
         src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
         try:
