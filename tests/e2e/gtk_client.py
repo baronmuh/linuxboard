@@ -39,10 +39,12 @@ class Client(Gtk.ApplicationWindow):
         self.main.connect("changed", lambda *a: self.dump())
         box.append(self.main)
         self._preedit_main = ""
+        # GtkEntry delegates focus to an inner GtkText: track that child for
+        # accurate focus/preedit reporting.
         try:
-            # GtkEntry renders embedded preedit inside its internal GtkText; the
-            # signal lets the test mirror what is visibly shown to the user.
-            self.main.get_first_child().connect("preedit-changed", self._on_preedit)
+            inner = self.main.get_first_child()
+            inner.connect("preedit-changed", self._on_preedit)
+            inner.connect("notify::has-focus", self._on_text_focus)
         except Exception as exc:
             print("preedit hook failed", exc, file=sys.stderr)
 
@@ -93,6 +95,24 @@ class Client(Gtk.ApplicationWindow):
         self._preedit_main = text or ""
         self.dump()
 
+    def _on_text_focus(self, widget, _pspec):
+        if not widget.has_focus() and self._preedit_main:
+            # GTK does not emit preedit-changed when the focused widget changes;
+            # a lost-focus preedit is no longer visible in the entry.
+            self._preedit_main = ""
+            self.dump()
+
+    def _focused_widget_name(self):
+        f = self.get_focus()
+        for name, entry in (("main", self.main), ("password", self.password),
+                            ("terminal", self.terminal)):
+            try:
+                if f is entry.get_first_child():
+                    return name
+            except Exception:
+                pass
+        return "multiline" if f is self.multiline else "other"
+
     def dump(self):
         buf = self.multiline.get_buffer()
         text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
@@ -104,6 +124,9 @@ class Client(Gtk.ApplicationWindow):
             "terminal": self.terminal.get_text(),
             "multiline": text,
             "focus": self.get_focus() and self.get_focus().get_name(),
+            "focus_widget": self._focused_widget_name(),
+            "main_focus": bool(self.main.get_first_child() and self.main.get_first_child().has_focus()),
+            "password_focus": bool(self.password.get_first_child() and self.password.get_first_child().has_focus()),
         }
         try:
             tmp = OUT + ".tmp"

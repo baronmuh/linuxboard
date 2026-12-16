@@ -437,7 +437,20 @@ def main() -> int:
               and st.word_counts("en", "lang") == (0, 0),
               f"main={s.get('main')!r} password={s.get('password')!r} lang={st.word_counts('en','lang')}")
         st.close()
-        key("F5", pause=0.35); clear_main()
+        # direct mouse click from an active composition into the password field
+        key("F9", pause=0.35)  # client clears all fields
+        click_rel(250, 45)
+        keys(["c", "o", "m", "p"])
+        wait_state(lambda s: s.get("preedit") == "company", what="composition before direct password click")
+        click_rel(250, 123)
+        wait_state(lambda s: s.get("focus_widget") == "password", what="password focus via click")
+        time.sleep(0.35)
+        s = state()
+        check("direct click into password discards composition without leaking or committing it",
+              s.get("password") == "" and s.get("preedit") == "" and s.get("main") == "",
+              f"main={s.get('main')!r} password={s.get('password')!r} preedit={s.get('preedit')!r}")
+        key("F9", pause=0.35)
+        click_rel(250, 45)
         keys(["k", "e", "y", "b"])
         wait_state(lambda s: s.get("preedit") == "keyboard", what="composition before disable")
         run([XDOTOOL, "key", "ctrl+alt+g"], timeout=3)
