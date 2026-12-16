@@ -1,38 +1,54 @@
 # Findings
 
 Baseline: commit `6d6dfd0` ("baseline: initial Gboard for Linux implementation").
-Each finding is reproduced by a command/script, fixed in a dedicated commit,
-and re-tested. Severity: C critical, H high, M medium, L low.
+Every finding below lists the baseline evidence, the fix commit, and the
+regression test/evidence used to re-verify it. Severity: C critical, H high,
+M medium, L low. The complete commit sequence is in `git log --oneline`.
 
 | ID | Sev | Status | Summary | Baseline evidence | Fix / regression test |
 |---|---|---|---|---|---|
-| F-01 | C | open | Malformed settings JSON types crash `config.validate()` / engine / GUI | `audit/evidence/baseline/probe_config_fuzz.log` | |
-| F-02 | C | open | Nested booleans/strings are not coerced; invalid values accepted (`'false'` truthy) | same | |
-| F-03 | H | open | `forget_recent(lang=…)` ignores `lang` when `include_import=True`; `seconds=None` raises TypeError instead of ValueError; returns no restored-stat counts; CLI always prints 0 restored words/phrases/corrections | `probe_feature_toggles.log` | |
-| F-04 | H | open | `show_predictions_after_space` and `advanced.max_candidates` GUI settings have no effect; `max_candidates` is dead config | `probe_feature_toggles.log` | |
-| F-05 | H | open | `forget_recent` reverses events with per-delta SQL statements — slow for large recent imports, risk of blocking DB writes/typing | benchmark to add | |
-| F-06 | M | open | Training dataset rows show "imported never" (`created_at` used instead of schema column `imported_at`) | code + GUI functional | |
-| F-07 | M | open | Typo/accent correction toggles not independent of autocorrect: with autocorrect off, enabled typo/accent corrections produce no candidates; with autocorrect on, accent off still? (probe shows accent-off blocked, typo-off accent works; verify) | `probe_feature_toggles.log` | |
-| F-08 | M | open | Store word operations are case-sensitive (`block_word`, `unblock_word`, `remove_manual_word`, `reset_word_statistics`) while add lowercases | `probe_feature_toggles.log` | |
-| F-09 | M | open | IBus key-release handler consumes releases for keys whose press was passed through whenever suggestions are visible | code + adapter unit test to add | |
-| F-10 | M | open | Custom panel size setting not applied live when candidate list unchanged; CSS provider leaks on panel recreation | code | |
-| F-11 | M | open | GUI cancel-import re-enables cancel button immediately; external settings poll doesn't refresh app list; dead `_file_dialog` | code | |
-| F-12 | M | open | Generic import error leaves partial dataset statistics materialised in the model | test to add | |
-| F-13 | M | open | X11 app detection ctypes signatures incomplete; frame walk loop is dead/misleading; XGetWindowAttributes result unused | probe `probe_x11_no_wm.log` | |
-| F-14 | L | open | Next-word probability denominator ignores `import_weight` asymmetry (uses `personal_boost` for all personal totals) | code + test to add | |
-| F-15 | L | open | `sync_surrounding` writes non-existent `self._sentence_len` attribute instead of tracking sentence length | code | |
-| F-16 | L | open | CLI `forget` duration parse raises traceback on invalid input; tray polls settings file every 600 ms without mtime cache | code | |
-| F-17 | L | open | Dead code: `tokenizer.looks_sensitive`, prediction unigram loop, `cli._rel`, store alias methods, unused imports/attributes | `grep` | |
-| F-18 | L | open | Tray SettingsCache missing; engine/tray observes config changes via file polling: tray reads/parses JSON 1.7×/s even when unchanged | code | |
-| F-19 | L | open | `store.import_from` allows source == current personal DB path; search limit/offset unclamped | code | |
-| F-20 | L | open | GUI `learning.history_days` options exclude arbitrary validated values; dataset error status not shown (optional) | code | |
+| F-01 | C | fixed | Malformed settings JSON types crashed `config.validate()` / engine / GUI | `evidence/baseline/probe_config_fuzz.log` | `87cfdd9`; `test_support.ConfigTests.test_malformed_settings_never_crash_and_are_coerced`, `test_validation_clamps_and_repairs` |
+| F-02 | C | fixed | Nested strings/bools not coerced (`'false'` truthy), invalid colours accepted | same | `87cfdd9`; same config tests plus final `unittest.log` |
+| F-03 | H | fixed | `forget_recent(lang=…)` ignored `lang` with imports; `seconds=None` TypeError; no restored-stat counts; CLI printed 0 | `evidence/baseline/probe_feature_toggles.log` | `2936de2`, `5c33d87`; `test_forget_recent_language_filter_applies_to_imports`, `test_forget_recent_missing_window_raises_value_error`, `test_forget_reports_restored_counts_and_rejects_bad_duration` |
+| F-04 | H | fixed | `show_predictions_after_space` and `advanced.max_candidates` had no effect | `probe_feature_toggles.log` | `5488787`, `3ab3edf`; `test_show_predictions_after_space_setting_is_honoured`, `test_max_candidates_setting_changes_search_depth` |
+| F-05 | H | fixed | `forget_recent` used per-delta OR queries; large recent imports slow/blocking | benchmark added | `626bfd3`; `evidence/baseline/probe_import_scaling.log` vs `evidence/final/import_scaling_2mb.log` and `_6mb.log` |
+| F-06 | M | fixed | Dataset rows displayed "imported never" (`created_at` instead of `imported_at`) | code + GUI functional | `22389f4`; `gui_functional.log` check "imported dataset shows a real import time" |
+| F-07 | M | fixed | Typo/accent corrections were coupled to the autocorrect master switch | `probe_feature_toggles.log` | `5488787`; `test_correction_kind_toggles_are_independent` |
+| F-08 | M | fixed | Word operations were case-sensitive while add lowercased | `probe_feature_toggles.log` | `2936de2`; `test_word_management_api_is_case_insensitive`, `test_word_management_and_forget` |
+| F-09 | M | fixed | IBus consumed releases of keys whose press was passed through whenever suggestions were visible | `probe_key_release.log` | `b337d81`; `test_ibus_adapter.KeyReleaseTrackingTests` (6 tests) |
+| F-10 | M | fixed | Panel size not applied live; GTK CSS provider leaked on panel recreation | code | `d4c3854`, `e48a090`; `panel_functional.log` (10/10), E2E "panel.size hot-reloads while composing" |
+| F-11 | M | fixed | GUI cancel button re-enabled immediately; external settings didn't refresh app list; dead `_file_dialog` | code | `22389f4`; `gui_functional.log` cancel/external-refresh checks |
+| F-12 | M | fixed | Generic import failure left partial statistics materialised | test added | `fb64ed0`; `test_failed_import_rolls_back_partial_statistics`, `test_cancel_rolls_back_partial_import` |
+| F-13 | M | fixed | X11 ctypes signatures incomplete; frame-walk dead; unused attributes query | `probe_x11_no_wm.log` | `5c4c329`; `apps_functional.log` (9/9, including WM reparenting frame) |
+| F-14 | L | fixed | Next-word denominator ignored `import_weight` asymmetry | code | `5488787`; `test_personal_next_word_denominator_respects_import_weight` |
+| F-15 | L | fixed | `sync_surrounding` wrote non-existent `_sentence_len` attribute | code | `3ab3edf`; `test_surrounding_context_updates_sentence_length` |
+| F-16 | L | fixed | CLI invalid duration traceback; tray polled/parsed JSON every 600 ms without a cache | code | `5c33d87`, `ffbf48a`; `test_forget_reports_restored_counts_and_rejects_bad_duration`, `tray_functional.log` |
+| F-17 | L | fixed | Dead code: `looks_sensitive`, unused prediction/base/store helpers and attributes, CLI dead helper, unused imports | grep/AST scan | `b740877`, `2f4936f`; AST unused-import scan clean, `unittest.log` |
+| F-18 | L | fixed | Tray re-parsed unchanged settings JSON every 600 ms | code | `ffbf48a`; `tray_functional.log` check "unchanged settings polling does not re-parse JSON" |
+| F-19 | L | fixed | `import_from` allowed importing the personal DB into itself; search limits/offset unclamped | code | `2936de2`; `test_import_model_into_itself_is_rejected_and_search_limits_clamped` |
+| F-20 | L | fixed | GUI retention combo hid validated custom values; dataset error status | code | `1c1a452`, `22389f4`; `gui_functional.log` "custom retention value is shown accurately" |
+| F-21 | C | fixed | Focus-out / sensitive-field transition committed the in-progress preedit into the **password field** (IBus routed the commit to the newly focused widget). Observed `password="lang"` in a real GTK4 client. | found by new E2E step 8b | `7192041`; `test_entering_password_discards_in_progress_composition`, `test_focus_out_discards_uncommitted_composition`; E2E "moving from active composition into password discards the preedit and never leaks it" and "direct click into password discards composition" (`final/e2e.log` lines 31–32) |
+| F-22 | H | fixed | High-diversity import exploded n-grams/associations (2.1 MB random text → 880k n-grams, 86 MB DB, import 8.5 s) and `forget_recent` exceeded 45 s; 6.3 MB case timed out >77 s. | `evidence/baseline/probe_import_scaling.log` | `c4a63d7` (per-batch top-N pruning), `626bfd3` (temp-table joins); after: 2.1 MB → 1.7 MB DB, 1.86 s import, 0.13 s forget; 6.3 MB → 3.6 MB, 5.89 s, 0.30 s (`final/import_scaling_*.log`); `test_import_bounds_rare_ngram_explosion` |
+| F-23 | H | fixed | GUI language controls reset the primary language and re-enabled the just-disabled language when switching away from English primary (stale `_primary_values` during `set_model` signal) | found by expanded GUI functional test | `6fc2e26`; `gui_functional.log` "primary language writes and reorders languages", "disabling English leaves French primary", "back to English-only setup" |
+| F-24 | M | fixed | `search_vocabulary`/CLI `search` hid blocked-only words, so blocked words could not be reviewed/unblocked from CLI search | expanded CLI suite | `5120325`; `test_blocked_word_listed_by_search_and_count`; CLI functional search block check |
+| F-25 | M | fixed | Personal database, WAL, config/data directories and exported `.gboard` models were created world-readable under a normal umask | code review | `c616746`; `test_personal_data_files_are_owner_only`; `security_scan.log` |
+| F-26 | M | fixed | Switching panel mode custom→native/Wayland returned before releasing the old overlay window and CSS provider | unit test found while reviewing | `e48a090`; `test_wayland_selects_native_lookup_table`; E2E "switching panel mode to native closes the overlay…" |
+| F-27 | L | fixed | CLI could print a traceback on unexpected runtime errors; invalid shortcut specs were accepted unnormalised | CLI suite | `5120325` (CLI clean errors), `d13e5e0` (config shortcut validation); `cli_functional.log`, config validation tests |
+| F-28 | L | fixed | Missing E2E coverage for active-composition → password transitions, direct click into password, live panel size/mode hot-reload, mid-composition disable | audit gap | `46a476b`, tests in `final/e2e.log`; `gtk_client` now reports focus widget and clears stale preedit |
+| F-29 | L | fixed | Documentation lacked the new safety semantics, pruning bounds, permission guarantees and current test counts | README diff | `1c1a452` |
+| F-30 | L | mitigated (platform limit) | Wayland focused-application detection returns `None`; application lists cannot be evaluated there and whitelist mode fails closed. No Wayland compositor exists in this container, so real Wayland E2E is untested. | code + unit | documented in README; `test_wayland_selects_native_lookup_table`, native lookup render tests (`test_ibus_adapter.py`); limitation in final report |
 
-## Confirmed non-bugs / verified strengths (baseline)
+## Verified strengths (baseline and final)
 
-* E2E rapid typing stress (2 ms/key, 44 keys incl. completion triggers) passes.
-* Real GTK4 IBus flow (completion, Space, next word, selection, autocorrect,
-  mouse click, password/terminal, shortcuts, app exclusion) passes.
-* Unit suite 67 tests and GUI functional 25 checks pass at baseline.
-* 20 MB import throughput 379,961 tokens/s, 22 MB importer RSS; separate live
-  engine probes during import median 0.02 ms, p95 0.06 ms, max 8.57 ms.
-* TypingSession median 0.14 ms, p99 0.83 ms on baseline benchmark.
+* Real GTK4 IBus E2E flow (Xvfb + openbox + D-Bus + real IBus daemon/panel):
+  completion, Space acceptance, next word, selection mode, autocorrection,
+  mouse click on suggestion, password/terminal fields, global shortcuts, app
+  exclusion, live hot-reload, mid-composition transitions — 33 checks pass.
+* Unit suite: 104 tests pass; adapter tests cover key release bookkeeping, panel
+  lifecycle, native lookup push and Wayland mode selection.
+* Functional suites: GUI 116 checks, CLI 30, X11 panel 10, tray 11, focused-app 9.
+* 20 MB import: 2,580,938 tokens in 6.77 s (381,213 tokens/s), importer RSS 21 MB,
+  DB 0.6 MB, live engine probes median 0.02 ms / max 0.97 ms.
+* Typing latency (158-char passage): median 0.124 ms, p95 0.604 ms, p99 0.759 ms,
+  max 0.814 ms; warmed repeated typing max 1.02 ms (baseline 36.8 ms).
+* High-diversity rollback after fixes: 2.1 MB → 0.13 s; 6.3 MB → 0.30 s.

@@ -263,7 +263,7 @@ immediately.
 /usr/bin/python3 -m unittest discover -s tests -v
 
 # Functional tests (need a display; xvfb-run works headless):
-/usr/bin/python3 tests/e2e/gui_functional.py        # 115 checks, real GTK4 window
+/usr/bin/python3 tests/e2e/gui_functional.py        # 116 checks, real GTK4 window
 /usr/bin/python3 tests/e2e/panel_functional.py      # 10 checks, X11 overlay
 /usr/bin/python3 tests/e2e/tray_functional.py       # 11 checks, tray menu
 /usr/bin/python3 tests/e2e/apps_functional.py       # 9 checks, real X11 app IDs
