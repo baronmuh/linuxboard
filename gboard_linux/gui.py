@@ -1656,6 +1656,10 @@ class ConfigWindow(Adw.ApplicationWindow):
         for row, key, values in self._combos:
             try:
                 cur = self._get(key)
+                if key == "learning.history_days" and cur not in values:
+                    opts = [(f"{cur} days", cur), ("7 days", 7), ("30 days", 30), ("90 days", 90), ("Forever", 0)]
+                    values[:] = [v for _, v in opts]
+                    row.set_model(Gtk.StringList.new([lbl for lbl, _ in opts]))
                 idx = next((i for i, v in enumerate(values) if v == cur), 0)
                 row.set_selected(idx)
             except Exception:

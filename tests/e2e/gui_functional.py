@@ -379,6 +379,22 @@ for _ in range(50):
         break
 check("external settings change refreshes application list", found_external)
 
+# 10c2. A custom retention value set externally is represented in the GUI combo.
+config.update_settings(lambda s: s["learning"].__setitem__("history_days", 14))
+hist_row = next(r for r, key, vals in win._combos if key == "learning.history_days")
+found_custom = False
+for _ in range(50):
+    pump(6)
+    model = hist_row.get_model()
+    labels = [model.get_string(i) for i in range(model.get_n_items())]
+    if hist_row.get_selected() < len(labels) and labels[hist_row.get_selected()] == "14 days":
+        found_custom = True
+        break
+check("custom retention value is shown accurately after external change", found_custom,
+      str([hist_row.get_model().get_string(i) for i in range(hist_row.get_model().get_n_items())]))
+config.update_settings(lambda s: s["learning"].__setitem__("history_days", 30))
+pump(20)
+
 # 10d. Dataset removal callback refreshes the list and rolls back stats.
 st = PersonalStore()
 did = st.list_datasets()[0]["id"]

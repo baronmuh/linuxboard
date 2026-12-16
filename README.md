@@ -183,6 +183,11 @@ conversation is stored in the event log.
   makes no learning writes.
 * **Password and PIN fields** are detected via IBus `InputPurpose` (and private
   input hints), disable every assistance feature and are never learned from.
+  If a word is still being composed when focus moves out of a field (for
+  example into a password box), the unfinished preedit is discarded rather than
+  committed: IBus can route a commit emitted from a focus-out handler to the
+  newly focused widget, so discarding is what guarantees typed text can never
+  leak across fields.
 * **Per-application rules** use the focused window's GTK application ID,
   WM_CLASS, process name or executable on X11. Terminal-purpose fields are
   excluded by default.
@@ -196,23 +201,39 @@ conversation is stored in the event log.
   is a separate, explicit exclusion from suggestions, correction and learning.
 * **Retention**: rollback history defaults to 30 days and can be limited to
   7/90 days or kept forever; expired events are pruned while counts stay.
+* **Local files are private**: the config and data directories are created
+  `0700`; the personal database (with its WAL files) and exported `.gboard`
+  models are `0600`, so other local users cannot read your vocabulary.
 
 ## Importing large training corpora
 
 The importer reads files in bounded chunks, tokenizes incrementally, writes
 batches in its own transactions and reports progress after every batch. It can
-run in a background thread/process; cancellation rolls back completed batches.
+run in a background thread/process; cancellation or any error rolls back every
+batch already written, leaving no partial statistics or dataset row.
+
+High-diversity text can contain a unique n-gram for almost every token. To keep
+the model bounded, each batch keeps all word frequencies and the most frequent
+contexts (top 1,024 bigrams, 512 trigrams, 384 four-grams and 512 skip-gram
+associations by default); rare one-off contexts are not persisted. Common
+phrases and all vocabulary are retained, while storage and rollback time stay
+proportional to the useful signal instead of the file's raw diversity.
 
 Measured in this container (`tests/bench_import.py 20`, 20 MB UTF-8 corpus):
 
 | Metric | Result |
 |---|---|
-| Import | 2,580,938 tokens in 6.7 s = **~386,000 tokens/s** (2.99 MB/s) |
+| Import | 2,580,938 tokens in 6.77 s = **~381,000 tokens/s** (2.95 MB/s) |
 | First progress batch | 0.05 s |
-| Peak RSS of importer process | **22 MB** |
-| Live prediction process during the whole import (separate process, 3,156 probes) | median **0.02 ms**, p95 0.05 ms, p99 0.08 ms, max 3.97 ms |
-| Personal database after import | 0.7 MB (statistics only; no raw text) |
+| Peak RSS of importer process | **21 MB** |
+| Live prediction process during the whole import (separate process, 3,201 probes) | median **0.02 ms**, p95 0.06 ms, p99 0.11 ms, max 0.97 ms |
+| Personal database after import | 0.6 MB (statistics only; no raw text) |
 | Vocabulary learned | e.g. `photobio` → `photobioreactor` |
+
+A 2.1 MB randomly generated 3,000-word vocabulary (worst case for unique
+contexts) imports in 1.9 s with a 1.7 MB database and rolls back in 0.13 s,
+compared with 86 MB and >45 s rollback before per-batch pruning and join-based
+reversal (`audit/scripts/probe_import_scaling.py`).
 
 External database changes are coalesced with a two-second grace period in the
 prediction cache so a continuous import (or any other background writer) cannot
@@ -226,36 +247,47 @@ immediately.
   the engine process.
 * Warm suggestion pipeline (completion + correction + next-word): well under a
   millisecond for cached words; cold prefix search is a few milliseconds.
-* IBus engine process RSS in the X11 test environment: ~71 MB including the
-  in-process GTK3 suggestion overlay; the importer runs separately at ~22 MB.
+* IBus engine process RSS in the X11 test environment: ~80 MB including the
+  in-process GTK3 suggestion overlay; the importer runs separately at ~21 MB.
+* Rollback storage: the timestamped ledger measured about 0.35 KB per committed
+  word over 12,000 words (4.15 MB database); retention is configurable and old
+  events are pruned to the `learning.history_days` window without touching counts.
 * The engine swallows only the key releases belonging to keys it handled, and
   always commits a still-composed word before passing navigation keys through.
 
 ## Testing
 
 ```bash
-# 67 unit/integration tests: state machine, corrections, languages, learning,
+# 104 unit/integration tests: state machine, corrections, languages, learning,
 # rollback, privacy gates, imports, CLI, shortcuts, exclusions, config
 /usr/bin/python3 -m unittest discover -s tests -v
 
-# Functional tests of the real GTK4 configuration window (needs a display):
-/usr/bin/python3 tests/e2e/gui_functional.py        # 25 checks
+# Functional tests (need a display; xvfb-run works headless):
+/usr/bin/python3 tests/e2e/gui_functional.py        # 115 checks, real GTK4 window
+/usr/bin/python3 tests/e2e/panel_functional.py      # 10 checks, X11 overlay
+/usr/bin/python3 tests/e2e/tray_functional.py       # 11 checks, tray menu
+/usr/bin/python3 tests/e2e/apps_functional.py       # 9 checks, real X11 app IDs
+/usr/bin/python3 tests/e2e/cli_functional.py        # 30 checks, every subcommand
 
 # Self-contained end-to-end test: Xvfb + openbox + dbus + real IBus daemon with
 # the real GTK IBus panel + our engine + a real GTK4 client with the IBus IM
 # module. Types with xdotool and asserts on what the application really got.
-bash tests/e2e/run_e2e.sh                            # 26 checks
+bash tests/e2e/run_e2e.sh                            # 33 checks
 
-# Import throughput / responsiveness benchmark
+# Benchmarks
 /usr/bin/python3 tests/bench_import.py 20
+/usr/bin/python3 audit/scripts/bench_prediction.py --profile
+/usr/bin/python3 audit/scripts/bench_forget.py 20
 ```
 
 The E2E suite verifies, among other things: inline completion and Space
 acceptance; next-word predictions not being auto-typed by Space; Tab/arrow/Enter
 selection; Escape passing through; autocorrection on Space; mouse-clicking a
-suggestion without focus loss; password and terminal fields; global shortcuts
-for private mode and full disable/re-enable without restarting apps; per-app
-exclusion by GTK application ID; and removal of exclusions.
+suggestion without focus loss; password and terminal fields (including leaving
+an active composition into a password field and direct mouse click into it);
+live panel size/mode hot-reload while composing; global shortcuts for private
+mode and full disable/re-enable **mid-composition** without restarting apps;
+per-app exclusion by GTK application ID; and removal of exclusions.
 
 In this container GTK 4.18.6, libadwaita 1.7.6, IBus 1.5.32 and PyGObject 3.50.0
 were provided through a private user sysroot (`/workspace/gboard/build/env.sh`)
@@ -270,7 +302,7 @@ gboard_linux/
   prediction.py   completions, next-word prediction, corrections, confidence
   base.py         read-only Sqlite base models (en/fr)
   store.py        personal model, timestamped event ledger, exact rollback, export
-  importer.py     incremental chunked .txt import + background helper
+  importer.py     incremental chunked .txt import, pruning and failure rollback
   tokenizer.py    punctuation/apostrophe/elision-aware tokenization
   config.py       settings schema, atomic validate/save/update
   apps.py         focused-application detection and exclusion rules
@@ -306,6 +338,11 @@ tests/            unit tests + self-contained E2E + benchmarks
   StatusIcon/XEmbed system tray exists (XFCE, MATE, Cinnamon, KDE with its tray
   support). Stock GNOME Shell has no system tray; there the configuration app,
   CLI and global shortcuts cover the same actions.
+* **Focus change while composing.** The typed prefix is shown as an IBus preedit
+  until the word is finished. If focus leaves the field mid-word, that preedit is
+  discarded rather than committed to the new field (a commit there could land in a
+  password box); clicking inside the same field and moving the caret still commits
+  the word untouched.
 * **Global shortcuts.** They are handled by the engine, so they require Gboard to
   be the selected IBus engine in the focused application. If you switch to a
   different IBus engine (or an app bypasses IBus), bind `gboard toggle` in your
