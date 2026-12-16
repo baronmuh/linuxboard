@@ -200,6 +200,20 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(got[k], targets[k], f"lost concurrent update for {k}")
         self.assertEqual(config.update_settings(lambda st: None), got)
 
+    def test_settings_cache_sees_atomic_updates_immediately(self):
+        tmp = tempfile.mkdtemp(prefix="gbcache-")
+        try:
+            p = Path(tmp) / "settings.json"
+            config.save_settings(config.validate({"enabled": True}), p)
+            cache = config.SettingsCache(p)
+            self.assertTrue(cache.get()["enabled"])
+            config.update_settings(lambda s: s.__setitem__("enabled", False), p)
+            self.assertFalse(cache.get()["enabled"])
+            config.update_settings(lambda s: s.__setitem__("enabled", True), p)
+            self.assertTrue(cache.get()["enabled"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_load_settings_survives_malformed_file(self):
         tmp = tempfile.mkdtemp(prefix="gbcfg-")
         try:

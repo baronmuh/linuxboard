@@ -314,7 +314,7 @@ class SettingsCache:
     def get(self) -> dict:
         try:
             st = self.path.stat()
-            key = (st.st_mtime_ns, st.st_size)
+            key = (st.st_mtime_ns, st.st_size, st.st_ino)
         except OSError:
             key = None
         if key != self._key or self._settings is None:

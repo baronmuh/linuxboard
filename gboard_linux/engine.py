@@ -12,7 +12,6 @@ import time
 import unicodedata
 from typing import Any
 
-from . import config
 from .prediction import PredictionEngine
 from .store import PersonalStore
 from .tokenizer import normalize_apostrophes, split_words_prefix
