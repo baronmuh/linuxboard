@@ -34,10 +34,6 @@ def _fmt_time(ts: int) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
 
-def _rel(ts: int) -> str:
-    return _fmt_time(ts)
-
-
 def autostart_apply(enabled: bool) -> Path:
     """Create or remove the XDG autostart entry (used by GUI and CLI)."""
     p = paths.autostart_path()
@@ -174,10 +170,14 @@ def _parse_duration(text: str) -> float:
 
 def cmd_forget(args) -> int:
     from .store import PersonalStore
-    seconds = _parse_duration(args.period) if not args.custom else _parse_duration(args.custom)
+    try:
+        seconds = _parse_duration(args.period) if not args.custom else _parse_duration(args.custom)
+    except ValueError:
+        print(f"Invalid duration: {args.custom or args.period!r}", file=sys.stderr)
+        return 2
     if args.minutes is not None:
         seconds = float(args.minutes) * 60
-    if seconds <= 0:
+    if not (seconds > 0 and seconds < 1e10):
         print("Duration must be positive", file=sys.stderr)
         return 2
     st = PersonalStore()
@@ -187,8 +187,9 @@ def cmd_forget(args) -> int:
         st.close()
     label = _duration_label(seconds)
     print(f"Forgot learning from the last {label}: removed {res.get('events', 0)} events; "
-          f"restored {res.get('words', 0)} word statistics; {res.get('ngrams', 0)} phrase entries; "
-          f"{res.get('corrections', 0)} correction adjustments")
+          f"restored {res.get('words', 0)} words, {res.get('ngrams', 0)} phrases, "
+          f"{res.get('associations', 0)} associations, {res.get('corrections', 0)} correction adjustments; "
+          f"{res.get('datasets', 0)} recent dataset(s) rolled back")
     return 0
 
 
@@ -345,9 +346,6 @@ def cmd_autostart(args) -> int:
 
 def cmd_settings(args) -> int:
     s = config.load_settings()
-    if args.json:
-        print(json.dumps(s, ensure_ascii=False, indent=2))
-        return 0
     print(json.dumps(s, ensure_ascii=False, indent=2))
     return 0
 
@@ -418,7 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("datasets", help="manage imported datasets"); dsub = sp.add_subparsers(dest="action")
     dsub.add_parser("list"); rm = dsub.add_parser("remove"); rm.add_argument("id", type=int); sp.set_defaults(func=cmd_datasets)
     sp = sub.add_parser("word", help="personal dictionary / learned vocabulary"); sp.add_argument("action", choices=["add", "remove", "block", "unblock", "reset", "delete"]); sp.add_argument("word"); sp.add_argument("--lang", choices=["en", "fr"], default="en"); sp.add_argument("--block", action="store_true"); sp.set_defaults(func=cmd_word)
-    sp = sub.add_parser("search", help="search learned vocabulary"); sp.add_argument("query", nargs="?", default=""); sp.add_argument("--lang", choices=["en", "fr", ""], default=""); sp.add_argument("--sort", choices=["recent", "freq", "alpha"], default="recent"); sp.add_argument("--limit", type=int, default=50); sp.set_defaults(func=cmd_search)
+    sp = sub.add_parser("search", help="search learned vocabulary"); sp.add_argument("query", nargs="?", default=""); sp.add_argument("--lang", choices=["en", "fr", ""], default=""); sp.add_argument("--sort", choices=["recent", "freq", "alpha", "learned"], default="recent"); sp.add_argument("--limit", type=int, default=50); sp.set_defaults(func=cmd_search)
     sp = sub.add_parser("export-model", help="export the personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_export_model)
     sp = sub.add_parser("import-model", help="import a personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_import_model)
     sp = sub.add_parser("reset", help="reset all learned statistics"); sp.add_argument("--drop-manual", action="store_true"); sp.add_argument("--drop-blocked", action="store_true"); sp.set_defaults(func=cmd_reset)

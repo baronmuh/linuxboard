@@ -1021,7 +1021,7 @@ class PersonalStore:
             "recent": "last_used DESC, total DESC, word ASC",
             "frequency": "total DESC, word ASC",
             "alpha": "word ASC",
-            "learned": "learn_total DESC, word ASC",
+            "learned": "learn_count DESC, word ASC",
         }.get(sort, "last_used DESC, total DESC, word ASC")
         q = (query or "").strip().lower()
         params: list[Any] = []

@@ -283,6 +283,54 @@ class CliAndAutostartTests(unittest.TestCase):
         self.assertIn("base_en.db", out)
 
 
+    def test_forget_reports_restored_counts_and_rejects_bad_duration(self):
+        st = PersonalStore()
+        st.record_event("en", "typing", {"w": {"recentword": 3}, "n": [[2, "<s>", "recentword", 3]]},
+                        ts=int(time.time()) - 10)
+        st.close()
+        code, out, _ = self.run_cli("forget", "5m")
+        self.assertEqual(code, 0)
+        self.assertIn("removed 1 events", out)
+        self.assertIn("restored 1 words", out)
+        st = PersonalStore()
+        self.assertEqual(st.word_counts("en", "recentword"), (0, 0))
+        st.close()
+        for bad in ("banana", "5x", "--custom"):
+            args = ["forget", bad] if bad != "--custom" else ["forget", "--custom", "nope"]
+            code, _, err = self.run_cli(*args)
+            self.assertEqual(code, 2, (bad, code, err))
+            self.assertIn("Invalid duration", err)
+        code, _, err = self.run_cli("forget", "--minutes", "-5")
+        self.assertEqual(code, 2)
+        self.assertIn("Duration must be positive", err)
+
+    def test_word_commands_normalise_case_and_search_sort_learned(self):
+        code, out, _ = self.run_cli("word", "add", "MixedCaseWord")
+        self.assertEqual(code, 0)
+        st = PersonalStore()
+        self.assertIn("mixedcaseword", st.manual_words("en"))
+        st.close()
+        code, out, _ = self.run_cli("search", "MIXED", "--sort", "learned")
+        self.assertEqual(code, 0)
+        self.assertIn("mixedcaseword", out)
+        self.run_cli("word", "add", "OtherMixed")
+        self.run_cli("word", "block", "OtherMixed")
+        st = PersonalStore()
+        self.assertIn("othermixed", st.blocked_set("en"))
+        # blocking does not destroy the explicit personal dictionary entry
+        self.assertIn("othermixed", st.manual_words("en"))
+        st.close()
+        self.run_cli("word", "unblock", "OTHERMIXED")
+        st = PersonalStore()
+        self.assertNotIn("othermixed", st.blocked_set("en"))
+        self.assertIn("othermixed", st.manual_words("en"))
+        st.close()
+        self.run_cli("word", "remove", "OTHERMIXED")
+        st = PersonalStore()
+        self.assertNotIn("othermixed", st.manual_words("en"))
+        st.close()
+
+
 class ImportSafetyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbimp-")
