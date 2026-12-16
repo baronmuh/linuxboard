@@ -42,10 +42,19 @@ class BaseModel:
         freq, caps, corpus = info
         return corpus >= 6 and caps >= 4 and (caps / max(1, corpus)) >= 0.9
 
+    def prepare(self):
+        """Build lookup indexes up front so the first keystroke is not delayed."""
+        if self._sorted is None:
+            self._build_sorted()
+        if self.lang == "en" and self._apostrophe is None:
+            self._build_apostrophe()
+        if self.lang == "fr" and self._deaccent is None:
+            self._build_deaccent()
+
     def _build_sorted(self):
-        items = sorted(((w, info[0]) for w, info in self.words.items()), key=lambda x: x[0])
-        self._sorted = [x[0] for x in items]
-        self._ranks = [x[1] for x in items]
+        items = sorted(self.words.items())
+        self._sorted = [w for w, _info in items]
+        self._ranks = [info[0] for _w, info in items]
 
     def prefix(self, prefix: str, limit: int = 40) -> list[tuple[str, float]]:
         if not prefix:
@@ -106,7 +115,14 @@ class BaseModel:
         return {"words": len(self.words), "ngrams": int(row[0]) if row else 0, "lang": self.lang}
 
     def close(self):
+        con = getattr(self, "con", None)
+        if con is None:
+            return
         try:
-            self.con.close()
+            con.close()
         except Exception:
             pass
+        self.con = None
+
+    def __del__(self):
+        self.close()

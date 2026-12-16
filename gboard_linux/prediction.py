@@ -75,6 +75,14 @@ class PredictionEngine:
             self.loads.append(lang)
         return b
 
+    def close(self) -> None:
+        for base in self.bases.values():
+            try:
+                base.close()
+            except Exception:
+                pass
+        self.bases.clear()
+
     def invalidate(self) -> None:
         self._completion_cache.clear()
         self._next_cache.clear()

@@ -38,6 +38,7 @@ def pct(vals, p):
 
 def main() -> int:
     do_profile = "--profile" in sys.argv
+    cold_first = "--cold-first" in sys.argv
     home = tempfile.mkdtemp(prefix="gb-bench-")
     os.environ["GBOARD_HOME"] = home
     try:
@@ -51,7 +52,16 @@ def main() -> int:
         store = PersonalStore()
         store.reset_learning(keep_manual=False, keep_blocked=False)
         pred = PredictionEngine(store)
-        pred.base("en")
+        base = pred.base("en")
+        prepared = hasattr(base, "prepare")
+        if prepared:
+            base.prepare()
+        if cold_first:
+            t = time.perf_counter_ns()
+            r = pred.suggest("de", [], False, settings)
+            ms = (time.perf_counter_ns() - t) / 1e6
+            print(f"first prefix 'de' after base load (prepare={prepared}): {ms:.3f} ms  cands={len(r['candidates'])}")
+            return 0
         cold_ms = (time.perf_counter() - t0) * 1000.0
         print(f"cold start (settings+store+base_en load): {cold_ms:.2f} ms")
 
@@ -93,6 +103,20 @@ def main() -> int:
             print(f"  prefix {prefix!r:10s} {ms:8.3f} ms  cands={len(r['candidates'])}")
             st2.close()
 
+        # cold prediction caches with the already-warmed base model (what a user
+        # sees after the engine's idle prewarm has run)
+        print("\nCold prediction cache, base model already warmed:")
+        base_en = pred.base("en")
+        if hasattr(base_en, "prepare"):
+            base_en.prepare()
+        for prefix in ("d", "de", "dev", "deve", "devel", "develop", "recieve", "adn",
+                       "photobio", "zyzzyva", "q"):
+            pred.invalidate()
+            t = time.perf_counter_ns()
+            r = pred.suggest(prefix, [], False, settings)
+            ms = (time.perf_counter_ns() - t) / 1e6
+            print(f"  prefix {prefix!r:10s} {ms:8.3f} ms  cands={len(r['candidates'])}")
+
         # --- typing session latency ----------------------------------------
         sess = TypingSession(store, settings, PredictionEngine(store))
         passage = ("The quick brown fox jumps over the lazy dog. "
@@ -121,8 +145,11 @@ def main() -> int:
         print(f"  all events:   median {statistics.median(all_lat):.3f} ms  p95 {pct(all_lat, .95):.3f} ms  "
               f"p99 {pct(all_lat, .99):.3f} ms  max {max(all_lat):.3f} ms")
 
-        # steady-state repeated sentence (learned words, warm caches)
-        sess2 = TypingSession(store, settings, PredictionEngine(store))
+        # steady-state repeated sentence (learned words, warm caches, as in the
+        # engine where idle prewarm has prepared the base model indexes)
+        pred_warm = PredictionEngine(store)
+        pred_warm.base("en").prepare()
+        sess2 = TypingSession(store, settings, pred_warm)
         warm = []
         for _ in range(3):
             for ch in "the development team recieve reports about the project ":

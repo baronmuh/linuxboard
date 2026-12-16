@@ -206,7 +206,7 @@ class GboardEngine(IBus.Engine):
         """Load base models for active languages in the background idle cycle."""
         try:
             for lang in self._settings.get("languages", ["en"]):
-                self.predict.base(lang)
+                self.predict.base(lang).prepare()
             self.predict.sync(self._settings)
         except Exception as exc:
             self._log(f"prewarm failed: {exc}")

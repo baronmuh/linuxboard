@@ -815,6 +815,18 @@ class ForgetAndImportTests(Base):
 
 
 class ResumePerformanceTests(Base):
+    def test_base_model_prepare_is_idempotent(self):
+        from gboard_linux.base import BaseModel
+        b = BaseModel("en")
+        try:
+            b.prepare()
+            first = b.prefix("de", 10)
+            b.prepare()
+            self.assertEqual(b.prefix("de", 10), first)
+            self.assertTrue(first)
+        finally:
+            b.close()
+
     def test_suggestions_are_fast(self):
         predict = PredictionEngine(self.store)
         # warm up
