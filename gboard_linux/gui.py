@@ -491,15 +491,20 @@ class ConfigWindow(Adw.ApplicationWindow):
         enabled = [(label, code) for label, code in items if code in langs]
         if not enabled:
             enabled = [("English", "en")]
-        self.primary_combo.set_model(Gtk.StringList.new([e[0] for e in enabled]))
-        self._primary_values = [e[1] for e in enabled]
-        cur = self.settings.get("primary_language", enabled[0][1])
-        idx = next((i for i, v in enumerate(self._primary_values) if v == cur), 0)
+        # Replacing the combo model emits notify::selected immediately with
+        # the old _primary_values; suppress handlers until the new mapping
+        # and selection are both in place.
         self._loading = True
-        self.primary_combo.set_selected(idx)
-        self.lang_en.set_active("en" in langs)
-        self.lang_fr.set_active("fr" in langs)
-        self._loading = False
+        try:
+            self.primary_combo.set_model(Gtk.StringList.new([e[0] for e in enabled]))
+            self._primary_values = [e[1] for e in enabled]
+            cur = self.settings.get("primary_language", enabled[0][1])
+            idx = next((i for i, v in enumerate(self._primary_values) if v == cur), 0)
+            self.primary_combo.set_selected(idx)
+            self.lang_en.set_active("en" in langs)
+            self.lang_fr.set_active("fr" in langs)
+        finally:
+            self._loading = False
 
     def _on_language_toggled(self, code, row):
         if self._loading:

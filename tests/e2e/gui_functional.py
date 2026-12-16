@@ -25,7 +25,7 @@ os.environ["GBOARD_HOME"] = home
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, GLib, Gio  # noqa: E402
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk  # noqa: E402
 
 from gboard_linux import config  # noqa: E402
 from gboard_linux.gui import ConfigWindow  # noqa: E402
@@ -61,6 +61,13 @@ def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name + ((" — " + detail) if detail else ""))
 
 
+def dget(settings, dotted):
+    cur = settings
+    for part in dotted.split("."):
+        cur = cur[part]
+    return cur
+
+
 # 1. Toggle assistant + private through the actual SwitchRow handlers.
 priv = next(r for r, key in win._switches if key == "private_mode")
 enabled = next(r for r, key in win._switches if key == "enabled")
@@ -89,6 +96,88 @@ check("placement combo updates setting", config.load_settings()["panel"]["positi
 place.set_selected(0)
 pump(3)
 
+# 3a. Every boolean switch writes its own setting and restores cleanly.
+seen = set()
+for row, key in list(win._switches):
+    if key in seen:
+        continue
+    seen.add(key)
+    old = dget(config.load_settings(), key)
+    row.set_active(not old)
+    pump(3)
+    new = dget(config.load_settings(), key)
+    check(f"switch {key} writes", new is (not old), f"{old}->{new}")
+    if key == "start_at_login":
+        check("autostart switches file with setting", Path(home, "autostart", "gboard-linux.desktop").exists() == new)
+    row.set_active(old)
+    pump(2)
+    check(f"switch {key} restores", dget(config.load_settings(), key) is old)
+
+# 3b. Every combo row writes its values.
+seen = set()
+for row, key, vals in list(win._combos):
+    if key in seen or key == "primary_language":
+        continue
+    seen.add(key)
+    cur_idx = row.get_selected()
+    tgt = 1 if cur_idx == 0 else 0
+    row.set_selected(tgt)
+    pump(3)
+    got = dget(config.load_settings(), key)
+    check(f"combo {key} writes", got == vals[tgt], f"{got} != {vals[tgt]}")
+    row.set_selected(cur_idx)
+    pump(2)
+    check(f"combo {key} restores", dget(config.load_settings(), key) == vals[cur_idx])
+
+# 3c. Every spin row writes through its getter/setter.
+for row, key, getter, setter in list(win._spins):
+    adj = row.get_adjustment()
+    cur = float(getter(win.settings) if getter else dget(win.settings, key))
+    tgt = float(adj.get_lower()) if abs(cur - float(adj.get_lower())) > 1e-9 else float(adj.get_upper())
+    row.set_value(tgt)
+    pump(3)
+    got = float(getter(config.load_settings()) if getter else dget(config.load_settings(), key))
+    check(f"spin {key} writes", abs(got - tgt) < 1e-6, f"{got} != {tgt}")
+    row.set_value(cur)
+    pump(2)
+    back = float(getter(config.load_settings()) if getter else dget(config.load_settings(), key))
+    check(f"spin {key} restores", abs(back - cur) < 1e-6, f"{back} != {cur}")
+
+# 3d. Colour button updates suffix colour.
+old_color = win.settings["panel"]["suffix_color"]
+rgba = Gdk.RGBA()
+rgba.parse("#3366aa")
+win.color_btn.set_rgba(rgba)
+pump(3)
+check("colour button writes panel.suffix_color", config.load_settings()["panel"]["suffix_color"] == "#3366aa",
+      config.load_settings()["panel"]["suffix_color"])
+restore_rgba = Gdk.RGBA()
+restore_rgba.parse(old_color)
+win.color_btn.set_rgba(restore_rgba)
+pump(3)
+check("colour button restores suffix colour", config.load_settings()["panel"]["suffix_color"] == old_color,
+      config.load_settings()["panel"]["suffix_color"])
+
+# 3e. Primary language follows the combo and language toggles stay consistent.
+win.primary_combo.set_selected(1)  # French first while both enabled
+pump(4)
+s = config.load_settings()
+check("primary language writes and reorders languages", s["primary_language"] == "fr" and s["languages"][0] == "fr",
+      str(s["languages"]))
+win.lang_en.set_active(False)  # removing the alternate language leaves fr primary
+pump(4)
+s = config.load_settings()
+check("disabling English leaves French primary", s["languages"] == ["fr"] and s["primary_language"] == "fr",
+      str(s["languages"]))
+win.lang_en.set_active(True)
+pump(4)
+win.primary_combo.set_selected(0)
+pump(4)
+win.lang_fr.set_active(False)
+pump(4)
+s = config.load_settings()
+check("back to English-only setup", s["languages"] == ["en"] and s["primary_language"] == "en", str(s["languages"]))
+
 # 4. Personal dictionary add/remove callbacks.
 win.dict_lang_row.set_selected(0)  # English
 for badword in ("has space", "under_score", "123", "x" * 41):
@@ -107,6 +196,30 @@ st = PersonalStore()
 check("dictionary add", "guifunctionalword" in st.manual_words("en"))
 check("dictionary accepts hyphenated/apostrophe words", "gui-hyphenword" in st.manual_words("en"))
 st.close()
+win.dict_add.set_text("guiremoveword")
+win._dict_add_word()
+pump(3)
+win._dict_remove_word("en", "guiremoveword")
+pump(3)
+st = PersonalStore()
+check("dictionary remove", "guiremoveword" not in st.manual_words("en"))
+check("valid manual word still present", "guifunctionalword" in st.manual_words("en"))
+st.close()
+# blocked-word management through the GUI rows
+win.block_add.set_text("bad word")  # invalid (space)
+win._block_add_word()
+pump(2)
+win.block_add.set_text("gui-blockedword")
+win._block_add_word()
+pump(3)
+st = PersonalStore()
+check("blocked word add via GUI", "gui-blockedword" in st.blocked_set("en"))
+st.close()
+win._block_remove("en", "gui-blockedword")
+pump(3)
+st = PersonalStore()
+check("blocked word remove via GUI", "gui-blockedword" not in st.blocked_set("en"))
+st.close()
 
 # 5. Vocabulary search, block, delete via manager methods.
 win.vocab_search.set_text("guifunctional")
@@ -122,6 +235,47 @@ st.close()
 win.vocab_search.set_text("")
 win._vocab_search_fired()
 pump(4)
+
+# 5b. Vocabulary reset / delete / bulk operations.
+st = PersonalStore()
+st.record_event("en", "typing", {"w": {"guiresetme": 4}, "n": []})
+st.record_event("en", "typing", {"w": {"guideleteone": 3}, "n": []})
+st.record_event("en", "typing", {"w": {"guibulkdel": 2, "guibulkblock": 2}, "n": []})
+st.close()
+win._vocab_reset_word("en", "guiresetme")
+pump(4)
+st = PersonalStore()
+check("vocabulary reset word zeroes statistics", st.word_counts("en", "guiresetme") == (0, 0))
+st.close()
+win._vocab_delete_one("en", "guideleteone")
+pump(4)
+st = PersonalStore()
+check("vocabulary delete removes learned word", st.word_counts("en", "guideleteone") == (0, 0))
+st.close()
+win._delete_bulk([("guibulkdel", "en")], block=False)
+pump(4)
+st = PersonalStore()
+check("bulk delete removes word without blocking", st.word_counts("en", "guibulkdel") == (0, 0) and
+      "guibulkdel" not in st.blocked_set("en"))
+st.close()
+win._delete_bulk([("guibulkblock", "en")], block=True)
+pump(4)
+st = PersonalStore()
+check("bulk block removes and blocks word", st.word_counts("en", "guibulkblock") == (0, 0) and
+      "guibulkblock" in st.blocked_set("en"))
+st.close()
+# vocabulary multi-select collects checked rows
+win.vocab_search.set_text("guifunctionalword")
+win._vocab_search_fired()
+pump(5)
+if win._vocab_checks:
+    win._vocab_checks[0][0].set_active(True)
+    sel = win._vocab_selected()
+    check("vocabulary multi-select reports checked rows", ("guifunctionalword", "en") in sel, str(sel))
+    win._vocab_checks[0][0].set_active(False)
+win.vocab_search.set_text("")
+win._vocab_search_fired()
+pump(3)
 
 # 6. Forget recent learning through the GUI handler.
 st = PersonalStore()
@@ -224,6 +378,19 @@ for _ in range(50):
         found_external = True
         break
 check("external settings change refreshes application list", found_external)
+
+# 10d. Dataset removal callback refreshes the list and rolls back stats.
+st = PersonalStore()
+did = st.list_datasets()[0]["id"]
+res = st.remove_dataset(did)
+st.close()
+win._dataset_removed(res, None, "gui-import.txt")
+pump(5)
+st = PersonalStore()
+check("dataset removal rolled back its import", st.list_datasets() == [] and st.word_counts("en", "photobioreactor")[0] == 0)
+st.close()
+row_texts2 = " | ".join(widget_texts(win.dataset_list))
+check("dataset list shows empty state after removal", "No imported datasets" in row_texts2, row_texts2)
 
 # 11. Reset settings callbacks restore defaults.
 win._reset_settings(None)  # calls confirm dialog; invoke the action directly instead
