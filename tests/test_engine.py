@@ -521,6 +521,44 @@ class LearningPrivacyTests(Base):
         r = ts.handle_char("a")
         self.assertFalse(r["consume"])
 
+    def test_entering_password_discards_in_progress_composition(self):
+        ts = self.session()
+        for ch in "lang":
+            ts.handle_char(ch)
+        self.assertTrue(ts.buffer)
+        ts.set_content_type("PASSWORD")
+        self.assertFalse(ts.active)
+        self.assertIsNone(ts.take_abandon_commit())  # must never be committed into the password
+        self.assertEqual(ts.buffer, "")
+        self.assertEqual(self.store.word_counts("en", "lang"), (0, 0))
+        # terminal exclusion behaves the same way
+        ts2 = self.session()
+        for ch in "lang":
+            ts2.handle_char(ch)
+        ts2.set_content_type("TERMINAL")
+        self.assertIsNone(ts2.take_abandon_commit())
+        self.assertEqual(ts2.buffer, "")
+        self.assertEqual(self.store.word_counts("en", "lang"), (0, 0))
+
+    def test_focus_out_discards_uncommitted_composition(self):
+        ts = self.session()
+        for ch in "lang":
+            ts.handle_char(ch)
+        self.assertIsNone(ts.focus_out())
+        self.assertEqual(ts.buffer, "")
+        self.assertEqual(ts.preedit, "")
+        self.assertEqual(self.store.word_counts("en", "lang"), (0, 0))
+
+    def test_disabling_mid_composition_preserves_raw_text(self):
+        ts = self.session()
+        for ch in "keyb":
+            ts.handle_char(ch)
+        ts.settings["enabled"] = False
+        ts.deactivate()
+        self.assertEqual(ts.take_abandon_commit(), "keyb")
+        self.assertEqual(ts.buffer, "")
+        self.assertEqual(self.store.word_counts("en", "keyb"), (0, 0))
+
     def test_terminal_purpose_and_exclude_toggle(self):
         ts = self.session()
         ts.set_content_type("TERMINAL")

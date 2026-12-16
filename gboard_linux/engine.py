@@ -88,7 +88,13 @@ class TypingSession:
         self.private_hint = bool(private_hint)
         self._update_gate()
         if not self.active and (self.buffer or self.selection_mode):
-            self._abandon_composition()
+            # Entering a password/PIN/private or terminal-excluded field must
+            # never carry an in-progress word into it; discard it silently.
+            sensitive = self.purpose in ("PASSWORD", "PIN") or self.private_hint or self.purpose == "TERMINAL"
+            if sensitive:
+                self.discard()
+            else:
+                self._abandon_composition()
 
     def set_app_excluded(self, excluded: bool) -> None:
         self.app_excluded = bool(excluded)
@@ -200,8 +206,31 @@ class TypingSession:
                 self._refresh()
         return commit
 
+    def discard(self) -> None:
+        """Drop an in-progress composition without committing or learning it.
+
+        Used on focus-out and on entering a sensitive field: an IBus
+        commit_text emitted from a focus-out handler can be routed by the
+        daemon to whatever widget gained focus (observed with GTK4 switching
+        to a password entry), which would leak the unfinished word into the
+        password field.  The raw text was still only a visual preedit in the
+        old field, so nothing is removed from the application either.
+        """
+        self.buffer = ""
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = []
+        self.lookup_visible = False
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self._clear_dead()
+        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._last_surrounding = None
+        self._last_commit_hint = None
+
     def reset(self) -> str | None:
-        """Focus-out / reset: preserve typed text, clear composition & UI."""
+        """Reset from the application (caret move inside the field): preserve typed text."""
         commit = None
         if self.buffer and self.active:
             commit = self._commit_raw_word(self.buffer)
@@ -219,11 +248,12 @@ class TypingSession:
         return commit
 
     def focus_out(self) -> str | None:
-        c = self.reset()
+        """Leaving the field: never commit an uncommitted word to the next one."""
+        self.discard()
         self.context_words = []
         self.sentence_start = True
         self.sentence_len = 0
-        return c
+        return None
 
     # -------------------------------------------------------------- refresh
     def _langs(self) -> list[str]:

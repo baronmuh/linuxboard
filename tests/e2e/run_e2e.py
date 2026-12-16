@@ -402,6 +402,53 @@ def main() -> int:
         s = wait_state(lambda s: s.get("main") == "hello", what="Escape commits raw text")
         check("Escape outside selection mode leaves the typed word untouched and passes Escape through", s["main"] == "hello" and s["preedit"] == "")
 
+        # 8b ------------------------------------------ live settings + privacy transitions
+        clear_main()
+        keys(["l", "a", "n", "g"])
+        wait_state(lambda s: s.get("preedit") == "language", what="composition before settings change")
+        first_id, first_w, first_h, _x, _y = wait_for(lambda: engine_window(), timeout=4, what="initial panel geometry")
+        config.update_settings(lambda st: st["panel"].__setitem__("size", "compact"))
+        small = wait_for(lambda: (lambda g: g if g and g[1] < first_w else None)(engine_window()),
+                         timeout=5, what="panel size hot-reload")
+        check("panel.size hot-reloads while composing", small[1] < first_w, f"{first_w} -> {small[1]}")
+        config.update_settings(lambda st: st["panel"].__setitem__("mode", "native"))
+        wait_for(lambda: engine_window() is None, timeout=5, what="custom panel closed in native mode")
+        time.sleep(0.3)
+        s = state()
+        check("switching panel mode to native closes the overlay and keeps the composition in the app",
+              s.get("preedit") == "language", repr(s.get("preedit")))
+        config.update_settings(lambda st: (st["panel"].__setitem__("mode", "auto"),
+                                           st["panel"].__setitem__("size", "normal")))
+        wait_for(panel_mapped, timeout=5, what="custom panel recreated")
+        s = wait_state(lambda s: s.get("preedit") == "language", what="composition after panel mode restore")
+        check("returning to auto recreates the overlay with the live composition", s["preedit"] == "language")
+
+        # active composition followed by a transition into a password field must
+        # be discarded, never committed there or learned
+        key("F6", pause=0.45)
+        click_rel(250, 100)
+        keys(["s", "e", "c", "r", "e", "t", "space"])
+        s = wait_state(lambda s: s.get("password") == "secret ", what="password typing after composition")
+        time.sleep(0.3)
+        st = PersonalStore()
+        check("moving from active composition into password discards the preedit and never leaks it",
+              s.get("main") == "" and s.get("password") == "secret " and s.get("preedit") == ""
+              and not panel_mapped() and st.word_counts("en", "secret") == (0, 0)
+              and st.word_counts("en", "lang") == (0, 0),
+              f"main={s.get('main')!r} password={s.get('password')!r} lang={st.word_counts('en','lang')}")
+        st.close()
+        key("F5", pause=0.35); clear_main()
+        keys(["k", "e", "y", "b"])
+        wait_state(lambda s: s.get("preedit") == "keyboard", what="composition before disable")
+        run([XDOTOOL, "key", "ctrl+alt+g"], timeout=3)
+        wait_for(lambda: settings()["enabled"] is False, what="disable while composing")
+        s = wait_state(lambda s: s.get("main") == "keyb" and s.get("preedit") == "", what="disabled commits raw")
+        check("disabling the assistant mid-composition commits plain text and hides the panel",
+              s["main"] == "keyb" and not panel_mapped())
+        run([XDOTOOL, "key", "ctrl+alt+g"], timeout=3)
+        wait_for(lambda: settings()["enabled"] is True, what="re-enable after mid-composition disable")
+        clear_main()
+
         # 9 ---------------------------------------------------------- rapid typing stress
         # High-speed synthetic key input: reset(30ms) callbacks from GTK interleave
         # with the next press; the final text must contain every character once.
