@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
-from . import paths
+from . import hotkeys, paths
 
 DEFAULTS: dict[str, Any] = {
     "version": 2,
@@ -212,7 +212,13 @@ def validate(raw: Any) -> dict:
     sc = _section(raw, "shortcuts")
     for key in ("toggle", "private"):
         v = sc.get(key)
-        sc[key] = v.strip() if isinstance(v, str) and v.strip() else DEFAULTS["shortcuts"][key]
+        if isinstance(v, str) and v.strip():
+            try:
+                sc[key] = hotkeys.normalize(v)
+            except ValueError:
+                sc[key] = DEFAULTS["shortcuts"][key]
+        else:
+            sc[key] = DEFAULTS["shortcuts"][key]
     sc["enabled"] = _as_bool(sc.get("enabled", True), True)
     s["shortcuts"] = sc
 

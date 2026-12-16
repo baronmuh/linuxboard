@@ -124,6 +124,7 @@ class ConfigTests(unittest.TestCase):
             {"exclusions": {"apps": "code"}}, {"exclusions": {"apps": [1, None, " ok ", "ok"]}},
             {"shortcuts": []}, {"shortcuts": {"toggle": "", "private": 7}},
             {"tray": "off"}, {"panel": {"min_confidence": "NaN"}},
+            {"shortcuts": {"toggle": "not a shortcut", "private": "<Control><Alt>P"}},
             {"panel": {"suffix_color": "red"}, "learning": {"history_days": "many"}},
             {"advanced": {"base_weight": "inf", "max_candidates": None}},
         ]
@@ -151,6 +152,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.validate({"max_suggestions": "abc"})["max_suggestions"], 5)
         self.assertEqual(config.validate({"autocorrect_threshold": "loud"})["autocorrect_threshold"], 0.72)
         self.assertEqual(config.validate({"panel": {"suffix_color": "red"}})["panel"]["suffix_color"], "#7a7a7a")
+        self.assertEqual(config.validate({"shortcuts": {"toggle": "not a shortcut", "private": "<Control><Alt>P"}})["shortcuts"],
+                         {"toggle": "<Control><Alt>g", "private": "<Control><Alt>p", "enabled": True})
 
     def test_personal_data_files_are_owner_only(self):
         tmp = tempfile.mkdtemp(prefix="gbperm-")
