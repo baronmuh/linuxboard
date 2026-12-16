@@ -91,23 +91,20 @@ class GboardEngine(IBus.Engine):
         self._settings = None
         self._settings_cache = config.SettingsCache()
         self._monitor = FocusedAppMonitor(ttl=0.2)
-        self._last_purpose = "FREE_FORM"
-        self._last_private_hint = False
-        self._render_sig = None
         self._cursor_rect = (0, 0, 0, 0)
         self.panel = None
-        self._panel_mode = None
         self._lookup_native_visible = False
-        self._shortcut_down: set[int] = set()
+        # Key tokens whose press was consumed by the engine; their matching
+        # release events are swallowed so toolkits do not reset the composition.
+        # Keycodes (not keyvals) are stable when Shift is released first.
+        self._consumed_keys: set[int] = set()
         self._last_exclusion_check = 0.0
         self._last_excluded = False
         self._sub = None
         self._wm = None
-        self._failed = False
         try:
             self._init_core()
         except Exception as exc:  # graceful fallback: behave as if no engine
-            self._failed = True
             self.session = None
             self._log(f"initialisation failed, pass-through enabled: {exc}")
             import traceback
@@ -404,70 +401,81 @@ class GboardEngine(IBus.Engine):
             return None
         return ch
 
+    @staticmethod
+    def _key_token(keycode: int, keyval: int) -> int:
+        keycode = int(keycode or 0)
+        return keycode if keycode > 0 else -int(keyval or 0)
+
     def do_process_key_event(self, keyval, keycode, state):
         if self.session is None:
             return False
         state = int(state)
         keyval = int(keyval)
-        # IBus forwards both press and release events.  Releases of keys whose
-        # press we consumed (letters, space, Tab…) are swallowed too; otherwise
-        # some clients treat the unmatched release as a reason to reset the
-        # input context and drop the composition.
+        token = self._key_token(keycode, keyval)
+        # IBus forwards both press and release events.  Only releases of keys
+        # whose press we actually consumed are swallowed; every other release
+        # belongs to the application and must pass through untouched.
         if state & int(IBus.ModifierType.RELEASE_MASK):
-            if keyval in self._shortcut_down:
-                self._shortcut_down.discard(keyval)
+            if token in self._consumed_keys:
+                self._consumed_keys.discard(token)
                 return True
-            if self.session is not None and self.session.active \
-                    and (self.session.buffer or self.session.selection_mode or self.session.candidates):
-                return keyval not in MODIFIER_KEYVALS
             return False
+
+        def finish(consume: bool) -> bool:
+            consume = bool(consume)
+            if consume:
+                self._consumed_keys.add(token)
+            else:
+                self._consumed_keys.discard(token)
+            return consume
+
         try:
             self._refresh_gate()
             if self._handle_shortcut(keyval, state):
-                return True
+                return finish(True)
             if keyval in MODIFIER_KEYVALS:
-                return False
+                return finish(False)
             # AltGr (Mod5) with a printable result is text, not a shortcut.
             ctrl_alt_super = int(IBus.ModifierType.CONTROL_MASK) | int(IBus.ModifierType.MOD1_MASK) \
                 | int(IBus.ModifierType.MOD4_MASK) | int(IBus.ModifierType.SUPER_MASK) | int(IBus.ModifierType.META_MASK)
             printable = self._is_printable(keyval, state)
             if (state & ctrl_alt_super) and printable is None:
-                r = self.session.handle_other()
-                return self._apply(r)
+                return finish(self._apply(self.session.handle_other()))
             if keyval in DEAD_KEYS:
                 combining, spacing, visual = DEAD_KEYS[keyval]
-                return self._apply(self.session.handle_dead(combining, spacing, visual))
+                return finish(self._apply(self.session.handle_dead(combining, spacing, visual)))
             if keyval in KEY_SPACE:
-                return self._apply(self.session.handle_space())
+                return finish(self._apply(self.session.handle_space()))
             if keyval == KEY_TAB:
-                return self._apply(self.session.handle_tab())
+                return finish(self._apply(self.session.handle_tab()))
             if keyval == KEY_ISO_LEFT_TAB:
                 if self.session.selection_mode:
-                    return self._apply(self.session.handle_arrow("up"))
-                return self._apply(self.session.handle_other())
+                    return finish(self._apply(self.session.handle_arrow("up")))
+                return finish(self._apply(self.session.handle_other()))
             if keyval == KEY_BACKSPACE:
-                return self._apply(self.session.handle_backspace())
+                return finish(self._apply(self.session.handle_backspace()))
             if keyval in KEY_RETURN:
-                return self._apply(self.session.handle_enter())
+                return finish(self._apply(self.session.handle_enter()))
             if keyval == KEY_ESCAPE:
-                return self._apply(self.session.handle_escape())
+                return finish(self._apply(self.session.handle_escape()))
             if keyval == KEY_UP:
-                return self._apply(self.session.handle_arrow("up"))
+                return finish(self._apply(self.session.handle_arrow("up")))
             if keyval == KEY_DOWN:
-                return self._apply(self.session.handle_arrow("down"))
+                return finish(self._apply(self.session.handle_arrow("down")))
             if keyval == KEY_LEFT:
-                return self._apply(self.session.handle_arrow("left"))
+                return finish(self._apply(self.session.handle_arrow("left")))
             if keyval == KEY_RIGHT:
-                return self._apply(self.session.handle_arrow("right"))
+                return finish(self._apply(self.session.handle_arrow("right")))
             if printable is not None:
-                return self._apply(self.session.handle_char(printable))
-            return self._apply(self.session.handle_other())
+                return finish(self._apply(self.session.handle_char(printable)))
+            return finish(self._apply(self.session.handle_other()))
         except Exception as exc:  # never break typing
             self._log(f"key error: {exc}")
             try:
                 self.session._simple_reset_ui()
             except Exception:
                 pass
+            self._consumed_keys.discard(token)
             return False
 
     # --------------------------------------------------- global shortcuts
@@ -517,7 +525,6 @@ class GboardEngine(IBus.Engine):
                     continue
                 if hotkeys.matches(parsed, pressed, keyname, char):
                     self._global_action(action)
-                    self._shortcut_down.add(keyval)
                     return True
         except Exception as exc:
             self._log(f"shortcut: {exc}")
@@ -561,8 +568,6 @@ class GboardEngine(IBus.Engine):
             self._refresh_settings()
             pname = purpose_name(purpose)
             priv = bool(int(hints) & int(IBus.InputHints.PRIVATE))
-            self._last_purpose = pname
-            self._last_private_hint = priv
             old_active = self.session.active
             self.session.set_content_type(pname, int(hints), priv)
             c = self.session.take_abandon_commit()
@@ -621,8 +626,7 @@ class GboardEngine(IBus.Engine):
                 # composition again; otherwise the inline completion vanishes
                 # until the next keystroke.
                 if os.environ.get("GBOARD_DEBUG"):
-                    self._log("post-key reset: keeping composition, re-rendering")
-                self._render(self.session.ui())
+                    self._log("post-key reset ignored")
                 return
             self._refresh_gate()
             commit = self.session.reset()
