@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import bisect
 import sqlite3
-import threading
 from pathlib import Path
 
 from . import paths
@@ -23,7 +22,6 @@ class BaseModel:
         self._ranks: list[float] | None = None
         self._deaccent: dict[str, list[tuple[str, float]]] | None = None
         self._apostrophe: dict[str, list[tuple[str, float, int]]] | None = None
-        self._lock = threading.Lock()
         for word, freq, caps, corpus in self.con.execute("SELECT word, freq, caps, corpus FROM words"):
             self.words[word] = (float(freq), float(caps), int(corpus))
 

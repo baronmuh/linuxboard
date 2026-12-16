@@ -301,13 +301,6 @@ class PersonalStore:
             return 0, 0
         return int(r["import_count"]), int(r["learn_count"])
 
-    def lookup_word(self, lang: str, word: str) -> bool:
-        if self.word_row(lang, word):
-            return True
-        if word in self.manual_set(lang):
-            return True
-        return False
-
     def prefix_words(self, lang: str, prefix: str, limit: int = 4000) -> list[tuple[str, int, int, int]]:
         """Return (word, import_count, learn_count, last_used) for words with prefix."""
         hi = prefix + "\uffff"
@@ -322,17 +315,6 @@ class PersonalStore:
                 out.append((w, 0, 0, 0))
         return out
 
-    def prefix_has(self, lang: str, prefix: str) -> bool:
-        hi = prefix + "\uffff"
-        row = self.con.execute(
-            "SELECT 1 FROM words WHERE lang=? AND word>=? AND word<? LIMIT 1", (lang, prefix, hi)).fetchone()
-        if row:
-            return True
-        for w in self.manual_set(lang):
-            if w.startswith(prefix):
-                return True
-        return False
-
     def words_counts_batch(self, lang: str, words: Iterable[str]) -> dict[str, tuple[int, int, int]]:
         """Return {word: (import, learn, last_used)} for the given words."""
         words = list(words)
@@ -346,10 +328,6 @@ class PersonalStore:
                     (lang, *chunk)):
                 out[r["word"]] = (int(r["import_count"]), int(r["learn_count"]), int(r["last_used"]))
         return out
-
-    def all_personal_words(self, lang: str, limit: int = 200000) -> list[str]:
-        return [r["word"] for r in self.con.execute(
-            "SELECT word FROM words WHERE lang=? ORDER BY (import_count+learn_count) DESC LIMIT ?", (lang, limit))]
 
     def next_word_counts(self, lang: str, ord_: int, ctx: str, limit: int = 40):
         rows = self.con.execute(
@@ -378,13 +356,6 @@ class PersonalStore:
             "SELECT b, import_count, learn_count FROM assoc WHERE lang=? AND a=? "
             "ORDER BY (import_count+learn_count) DESC LIMIT ?", (lang, a, int(limit))).fetchall()
 
-    def word_ngram_pairs(self, lang: str, word: str, limit: int = 30):
-        rows = self.con.execute(
-            "SELECT ord, ctx, word, import_count, learn_count, last_used FROM ngrams "
-            "WHERE lang=? AND word=? ORDER BY (import_count+learn_count) DESC LIMIT ?",
-            (lang, word, limit)).fetchall()
-        return [dict(r) for r in rows]
-
     def correction_bias(self, lang: str, wrong: str, right: str) -> tuple[int, int]:
         r = self.con.execute(
             "SELECT accepted, rejected FROM corrections WHERE lang=? AND wrong=? AND right=?",
@@ -392,14 +363,6 @@ class PersonalStore:
         if not r:
             return 0, 0
         return int(r["accepted"]), int(r["rejected"])
-
-    def correction_map(self, lang: str) -> dict[str, tuple[int, int]]:
-        """All learned correction outcomes for a language: (wrong,right)->(acc,rej)."""
-        rows = self.con.execute("SELECT wrong, right, accepted, rejected FROM corrections WHERE lang=?", (lang,)).fetchall()
-        return {(r["wrong"], r["right"]): (int(r["accepted"]), int(r["rejected"])) for r in rows}
-
-    def applied_corrections_for(self, lang: str) -> dict[tuple[str, str], tuple[int, int]]:
-        return self.correction_map(lang)
 
     def style_counts(self, lang: str) -> dict[str, int]:
         return {r["key"]: int(r["value"]) for r in self.con.execute("SELECT key, value FROM style WHERE lang=?", (lang,))}
@@ -812,15 +775,8 @@ class PersonalStore:
             if updates:
                 self.con.executemany("UPDATE style SET value=? WHERE lang=? AND key=?", updates)
 
-    def _is_manual_or_protected(self, lang: str, word: str) -> bool:
-        return self._is_manual(lang, word)
-
     def _is_manual(self, lang: str, word: str) -> bool:
         row = self.con.execute("SELECT 1 FROM manual_words WHERE lang=? AND word=?", (lang, word)).fetchone()
-        return bool(row)
-
-    def _is_blocked(self, lang: str, word: str) -> bool:
-        row = self.con.execute("SELECT 1 FROM blocked WHERE lang=? AND word=?", (lang, word)).fetchone()
         return bool(row)
 
     def _refresh_last_used_locked(self, touched_w, touched_n, touched_a) -> None:
@@ -931,10 +887,11 @@ class PersonalStore:
         # words
         self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (lang, word))
         # ngrams where word is prediction or part of context
-        patterns = [word, word + " %", "% " + word, "% " + word + " %"]
+        esc = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         self.con.execute(
-            "DELETE FROM ngrams WHERE lang=? AND (word=? OR ctx=? OR ctx LIKE ? OR ctx LIKE ? OR ctx LIKE ?)",
-            (lang, word, patterns[0], patterns[1], patterns[2], patterns[3]))
+            "DELETE FROM ngrams WHERE lang=? AND (word=? OR ctx=? OR ctx LIKE ? ESCAPE '\\' "
+            "OR ctx LIKE ? ESCAPE '\\' OR ctx LIKE ? ESCAPE '\\')",
+            (lang, word, word, esc + " %", "% " + esc, "% " + esc + " %"))
         self.con.execute("DELETE FROM assoc WHERE lang=? AND (a=? OR b=?)", (lang, word, word))
         self.con.execute("DELETE FROM corrections WHERE lang=? AND (wrong=? OR right=?)", (lang, word, word))
 
@@ -1011,13 +968,6 @@ class PersonalStore:
         self.invalidate_caches()
 
     # ----------------------------------------------------------- style / stats
-    def add_style_delta(self, lang: str, counters: dict[str, int]) -> None:
-        with self.transaction():
-            for k, v in counters.items():
-                self.con.execute(
-                    "INSERT INTO style(lang,key,value) VALUES(?,?,?) ON CONFLICT(lang,key) DO UPDATE SET value=value+excluded.value",
-                    (lang, k, int(v)))
-
     def summary(self, lang: str | None = None) -> dict:
         if lang:
             wc = self.con.execute("SELECT COUNT(*) FROM words WHERE lang=? AND (import_count+learn_count)>0", (lang,)).fetchone()[0]

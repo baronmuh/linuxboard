@@ -34,8 +34,7 @@ class ImportCancelled(Exception):
 
 
 class _ImportBuilder:
-    def __init__(self, lang: str, batch_tokens: int = 20000):
-        self.lang = lang
+    def __init__(self, batch_tokens: int = 20000):
         self.batch_tokens = batch_tokens
         self.payload: dict = {"w": {}, "n": {}, "a": {}, "s": {}}
         self.tokens_in_batch = 0
@@ -44,7 +43,6 @@ class _ImportBuilder:
         self.total_ngrams = 0
         self.last3 = ["<s>", "<s>", "<s>"]
         self.sent_len = 0
-        self.sent_chars = 0
         self.pending_gap = ""
         self.in_sentence = False
 
@@ -87,7 +85,6 @@ class _ImportBuilder:
             if "!" in ending_punct:
                 self._s("exclamations")
         self.sent_len = 0
-        self.sent_chars = 0
         self.in_sentence = False
         self.last3 = ["<s>", "<s>", "<s>"]
 
@@ -102,7 +99,6 @@ class _ImportBuilder:
         self.total_tokens += 1
         self.tokens_in_batch += 1
         self.sent_len += 1
-        self.sent_chars += len(w)
         payload = self.payload
         wd = payload["w"]
         wd[w] = wd.get(w, 0) + 1
@@ -203,7 +199,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     total_bytes = path.stat().st_size
     name = dataset_name or path.name
     dataset_id = store.create_dataset(name, str(path.resolve()), lang)
-    builder = _ImportBuilder(lang, batch_tokens=batch_tokens)
+    builder = _ImportBuilder(batch_tokens=batch_tokens)
     ts0 = int(timestamp or time.time())
     # A larger page cache for the bulk writer cuts random B-tree spills without
     # affecting the engine's own connections; restored to the previous value.
@@ -240,7 +236,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                 if text:
                     builder.feed_text(text)
                 if builder.tokens_in_batch >= batch_tokens:
-                    payload, toks = builder.pop_batch()
+                    payload, _toks = builder.pop_batch()
                     store.record_event(lang, "import", payload, ts=ts0, dataset_id=dataset_id)
                     batches += 1
                     if progress:
@@ -253,7 +249,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
             builder.feed_text(carry + tail)
         builder.finish()
         if builder.tokens_in_batch > 0:
-            payload, toks = builder.pop_batch()
+            payload, _toks = builder.pop_batch()
             store.record_event(lang, "import", payload, ts=ts0, dataset_id=dataset_id)
             batches += 1
         if cancel_event is not None and cancel_event.is_set():
@@ -292,26 +288,3 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
             pass
         if own_store:
             store.close()
-
-
-def import_in_background(path: str | Path, lang: str, progress=None, cancel_event=None,
-                         store_path: str | None = None, **kw):
-    """Start a daemon thread that imports the file with its own DB connection."""
-    import threading
-    result: dict = {}
-
-    def run():
-        st = PersonalStore(store_path) if store_path else PersonalStore()
-        try:
-            result["result"] = import_text_file(path, lang, st, progress=progress,
-                                                cancel_event=cancel_event, **kw)
-        except ImportCancelled as e:
-            result["error"] = "cancelled"
-        except Exception as e:  # pragma: no cover - surfaced to callers
-            result["error"] = str(e)
-        finally:
-            st.close()
-
-    t = threading.Thread(target=run, name="gboard-import", daemon=True)
-    t.start()
-    return t, result

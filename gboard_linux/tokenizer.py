@@ -11,7 +11,6 @@ WORD_RE = re.compile(
     re.UNICODE,
 )
 SENTENCE_END = ".!?…"
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
 _PUNCT_MAP = {ord("’"): "'", ord("‘"): "'", ord("`"): "'", ord("´"): "'"}
 
 
@@ -43,34 +42,13 @@ def tokenize(text: str):
         yield w, raw[0].isupper()
 
 
-def iter_sentences(text: str):
-    """Split a paragraph/block into sentences, yielding lists of tokens.
-
-    Token items are (word, capitalised).  Sentence punctuation is treated as a
-    boundary.  This is intentionally simple and fast; it is used for statistics
-    and for n-gram boundary markers, not for grammatical analysis.
-    """
-    pos = 0
-    for m in re.finditer(r"[.!?…]+(?=\s|$)", text):
-        chunk = text[pos:m.end()]
-        pos = m.end()
-        toks = list(tokenize(chunk))
-        if toks:
-            yield toks
-    tail = text[pos:]
-    if tail:
-        toks = list(tokenize(tail))
-        if toks:
-            yield toks
-
-
 def split_words_prefix(text: str, max_words: int = 4):
-    """Return the last ``max_words`` words before the cursor in ``text``.
+    """Return (last words before the cursor, ends_with_space).
 
     The surrounding-text API gives everything before the caret, possibly in the
     middle of a word.  The trailing partial word (if any) is dropped when the
     text does not end in whitespace; the engine supplies the in-progress word
-    separately.  Returns (words, ends_with_space, trailing_fragment).
+    separately.
     """
     text = normalize_apostrophes(text)
     ends_space = bool(text) and text[-1].isspace()
@@ -87,11 +65,3 @@ def split_words_prefix(text: str, max_words: int = 4):
             ends_space = True
     words = [w for w, _ in tokenize(text)]
     return words[-max_words:], ends_space
-
-
-def is_word_char(ch: str) -> bool:
-    return bool(ch) and (ch.isalpha() or ch.isdigit() or ch in APOSTROPHES or ch == "-")
-
-
-def looks_sensitive(settings_or_purpose=None) -> bool:  # placeholder kept for adapters
-    return False

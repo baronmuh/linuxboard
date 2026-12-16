@@ -13,7 +13,7 @@ from typing import Any
 
 from .base import BaseModel
 from .store import PersonalStore
-from .tokenizer import deaccent_key, strip_accents
+from .tokenizer import strip_accents
 
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 FR_EXTRA = "àâäçéèêëîïôöùûüÿœæ"
@@ -64,7 +64,6 @@ class PredictionEngine:
         self._last_external_check = 0.0
         self._last_external_apply = 0.0
         self._external_grace_s = 2.0
-        self.loads: list[str] = []
 
     # ------------------------------------------------------------- lifecycle
     def base(self, lang: str) -> BaseModel:
@@ -72,7 +71,6 @@ class PredictionEngine:
         if b is None:
             b = BaseModel(lang, self.base_dir / f"base_{lang}.db" if self.base_dir else None)
             self.bases[lang] = b
-            self.loads.append(lang)
         return b
 
     def close(self) -> None:
@@ -686,7 +684,6 @@ class PredictionEngine:
         # word of the vocabulary (we never replace a valid typed word on Space
         # unless the completion is far more frequent than the typed word, e.g.
         # "dev" -> "development").
-        active_comp_ok = False
         strong_corr = None
         if corrs and settings.get("autocorrect", True):
             topc = corrs[0]
@@ -705,7 +702,6 @@ class PredictionEngine:
             # un-attested fragments ("dev") get inline completion.
             if (not real_word) and (typed_score <= 0 or top["score"] > typed_score * 3.0) \
                     and top["word"].startswith(buffer.lower()) and top["word"] != buffer.lower():
-                active_comp_ok = True
                 out["active_completion"] = {
                     "word": top["word"], "text": top["text"],
                     "suffix": top["text"][len(buffer):] if len(top["text"]) >= len(buffer) else "",

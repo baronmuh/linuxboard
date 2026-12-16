@@ -15,7 +15,7 @@ from typing import Any
 from . import config
 from .prediction import PredictionEngine
 from .store import PersonalStore
-from .tokenizer import normalize_apostrophes, split_words_prefix, tokenize
+from .tokenizer import normalize_apostrophes, split_words_prefix
 
 BOUNDARY_PUNCT = set(",.;:!?)]}\"'…")
 SENTENCE_END = set(".!?…")
@@ -802,15 +802,3 @@ class TypingSession:
         else:
             self._simple_reset_ui()
         return self._result(True, commit)
-
-    # -------------------------------------------------------------- helpers
-    def force_refresh(self) -> None:
-        self._refresh()
-
-    def status(self) -> dict:
-        return {
-            "active": self.active, "sensitive": self.purpose in ("PASSWORD", "PIN"),
-            "purpose": self.purpose, "excluded": self.app_excluded,
-            "private": bool(self.settings.get("private_mode")),
-            "learning": self.learning_enabled(), "buffer": self.buffer,
-        }

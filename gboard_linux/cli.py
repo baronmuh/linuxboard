@@ -421,7 +421,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("import-model", help="import a personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_import_model)
     sp = sub.add_parser("reset", help="reset all learned statistics"); sp.add_argument("--drop-manual", action="store_true"); sp.add_argument("--drop-blocked", action="store_true"); sp.set_defaults(func=cmd_reset)
     sp = sub.add_parser("autostart", help="enable/disable start at login"); sp.add_argument("--off", action="store_true"); sp.set_defaults(func=cmd_autostart)
-    sp = sub.add_parser("settings", help="dump settings JSON"); sp.add_argument("--json", action="store_true"); sp.set_defaults(func=cmd_settings)
+    sp = sub.add_parser("settings", help="dump settings JSON"); sp.set_defaults(func=cmd_settings)
     sp = sub.add_parser("set", help="change one setting, e.g. gboard set autocorrect false"); sp.add_argument("key"); sp.add_argument("value"); sp.set_defaults(func=cmd_set)
     sp = sub.add_parser("gui", help="open the configuration application"); sp.add_argument("--page", help="open a specific page (assistant, suggestions, appearance, learning, dictionary, vocabulary, training, applications, shortcuts, advanced)"); sp.set_defaults(func=cmd_gui)
     sp = sub.add_parser("tray", help="run the system tray indicator"); sp.set_defaults(func=cmd_tray)
