@@ -34,19 +34,6 @@ class _XClassHint(ctypes.Structure):
     _fields_ = [("res_name", ctypes.c_void_p), ("res_class", ctypes.c_void_p)]
 
 
-class _XWindowAttributes(ctypes.Structure):
-    _fields_ = [
-        ("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
-        ("border_width", ctypes.c_int), ("depth", ctypes.c_int), ("visual", ctypes.c_void_p),
-        ("root", ctypes.c_ulong), ("c_class", ctypes.c_int), ("bit_gravity", ctypes.c_int),
-        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
-        ("backing_pixel", ctypes.c_ulong), ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
-        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int), ("all_event_masks", ctypes.c_long),
-        ("your_event_mask", ctypes.c_long), ("do_not_propagate_mask", ctypes.c_long),
-        ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p),
-    ]
-
-
 def _load_x11():
     global _X11
     if _X11 is not None:
@@ -78,9 +65,17 @@ def _load_x11():
         ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
         ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p)]
     x.XFree.argtypes = [ctypes.c_void_p]
+    x.XFree.restype = ctypes.c_int
     x.XGetInputFocus.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int)]
+    x.XGetInputFocus.restype = ctypes.c_int
     x.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_XClassHint)]
-    x.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_XWindowAttributes)]
+    x.XGetClassHint.restype = ctypes.c_int
+    x.XQueryTree.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
+        ctypes.POINTER(ctypes.c_uint),
+    ]
+    x.XQueryTree.restype = ctypes.c_int
     _X11 = x
     return x
 
@@ -132,6 +127,60 @@ def x11_active_window() -> int | None:
         x.XCloseDisplay(display)
 
 
+def _window_app_identifiers(x, display, window: int) -> tuple[set[str], bool]:
+    """Class-hint, process and GTK application identifiers of one X11 window."""
+    names: set[str] = set()
+    hint = _XClassHint()
+    has_class = False
+    if x.XGetClassHint(display, window, ctypes.byref(hint)):
+        has_class = True
+        if hint.res_name:
+            names.add(ctypes.string_at(hint.res_name).decode("utf-8", "replace").lower())
+            x.XFree(hint.res_name)
+        if hint.res_class:
+            names.add(ctypes.string_at(hint.res_class).decode("utf-8", "replace").lower())
+            x.XFree(hint.res_class)
+    atom_pid = x.XInternAtom(display, b"_NET_WM_PID", 0)
+    atom_card = x.XInternAtom(display, b"CARDINAL", 0)
+    vals = _get_prop(x, display, window, atom_pid, atom_card, 1)
+    if vals:
+        pid = int(vals[0])
+        try:
+            names.add(Path(f"/proc/{pid}/comm").read_text().strip().lower())
+            names.add(Path(f"/proc/{pid}/exe").resolve().name.lower())
+        except Exception:
+            pass
+    # GTK applications publish their application ID on their window; it is
+    # the most reliable identifier for per-app rules (org.gnome.Nautilus…).
+    try:
+        atom_app = x.XInternAtom(display, b"_GTK_APPLICATION_ID", 0)
+        atom_utf8 = x.XInternAtom(display, b"UTF8_STRING", 0)
+        v = _get_prop(x, display, window, atom_app, atom_utf8, 256)
+        if isinstance(v, (bytes, bytearray)) and v:
+            names.add(v.decode("utf-8", "replace").strip("\x00").lower())
+    except Exception:
+        pass
+    return {n for n in names if n}, has_class
+
+
+def _child_windows(x, display, window: int) -> list[int]:
+    root = ctypes.c_ulong()
+    parent = ctypes.c_ulong()
+    children = ctypes.POINTER(ctypes.c_ulong)()
+    nchildren = ctypes.c_uint()
+    if not x.XQueryTree(display, window, ctypes.byref(root), ctypes.byref(parent),
+                        ctypes.byref(children), ctypes.byref(nchildren)):
+        return []
+    out = []
+    try:
+        for i in range(int(nchildren.value)):
+            out.append(int(children[i]))
+    finally:
+        if children:
+            x.XFree(children)
+    return out
+
+
 def x11_window_apps(window: int | None = None) -> set[str] | None:
     """Return identifiers of the focused X11 window's application."""
     if os.environ.get("WAYLAND_DISPLAY"):
@@ -158,47 +207,29 @@ def x11_window_apps(window: int | None = None) -> set[str] | None:
                 window = int(focus.value)
         if not window or window <= 1:
             return None
-        attrs = _XWindowAttributes()
-        if not x.XGetWindowAttributes(display, window, ctypes.byref(attrs)):
-            return None
-        # If the active window is a WM frame (reparenting WM), find a child
-        # with WM_CLASS by walking down briefly.
-        win = window
-        names: set[str] = set()
-        for _ in range(3):
-            hint = _XClassHint()
-            if x.XGetClassHint(display, win, ctypes.byref(hint)):
-                if hint.res_name:
-                    names.add(ctypes.string_at(hint.res_name).decode("utf-8", "replace").lower())
-                if hint.res_class:
-                    names.add(ctypes.string_at(hint.res_class).decode("utf-8", "replace").lower())
-                if hint.res_name:
-                    x.XFree(hint.res_name)
-                if hint.res_class:
-                    x.XFree(hint.res_class)
-                break
-            return names if names else None
-        atom_pid = x.XInternAtom(display, b"_NET_WM_PID", 0)
-        atom_card = x.XInternAtom(display, b"CARDINAL", 0)
-        vals = _get_prop(x, display, window, atom_pid, atom_card, 1)
-        if vals:
-            pid = int(vals[0])
-            try:
-                names.add(Path(f"/proc/{pid}/comm").read_text().strip().lower())
-                names.add(Path(f"/proc/{pid}/exe").resolve().name.lower())
-            except Exception:
-                pass
-        # GTK applications publish their application ID on their window; it is
-        # the most reliable identifier for per-app rules (org.gnome.Nautilus…).
-        try:
-            atom_app = x.XInternAtom(display, b"_GTK_APPLICATION_ID", 0)
-            atom_utf8 = x.XInternAtom(display, b"UTF8_STRING", 0)
-            v = _get_prop(x, display, window, atom_app, atom_utf8, 256)
-            if isinstance(v, (bytes, bytearray)) and v:
-                names.add(v.decode("utf-8", "replace").strip("\x00").lower())
-        except Exception:
-            pass
-        return names or None
+        names, has_class = _window_app_identifiers(x, display, window)
+        if has_class and names:
+            return names
+        # The focused window may be a window-manager frame rather than the
+        # client window (non-EWMH WMs / fallback focus path).  Descend briefly
+        # to find the client window carrying WM_CLASS.
+        queue = [(int(window), 0)]
+        seen = set()
+        fallback = names
+        while queue:
+            win, depth = queue.pop(0)
+            if win in seen or depth > 3:
+                continue
+            seen.add(win)
+            for child in _child_windows(x, display, win):
+                if child in seen or child <= 1:
+                    continue
+                c_names, c_has_class = _window_app_identifiers(x, display, child)
+                if c_has_class and c_names:
+                    return c_names
+                if depth + 1 <= 3:
+                    queue.append((child, depth + 1))
+        return fallback or None
     finally:
         x.XCloseDisplay(display)
 
