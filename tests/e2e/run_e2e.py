@@ -402,6 +402,18 @@ def main() -> int:
         s = wait_state(lambda s: s.get("main") == "hello", what="Escape commits raw text")
         check("Escape outside selection mode leaves the typed word untouched and passes Escape through", s["main"] == "hello" and s["preedit"] == "")
 
+        # 9 ---------------------------------------------------------- rapid typing stress
+        # High-speed synthetic key input: reset(30ms) callbacks from GTK interleave
+        # with the next press; the final text must contain every character once.
+        clear_main()
+        fast_text = "the quick brown fox jumps over the lazy dog "
+        fast_keys = []
+        for ch in fast_text:
+            fast_keys.append("space" if ch == " " else ch)
+        run([XDOTOOL, "key", "--delay", "2"] + fast_keys, timeout=15)
+        s = wait_state(lambda s: s.get("main") == fast_text, timeout=12, what="rapid typing result")
+        check("rapid typing loses/duplicates nothing", s["main"] == fast_text and s["preedit"] == "", repr(s["main"]))
+
         log("\nAll end-to-end checks passed. Real screenshots are in", SHOTS)
         return 0
     except Fail as exc:
