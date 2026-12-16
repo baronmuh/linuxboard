@@ -17,14 +17,14 @@ Design notes
 from __future__ import annotations
 
 import json
+import os
 import random
 import sqlite3
-import threading
 import time
 import zlib
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable
 
 from . import paths
 
@@ -193,10 +193,23 @@ class PersonalStore:
         self._in_tx = False
         if create:
             self._init_schema()
+        self._secure_files()
         self._blocked_cache: dict[str, set[str]] = {}
         self._manual_cache: dict[str, set[str]] = {}
         self._cache_rev = -1
         self.session_id = random.randint(1, 2**31 - 1)
+
+    def _secure_files(self) -> None:
+        """Personal language data is private: owner read/write only."""
+        if str(self.path) == ":memory:":
+            return
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(str(self.path) + suffix)
+            try:
+                if p.exists():
+                    os.chmod(p, 0o600)
+            except OSError:
+                pass
 
     # ------------------------------------------------------------------ schema
     def _init_schema(self) -> None:
@@ -1165,7 +1178,15 @@ class PersonalStore:
             target.commit()
         finally:
             target.close()
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         tmp.replace(dest)
+        try:
+            os.chmod(dest, 0o600)
+        except OSError:
+            pass
 
     def import_from(self, source: str | Path) -> dict:
         source = Path(source)

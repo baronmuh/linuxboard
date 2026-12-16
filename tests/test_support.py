@@ -152,6 +152,54 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.validate({"autocorrect_threshold": "loud"})["autocorrect_threshold"], 0.72)
         self.assertEqual(config.validate({"panel": {"suffix_color": "red"}})["panel"]["suffix_color"], "#7a7a7a")
 
+    def test_personal_data_files_are_owner_only(self):
+        tmp = tempfile.mkdtemp(prefix="gbperm-")
+        old = os.environ.get("GBOARD_HOME")
+        os.environ["GBOARD_HOME"] = tmp
+        st = PersonalStore()
+        try:
+            st.record_event("en", "typing", {"w": {"privateword": 1}})
+            tmp_root = Path(tmp)
+            os.chmod(tmp_root, 0o755)
+            for p in (paths.config_dir(), paths.data_dir(), paths.db_path()):
+                self.assertEqual(p.stat().st_mode & 0o077, 0, f"{p} mode {oct(p.stat().st_mode)}")
+            for suffix in ("-wal", "-shm"):
+                p = Path(str(paths.db_path()) + suffix)
+                if p.exists():
+                    self.assertEqual(p.stat().st_mode & 0o077, 0, f"{p} mode {oct(p.stat().st_mode)}")
+            out = Path(tmp) / "exported.gboard"
+            st.export_to(out)
+            self.assertEqual(out.stat().st_mode & 0o077, 0, oct(out.stat().st_mode))
+        finally:
+            st.close()
+            if old is None:
+                os.environ.pop("GBOARD_HOME", None)
+            else:
+                os.environ["GBOARD_HOME"] = old
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_concurrent_settings_updates_do_not_lose_changes(self):
+        from concurrent.futures import ThreadPoolExecutor
+        s = config.validate({})
+        keys = ["enabled", "private_mode", "autocorrect", "typo_correction",
+                "accent_correction", "inline_completion", "auto_capitalize",
+                "next_word_predictions", "show_suggestions"]
+        # deterministic target values distinct from defaults so lost updates are visible
+        targets = {"enabled": False, "private_mode": True, "autocorrect": False,
+                   "typo_correction": False, "accent_correction": False,
+                   "inline_completion": False, "auto_capitalize": True,
+                   "next_word_predictions": False, "show_suggestions": False}
+
+        def writer(key):
+            config.update_settings(lambda st: st.__setitem__(key, targets[key]))
+
+        with ThreadPoolExecutor(max_workers=len(keys)) as ex:
+            list(ex.map(writer, keys))
+        got = config.load_settings()
+        for k in keys:
+            self.assertEqual(got[k], targets[k], f"lost concurrent update for {k}")
+        self.assertEqual(config.update_settings(lambda st: None), got)
+
     def test_load_settings_survives_malformed_file(self):
         tmp = tempfile.mkdtemp(prefix="gbcfg-")
         try:

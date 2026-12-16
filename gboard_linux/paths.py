@@ -13,14 +13,23 @@ def _home() -> Path:
         return Path(override).expanduser()
     return Path.home()
 
+def _private_mkdir(p: Path) -> Path:
+    p.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(p, 0o700)
+    except OSError:
+        pass
+    return p
+
+
 def config_dir() -> Path:
     override = os.environ.get("GBOARD_HOME")
     if override:
         p = Path(override) / "config"
     else:
         p = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    return _private_mkdir(p)
+
 
 def data_dir() -> Path:
     override = os.environ.get("GBOARD_HOME")
@@ -28,8 +37,7 @@ def data_dir() -> Path:
         p = Path(override) / "data"
     else:
         p = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / APP
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    return _private_mkdir(p)
 
 def settings_path() -> Path:
     return config_dir() / "settings.json"
@@ -56,12 +64,7 @@ def run_dir() -> Path:
         p = Path(override) / "run"
     else:
         p = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / APP
-    p.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(p, 0o700)
-    except OSError:
-        pass
-    return p
+    return _private_mkdir(p)
 
 def autostart_path() -> Path:
     override = os.environ.get("GBOARD_HOME")
