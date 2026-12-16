@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from gboard_linux import cli, config, hotkeys, paths  # noqa: E402
 from gboard_linux.apps import app_excluded  # noqa: E402
-from gboard_linux.importer import ImportCancelled, import_text_file  # noqa: E402
+from gboard_linux.importer import ImportCancelled, NGRAM_BATCH_LIMITS, import_text_file  # noqa: E402
 from gboard_linux.store import PersonalStore  # noqa: E402
 
 
@@ -459,6 +459,30 @@ class ImportSafetyTests(unittest.TestCase):
         self.assertEqual(self.store.word_counts("en", "calibration"), before_words)
         self.assertFalse(self.store.con.execute(
             "SELECT 1 FROM events WHERE dataset_id IS NOT NULL").fetchone())
+
+    def test_import_bounds_rare_ngram_explosion(self):
+        import random
+        import string
+        rng = random.Random(7)
+        vocab = ["".join(rng.choice(string.ascii_lowercase) for _ in range(rng.randint(4, 8)))
+                 for _ in range(2000)]
+        parts = []
+        for i in range(5000):
+            parts.append(rng.choice(vocab))
+            if i % 40 == 0:
+                parts.append("common repeated phrase")  # high-count context survives
+        p = Path(self.tmp) / "diverse.txt"
+        p.write_text(" ".join(parts), encoding="utf-8")
+        res = import_text_file(p, "en", self.store, dataset_name="diverse", batch_tokens=20000)
+        summ = self.store.summary()
+        max_ngrams = NGRAM_BATCH_LIMITS[2] + NGRAM_BATCH_LIMITS[3] + NGRAM_BATCH_LIMITS[4]
+        self.assertLessEqual(summ["ngrams"], max_ngrams)
+        self.assertLess(res["tokens"] / max(1, summ["ngrams"]), 10)
+        # repeated common context is retained for next-word prediction
+        pairs = self.store.next_word_counts("en", 2, "common")
+        self.assertIn("repeated", [p[0] for p in pairs])
+        # all vocabulary is still learned
+        self.assertGreaterEqual(summ["words"], 500)
 
     def test_import_uses_supplied_timestamp_and_last_used(self):
         p = Path(self.tmp) / "old.txt"

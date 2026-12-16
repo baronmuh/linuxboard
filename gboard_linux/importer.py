@@ -20,6 +20,13 @@ from .tokenizer import SENTENCE_END, normalize_apostrophes, WORD_RE
 CHUNK_BYTES = 64 * 1024  # 64 KiB decoded incrementally, keeping memory bounded
 SENT_END_RE = re.compile(r"[.!?…]")
 PARTIAL_WORD_RE = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]*)?$")
+# High-diversity text can contain one unique n-gram per token.  Persisting every
+# rare one-off context explodes the database and makes rollback slow, so each
+# batch keeps the most frequent n-grams per order plus the strongest skip-gram
+# associations.  All word frequencies, and all repeated/common contexts, are
+# retained; rare singletons are discarded.  Values are per 16k-token batch.
+NGRAM_BATCH_LIMITS = {2: 1024, 3: 512, 4: 384}
+ASSOC_BATCH_LIMIT = 512
 
 
 class ImportCancelled(Exception):
@@ -143,7 +150,29 @@ class _ImportBuilder:
             self._end_sentence(self.pending_gap)
         self.pending_gap = ""
 
+    def _prune_rare_contexts(self) -> None:
+        """Bound per-batch context rows by keeping the most frequent entries."""
+        nd = self.payload["n"]
+        if nd:
+            by_order: dict[int, list[tuple[tuple, int]]] = {}
+            for key, count in nd.items():
+                by_order.setdefault(key[0], []).append((key, count))
+            kept_n: dict = {}
+            for order, items in by_order.items():
+                limit = NGRAM_BATCH_LIMITS.get(order, 384)
+                if len(items) > limit:
+                    items.sort(key=lambda kv: (-kv[1], kv[0]))
+                    items = items[:limit]
+                for key, count in items:
+                    kept_n[key] = count
+            self.payload["n"] = kept_n
+        ad = self.payload["a"]
+        if len(ad) > ASSOC_BATCH_LIMIT:
+            items = sorted(ad.items(), key=lambda kv: (-kv[1], kv[0]))[:ASSOC_BATCH_LIMIT]
+            self.payload["a"] = dict(items)
+
     def pop_batch(self) -> tuple[dict, int]:
+        self._prune_rare_contexts()
         payload = finalize_payload(self.payload)
         toks = self.tokens_in_batch
         self.total_words += len(payload.get("w", {}))
