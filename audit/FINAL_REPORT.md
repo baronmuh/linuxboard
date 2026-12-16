@@ -170,7 +170,7 @@ Screenshots: `evidence/final/screenshots/` and `docs/screenshots/`.
    dropped per batch to bound storage/rollback (all words and repeated/common
    contexts kept). Uncommon phrase associations occurring once per batch may be
    absent from next-word predictions.
-7. **Rollback ledger growth:** about 0.35 KB per committed word (4.15 MB /
+7. **Rollback ledger growth:** the ledger stores compressed word/context/counter deltas (not full sentences) at about 0.35 KB per committed word (4.15 MB /
    12k words measured); 30-day default retention can grow for very heavy typists
    until pruned; DB pages are reused but the file is not VACUUMed automatically.
 8. **Cold-start number** is a single sample (42.8 ms final vs 35.9 ms baseline);

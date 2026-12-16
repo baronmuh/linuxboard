@@ -63,7 +63,7 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 7.3 | Block words separately; per language; base dictionary untouched when deleting stats | V | V | Unit tests; GUI dictionary/blocked tests; CLI search shows blocked |
 | 7.4 | Time forgetting 5/15/30/60/custom reverses all recent learning incl. imports/corrections/ngrams | F→V | V | F-03 fixed (`lang` filter, counts, CLI); tests in `ForgetAndImportTests`; 20 MB forget 0.06 s |
 | 7.5 | Exact rollback example 100+5→100; preserve older knowledge; immediate cache invalidation | V | V | Unit rollback tests (`test_forget_recent_rolls_back_counts_exactly`, `test_forget_recent_aggregates_mixed_import_and_typing_exactly`); `final/bench_forget.log` |
-| 7.6 | Rollback without full rebuild; ledger deltas, no raw conversations | V | V | Event ledger design; no raw text stored; pruning keeps counts; permission test |
+| 7.6 | Rollback without full rebuild; ledger deltas, no raw conversations | V | V | Event ledger design: compressed token/short-context/counter deltas only, no full sentences; pruning keeps counts; permission test |
 | 7.7 | Private mode: predictions on, learning off; config/tray/shortcut | V | V | E2E private shortcut learns 0 vs normal 1; tray/GUI handlers |
 | 8.1 | Configuration app: language selection/switching | F→V | V | F-23 fixed signal race; GUI checks including primary reorder and disabling alternate |
 | 8.2 | Prediction/autocorrect/autocomplete/auto-accept/confidence/thresholds | F→V | V | F-04/F-07 fixed; every switch/combo/spin driven through real widgets |
@@ -87,7 +87,7 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 10.5 | Fast startup | V | V | Cold start 42.8 ms (single sample; baseline 35.9 ms); base models lazy + idle prewarm; startup test |
 | 10.6 | Stable, graceful fallback on unsupported apps/failure | V | V | Engine per-key try/except returns False; panel fallback; engine init fallback; CLI clean errors; config fuzz total |
 | 10.7 | Fully local/offline, no transmission/API | V | V | `security_scan.log`: no network imports in runtime; IBus/D-Bus only; no API keys/credentials |
-| 10.8 | No unnecessary raw text; configurable retention | V | V | Delta payloads only; `history_days` pruning at startup/periodic/settings change; storage measured ~0.35 KB/committed word; files owner-only 0600/0700 |
+| 10.8 | No unnecessary raw text; configurable retention | V | V | Compressed token/short-context deltas only (no full sentences); `history_days` pruning at startup/periodic/settings change; storage measured ~0.35 KB/committed word; files owner-only 0600/0700 |
 | 10.9 | Learning/import/forgetting never interrupt typing | V | V | Live-engine probes during 20 MB import median 0.02 ms, max 0.97 ms; rollback 0.06–0.30 s bounded; mode switches/keystrokes continue (E2E) |
 | 11.1 | Powerful without complicated, intelligent without intrusive, complete user control | V | V | Feature/UX review; 10 GUI pages; explicit limitations in README/final report |
 

@@ -176,8 +176,9 @@ follows the system light/dark theme.
 Learning is incremental and timestamped. Each typing or import batch is an event
 containing exact deltas (word counts, n-grams, word associations, correction
 outcomes, style counters). Counters are materialised for fast predictions and
-events exist **only** to make rollback exact. No raw typed text, sentence or
-conversation is stored in the event log.
+events exist **only** to make rollback exact. An event payload is a compressed
+delta of words, short context strings and counters needed to reverse the
+change; no full sentence, document or conversation is stored as raw text.
 
 * **Private mode** keeps predictions, completions and autocorrection active but
   makes no learning writes.
@@ -247,8 +248,9 @@ immediately.
   the engine process.
 * Warm suggestion pipeline (completion + correction + next-word): well under a
   millisecond for cached words; cold prefix search is a few milliseconds.
-* IBus engine process RSS in the X11 test environment: ~80 MB including the
-  in-process GTK3 suggestion overlay; the importer runs separately at ~21 MB.
+* Engine/benchmark process RSS with both base dictionaries loaded: ~80 MB in
+  the X11 benchmark environment (same order as the X11 engine process including
+  its GTK3 overlay); the importer runs separately at ~21 MB.
 * Rollback storage: the timestamped ledger measured about 0.35 KB per committed
   word over 12,000 words (4.15 MB database); retention is configurable and old
   events are pruned to the `learning.history_days` window without touching counts.
