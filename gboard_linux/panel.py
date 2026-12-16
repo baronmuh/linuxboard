@@ -14,11 +14,9 @@ Configuration (settings["panel"]):
 """
 from __future__ import annotations
 
-import os
-
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk, GLib, Pango  # noqa: E402
+from gi.repository import Gtk, Gdk  # noqa: E402
 
 _CSS = """
 #gboard-panel {
@@ -57,6 +55,8 @@ class SuggestionPanel:
     def __init__(self, on_click=None):
         self.on_click = on_click
         self._css_installed = False
+        self._provider = None
+        self._closed = False
         ok, _argv = Gtk.init_check([])
         if not ok:
             raise RuntimeError("GTK could not connect to a display")
@@ -90,6 +90,7 @@ class SuggestionPanel:
             provider.load_from_data(_CSS.encode("utf-8"))
             Gtk.StyleContext.add_provider_for_screen(
                 screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self._provider = provider
             self._css_installed = True
         except Exception:
             pass
@@ -108,6 +109,8 @@ class SuggestionPanel:
     # ---------------------------------------------------------------- update
     def update(self, ui: dict, settings: dict, cursor_rect, force_hide: bool = False):
         """Show/move the panel to reflect ``ui``.  Called from the engine."""
+        if self._closed:
+            return
         cands = ui.get("candidates", []) if ui.get("lookup_visible") and not force_hide else []
         if not cands:
             if self._visible:
@@ -117,11 +120,11 @@ class SuggestionPanel:
             return
         selection = bool(ui.get("selection"))
         selected = int(ui.get("selected", -1)) if selection else -1
-        sig = (tuple(c.get("text", "") for c in cands), selected if selection else -1)
         p = settings.get("panel", {})
         size = p.get("size", "normal")
         if size not in ("compact", "normal", "large"):
             size = "normal"
+        sig = (tuple(c.get("text", "") for c in cands), selected if selection else -1, size)
         if sig != self._candidates_sig or not self._buttons:
             for child in list(self.box.get_children()):
                 self.box.remove(child)
@@ -198,13 +201,34 @@ class SuggestionPanel:
         return int(vals[0]), int(vals[1]), int(vals[2]), int(vals[3])
 
     def hide(self):
-        if self._visible:
+        if self._visible and not self._closed:
             try:
                 self.win.hide()
             except Exception:
                 pass
             self._visible = False
         self._candidates_sig = None
+
+    def close(self):
+        """Destroy the window and remove the CSS provider installed for it."""
+        if self._closed:
+            return
+        try:
+            if self._provider is not None:
+                screen = Gdk.Screen.get_default()
+                if screen is not None:
+                    Gtk.StyleContext.remove_provider_for_screen(screen, self._provider)
+        except Exception:
+            pass
+        self._provider = None
+        self._css_installed = False
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+        self._closed = True
+        self._visible = False
+        self._buttons = []
 
     def _on_button_clicked(self, button, index):
         if self.on_click is not None:

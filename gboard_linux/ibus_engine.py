@@ -147,29 +147,23 @@ class GboardEngine(IBus.Engine):
         mode = self._settings.get("panel", {}).get("mode", "auto") if self._settings else "auto"
         if mode == "native":
             self.panel = None
-            self._panel_mode = "native"
             return
         if os.environ.get("WAYLAND_DISPLAY"):
             self.panel = None
-            self._panel_mode = "native"
             return
         if not os.environ.get("DISPLAY"):
             self.panel = None
-            self._panel_mode = "native"
             return
         try:
             from .panel import SuggestionPanel
             if self.panel is not None:
                 try:
-                    self.panel.hide()
-                    self.panel.win.destroy()
+                    self.panel.close()
                 except Exception:
                     pass
             self.panel = SuggestionPanel(on_click=self._on_panel_click)
-            self._panel_mode = "custom"
         except Exception as exc:
             self.panel = None
-            self._panel_mode = "native"
             self._log(f"custom panel unavailable, using native IBus popup: {exc}")
             try:
                 sys.stderr.write(f"gboard: custom panel unavailable: {exc}\n")
