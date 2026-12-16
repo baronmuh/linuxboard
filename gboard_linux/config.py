@@ -5,6 +5,7 @@ import copy
 import fcntl
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -29,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "next_word_predictions": True,
     "show_suggestions": True,
     "max_suggestions": 5,
+    "autocorrect_threshold": 0.72,
     "panel": {
         "mode": "auto",                # auto (custom overlay on X11, native IBus on Wayland) | custom | native
         "position": "above",           # above | below (custom panel; native IBus panel decides on Wayland)
@@ -81,6 +83,56 @@ _BOOL_KEYS = {
     "next_word_predictions", "show_suggestions",
 }
 _LANG_SET = {"en", "fr"}
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_TRUE_STRINGS = {"true", "1", "yes", "on"}
+_FALSE_STRINGS = {"false", "0", "no", "off", ""}
+
+
+def _as_bool(value: Any, default: bool) -> bool:
+    """Coerce hand-edited JSON values without treating the string "false" as True."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in _TRUE_STRINGS:
+            return True
+        if low in _FALSE_STRINGS:
+            return False
+    return bool(default)
+
+
+def _as_int(value: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        if isinstance(value, str):
+            value = float(value.strip()) if value.strip() else default
+        n = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _as_float(value: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        n = float(value)
+        if n != n or n in (float("inf"), float("-inf")):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _section(raw: dict, key: str) -> dict:
+    """Return a copy of the nested settings dict or the defaults for it."""
+    value = raw.get(key)
+    if not isinstance(value, dict):
+        return copy.deepcopy(DEFAULTS[key])
+    return deep_merge(DEFAULTS[key], value)
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -94,29 +146,33 @@ def deep_merge(base: dict, override: dict) -> dict:
 
 
 def validate(raw: Any) -> dict:
-    s = deep_merge(DEFAULTS, raw if isinstance(raw, dict) else {})
+    raw = raw if isinstance(raw, dict) else {}
+    s = copy.deepcopy(DEFAULTS)
+    # Preserve unknown top-level keys for forward compatibility, but only merge
+    # known sections when they are actually dictionaries.
+    for key, value in raw.items():
+        if key in DEFAULTS:
+            continue
+        s[key] = value
+    s["version"] = _as_int(raw.get("version", DEFAULTS["version"]), DEFAULTS["version"], 0, 1000)
     for k in _BOOL_KEYS:
-        s[k] = bool(s.get(k, DEFAULTS[k]))
-    langs = [l for l in s.get("languages") or [] if l in _LANG_SET]
-    if not langs:
-        langs = ["en"]
-    # preserve order, drop duplicates
-    seen = []
-    for l in langs:
-        if l not in seen:
-            seen.append(l)
-    s["languages"] = seen
-    if s.get("primary_language") not in _LANG_SET:
-        s["primary_language"] = seen[0]
-    if s["primary_language"] not in seen:
-        s["primary_language"] = seen[0]
-    s["max_suggestions"] = max(1, min(5, int(s.get("max_suggestions", 5))))
-    s["autocorrect_threshold"] = max(0.05, min(0.99, float(s.get("autocorrect_threshold", 0.72))))
-    s.setdefault("autocorrect_threshold", 0.72)
-    # support older files that did not contain the threshold at top level
-    if "autocorrect_threshold" not in (raw or {}):
-        s["autocorrect_threshold"] = 0.72
-    p = s["panel"]
+        s[k] = _as_bool(raw.get(k, DEFAULTS[k]), DEFAULTS[k])
+
+    raw_langs = raw.get("languages", DEFAULTS["languages"])
+    if not isinstance(raw_langs, (list, tuple)):
+        raw_langs = DEFAULTS["languages"]
+    seen: list[str] = []
+    for item in raw_langs:
+        if isinstance(item, str) and item in _LANG_SET and item not in seen:
+            seen.append(item)
+    s["languages"] = seen or ["en"]
+    primary = raw.get("primary_language", s["languages"][0])
+    s["primary_language"] = primary if primary in s["languages"] else s["languages"][0]
+
+    s["max_suggestions"] = _as_int(raw.get("max_suggestions", 5), 5, 1, 5)
+    s["autocorrect_threshold"] = _as_float(raw.get("autocorrect_threshold", 0.72), 0.72, 0.05, 0.99)
+
+    p = _section(raw, "panel")
     if p.get("mode") not in ("auto", "custom", "native"):
         p["mode"] = "auto"
     if p.get("position") not in ("above", "below"):
@@ -125,20 +181,53 @@ def validate(raw: Any) -> dict:
         p["size"] = "normal"
     if p.get("suffix_style") not in ("underline", "double", "low", "color"):
         p["suffix_style"] = "underline"
-    p["min_confidence"] = max(0.0, min(1.0, float(p.get("min_confidence", 0.0))))
-    l = s["learning"]
-    l["history_days"] = max(0, int(l.get("history_days", 30)))
-    l["import_weight"] = max(0.0, min(10.0, float(l.get("import_weight", 1.0))))
-    e = s["exclusions"]
+    color = p.get("suffix_color", "#7a7a7a")
+    p["suffix_color"] = color.lower() if isinstance(color, str) and _HEX_COLOR_RE.match(color) else "#7a7a7a"
+    p["show_predictions_after_space"] = _as_bool(p.get("show_predictions_after_space", True), True)
+    p["min_confidence"] = _as_float(p.get("min_confidence", 0.0), 0.0, 0.0, 1.0)
+    s["panel"] = p
+
+    l = _section(raw, "learning")
+    for key in ("enabled", "learn_words", "learn_context", "learn_corrections", "learn_style"):
+        l[key] = _as_bool(l.get(key, DEFAULTS["learning"][key]), DEFAULTS["learning"][key])
+    l["history_days"] = _as_int(l.get("history_days", 30), 30, 0, 36500)
+    l["import_weight"] = _as_float(l.get("import_weight", 1.0), 1.0, 0.0, 10.0)
+    s["learning"] = l
+
+    e = _section(raw, "exclusions")
     if e.get("mode") not in ("blacklist", "whitelist"):
         e["mode"] = "blacklist"
-    e["apps"] = [str(a).strip() for a in (e.get("apps") or []) if str(a).strip()]
-    a = s["advanced"]
-    a["base_weight"] = max(0.0, min(100.0, float(a.get("base_weight", 1.0))))
-    a["personal_boost"] = max(0.0, min(20.0, float(a.get("personal_boost", 2.0))))
-    a["recency_half_life_days"] = max(0.5, min(365.0, float(a.get("recency_half_life_days", 14.0))))
-    a["min_word_length_completion"] = max(1, min(6, int(a.get("min_word_length_completion", 2))))
-    a["max_candidates"] = max(8, min(400, int(a.get("max_candidates", 48))))
+    raw_apps = e.get("apps", DEFAULTS["exclusions"]["apps"])
+    if isinstance(raw_apps, str):
+        raw_apps = [raw_apps]
+    if not isinstance(raw_apps, (list, tuple)):
+        raw_apps = DEFAULTS["exclusions"]["apps"]
+    apps: list[str] = []
+    for a in raw_apps:
+        if isinstance(a, str) and a.strip() and a.strip() not in apps:
+            apps.append(a.strip())
+    e["apps"] = apps
+    e["exclude_terminals"] = _as_bool(e.get("exclude_terminals", True), True)
+    s["exclusions"] = e
+
+    sc = _section(raw, "shortcuts")
+    for key in ("toggle", "private"):
+        v = sc.get(key)
+        sc[key] = v.strip() if isinstance(v, str) and v.strip() else DEFAULTS["shortcuts"][key]
+    sc["enabled"] = _as_bool(sc.get("enabled", True), True)
+    s["shortcuts"] = sc
+
+    a = _section(raw, "advanced")
+    a["base_weight"] = _as_float(a.get("base_weight", 1.0), 1.0, 0.0, 100.0)
+    a["personal_boost"] = _as_float(a.get("personal_boost", 2.0), 2.0, 0.0, 20.0)
+    a["recency_half_life_days"] = _as_float(a.get("recency_half_life_days", 14.0), 14.0, 0.5, 365.0)
+    a["min_word_length_completion"] = _as_int(a.get("min_word_length_completion", 2), 2, 1, 6)
+    a["max_candidates"] = _as_int(a.get("max_candidates", 48), 48, 8, 400)
+    s["advanced"] = a
+
+    t = _section(raw, "tray")
+    t["enabled"] = _as_bool(t.get("enabled", True), True)
+    s["tray"] = t
     return s
 
 
@@ -146,9 +235,14 @@ def load_settings(path: Path | None = None) -> dict:
     p = path or paths.settings_path()
     try:
         raw = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, UnicodeError):
         raw = {}
-    return validate(raw)
+    try:
+        return validate(raw)
+    except Exception:
+        # Validation is intentionally total, but a malformed file must never
+        # prevent the engine or configuration app from starting.
+        return validate({})
 
 
 def _atomic_write(p: Path, data: dict) -> None:

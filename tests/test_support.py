@@ -114,6 +114,56 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(s["learning"]["learn_words"])
         self.assertTrue(s["learning"]["learn_context"])
 
+    def test_malformed_settings_never_crash_and_are_coerced(self):
+        bad_inputs = [
+            None, [], "text", 42,
+            {"panel": "nope"}, {"advanced": []}, {"learning": "no"},
+            {"exclusions": "never"}, {"languages": 5}, {"languages": {"en": True}},
+            {"max_suggestions": "abc"}, {"autocorrect_threshold": "loud"},
+            {"autocorrect_threshold": float("nan")},
+            {"exclusions": {"apps": "code"}}, {"exclusions": {"apps": [1, None, " ok ", "ok"]}},
+            {"shortcuts": []}, {"shortcuts": {"toggle": "", "private": 7}},
+            {"tray": "off"}, {"panel": {"min_confidence": "NaN"}},
+            {"panel": {"suffix_color": "red"}, "learning": {"history_days": "many"}},
+            {"advanced": {"base_weight": "inf", "max_candidates": None}},
+        ]
+        for raw in bad_inputs:
+            s = config.validate(raw)
+            self.assertIsInstance(s, dict, raw)
+            self.assertIn("panel", s)
+            self.assertIn("learning", s)
+            self.assertIn("languages", s)
+            self.assertTrue(s["languages"])
+            self.assertIn(s["primary_language"], s["languages"])
+            self.assertIsInstance(s["exclusions"]["apps"], list)
+            self.assertTrue(0.0 <= s["panel"]["min_confidence"] <= 1.0)
+            self.assertRegex(s["panel"]["suffix_color"], r"^#[0-9a-f]{6}$")
+        self.assertEqual(config.validate({"exclusions": {"apps": "code"}})["exclusions"]["apps"], ["code"])
+        self.assertEqual(config.validate({"exclusions": {"apps": [1, None, " ok ", "ok"]}})["exclusions"]["apps"], ["ok"])
+        s = config.validate({"learning": {"enabled": "false"}, "shortcuts": {"enabled": "0"},
+                             "tray": {"enabled": "off"}, "panel": {"show_predictions_after_space": "no"}})
+        self.assertIs(s["learning"]["enabled"], False)
+        self.assertIs(s["shortcuts"]["enabled"], False)
+        self.assertIs(s["tray"]["enabled"], False)
+        self.assertIs(s["panel"]["show_predictions_after_space"], False)
+        self.assertEqual(config.validate({"shortcuts": {"toggle": "", "private": 7}})["shortcuts"],
+                         {"toggle": "<Control><Alt>g", "private": "<Control><Alt>p", "enabled": True})
+        self.assertEqual(config.validate({"max_suggestions": "abc"})["max_suggestions"], 5)
+        self.assertEqual(config.validate({"autocorrect_threshold": "loud"})["autocorrect_threshold"], 0.72)
+        self.assertEqual(config.validate({"panel": {"suffix_color": "red"}})["panel"]["suffix_color"], "#7a7a7a")
+
+    def test_load_settings_survives_malformed_file(self):
+        tmp = tempfile.mkdtemp(prefix="gbcfg-")
+        try:
+            p = Path(tmp) / "settings.json"
+            for content in ("{not json", "[]", "null", '{"panel": "nope", "languages": 5}', "\xff\xfe"):
+                p.write_text(content, encoding="utf-8", errors="ignore")
+                s = config.load_settings(p)
+                self.assertEqual(s["languages"], ["en"])
+                self.assertEqual(s["panel"]["mode"], "auto")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class CliAndAutostartTests(unittest.TestCase):
     def setUp(self):
