@@ -121,7 +121,8 @@ class PredictionEngine:
         p = s.get("panel", {})
         return (
             s.get("autocorrect"), s.get("typo_correction"), s.get("accent_correction"),
-            s.get("autocomplete"), s.get("next_word_predictions"), s.get("auto_capitalize"),
+            s.get("autocomplete"), s.get("inline_completion"), s.get("accept_completion_on_space"),
+            s.get("next_word_predictions"), s.get("auto_capitalize"),
             tuple(s.get("languages", ["en"])), s.get("primary_language"),
             s.get("max_suggestions"), s.get("autocorrect_threshold"),
             a.get("base_weight"), a.get("personal_boost"),
@@ -694,12 +695,16 @@ class PredictionEngine:
             if topc["confidence"] + 1e-9 >= float(settings.get("autocorrect_threshold", 0.72)):
                 strong_corr = topc
         if comps and settings.get("autocomplete", True) and settings.get("accept_completion_on_space", True) \
-                and strong_corr is None:
+                and settings.get("inline_completion", True) and strong_corr is None:
             typed_score = self.typed_word_score(buffer, langs, settings)
             top = comps[0]
             real_word = self.typed_is_real_word(buffer, langs)
             # Real words are never silently replaced by a longer completion;
-            # un-attested fragments ("dev") get inline completion.
+            # un-attested fragments ("dev") get inline completion.  Automatic
+            # Space acceptance requires the inline suffix to be visible: when
+            # "Show completion inline" is off, completions stay selectable in
+            # the panel (Tab/Enter/click) but Space never changes the word
+            # invisibly.
             if (not real_word) and (typed_score <= 0 or top["score"] > typed_score * 3.0) \
                     and top["word"].startswith(buffer.lower()) and top["word"] != buffer.lower():
                 out["active_completion"] = {
@@ -720,7 +725,8 @@ class PredictionEngine:
         if not active:
             return None
         if active.get("kind") == "completion":
-            return active if settings.get("accept_completion_on_space", True) else None
+            return active if settings.get("accept_completion_on_space", True) \
+                and settings.get("inline_completion", True) else None
         th = float(settings.get("autocorrect_threshold", 0.72))
         if active.get("confidence", 0.0) + 1e-9 >= th and active.get("confidence", 0.0) >= float(
                 settings.get("panel", {}).get("min_confidence", 0.0)):

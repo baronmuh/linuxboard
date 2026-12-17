@@ -92,6 +92,37 @@ class CompletionAndSpaceTests(Base):
         self.assertEqual(r["commit"], "dev ")
         self.assertTrue(r["consume"])
 
+    def test_inline_completion_off_requires_explicit_selection(self):
+        s = config.validate({**self.settings, "inline_completion": False})
+        ts = self.session(s)
+        for ch in "dev":
+            ts.handle_char(ch)
+        ui = ts.ui()
+        self.assertEqual(ui["preedit"], "dev")
+        self.assertEqual(ui["suffix_len"], 0)
+        self.assertIn("development", [c["text"] for c in ui["candidates"]])
+        r = ts.handle_space()
+        self.assertEqual(r["commit"], "dev ")
+        self.assertEqual(self.store.word_counts("en", "development"), (0, 0))
+        self.assertEqual(self.store.word_counts("en", "dev"), (0, 1))
+        # Explicit selection still accepts the completion from the panel.
+        ts2 = self.session(s)
+        for ch in "dev":
+            ts2.handle_char(ch)
+        ts2.handle_tab()
+        self.assertEqual(ts2.ui()["preedit"], "development")
+        r = ts2.handle_space()
+        self.assertEqual(r["commit"], "development ")
+        self.assertEqual(self.store.word_counts("en", "development"), (0, 1))
+
+    def test_inline_completion_toggle_invalidates_prediction_cache(self):
+        s_off = config.validate({**self.settings, "inline_completion": False})
+        s_on = config.validate({**self.settings, "inline_completion": True})
+        predict = PredictionEngine(self.store)
+        self.assertIsNone(predict.suggest("dev", [], True, s_off)["active_completion"])
+        self.assertIsNotNone(predict.suggest("dev", [], True, s_on)["active_completion"])
+        self.assertIsNone(predict.suggest("dev", [], True, s_off)["active_completion"])
+
     def test_accept_completion_on_space_can_be_disabled(self):
         s = config.validate({**self.settings, "accept_completion_on_space": False})
         ts = self.session(s)

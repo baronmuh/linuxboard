@@ -578,7 +578,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self._sw("Show suggestions", "Display the ranking panel while you type", "show_suggestions"))
         g.add(self._sw("Word autocompletion", "Complete the current word inline as you type", "autocomplete"))
         g.add(self._sw("Accept completion with Space", "Space accepts the active inline completion before inserting a space", "accept_completion_on_space"))
-        g.add(self._sw("Show completion inline", "Show the remaining characters as uncommitted, underlined text", "inline_completion"))
+        g.add(self._sw("Show completion inline", "Show the remaining characters as uncommitted underlined text; when off, completions require explicit selection", "inline_completion"))
         g.add(self._sw("Next-word predictions", "Suggest likely words after a space; these always need an explicit choice", "next_word_predictions"))
         page.add(g)
 
