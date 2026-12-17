@@ -114,7 +114,7 @@ class LanguageMixin:
 
 
     def vocabulary_chars(self, lang: str, limit: int = 4000) -> list[str]:
-        from .tokenizer import graphemes, is_letter, CONNECTORS
+        from ..tokenizer import graphemes, is_letter, CONNECTORS
         seen: dict[str, float] = {}
         rows = self.con.execute(
             "SELECT word, import_count+learn_count AS c FROM words WHERE lang=? "
