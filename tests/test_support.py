@@ -434,6 +434,33 @@ class ImportSafetyTests(unittest.TestCase):
             os.environ["GBOARD_HOME"] = self._home
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_generalizes_accent_and_capitalization_to_unseen_imported_words(self):
+        from gboard_linux import config
+        from gboard_linux.prediction import PredictionEngine
+        p = Path(self.tmp) / "personal_domain.txt"
+        p.write_text(
+            ("Le zorglubé rayonne dans l'atelier. Zephyrix construit le zorglubé. "
+             "Zephyrix vérifie chaque zorglubé. ") * 20, encoding="utf-8")
+        import_text_file(p, "fr", self.store, dataset_name="personal_domain.txt")
+        s = config.validate({"languages": ["fr"], "primary_language": "fr"})
+        pred = PredictionEngine(self.store)
+        try:
+            # Invented accented word: no rule or word list contains it; the
+            # learned lexicon/variant index + spelling model corrects it.
+            rows = pred.corrections("zorglube", [], ["fr"], s)
+            self.assertTrue(rows and rows[0]["word"] == "zorglubé", rows)
+            self.assertGreaterEqual(rows[0]["confidence"], float(s["autocorrect_threshold"]))
+            # Invented proper noun: capitalization probability is learned from
+            # corpus observations rather than from a name list.
+            r = pred.suggest("zephyrix", [], False, s)
+            self.assertIsNotNone(r["active_correction"])
+            self.assertEqual(r["active_correction"]["text"], "Zephyrix")
+            caps, corpus = self.store.word_case_stats("fr", "zephyrix")
+            self.assertGreaterEqual(corpus, 20)
+            self.assertGreater(caps / corpus, 0.95)
+        finally:
+            pred.close()
+
     def test_import_progress_is_incremental_by_batch(self):
         p = Path(self.tmp) / "big.txt"
         p.write_text(("Generic sentence about calibration and measurement. " * 2000 + "\n") * 3,

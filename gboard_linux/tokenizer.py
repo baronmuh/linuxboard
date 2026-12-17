@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 APOSTROPHES = "'’‘`´"
 # A word: letters (incl. accented), optionally joined by apostrophes or hyphens.
@@ -15,31 +16,39 @@ _PUNCT_MAP = {ord("’"): "'", ord("‘"): "'", ord("`"): "'", ord("´"): "'"}
 
 
 def normalize_apostrophes(text: str) -> str:
+    if text.isascii():
+        return text
     return text.translate(_PUNCT_MAP)
 
 
 def normalize_word(word: str) -> str:
+    if word.isascii():
+        return word.lower()
     return normalize_apostrophes(word).lower()
 
 
 def strip_accents(text: str) -> str:
+    if text.isascii():
+        return text
     nfkd = unicodedata.normalize("NFKD", text)
     return "".join(c for c in nfkd if not unicodedata.combining(c))
 
 
 def deaccent_key(word: str) -> str:
     """Lower-case, accent-free key used for accent-insensitive lookup."""
-    return strip_accents(normalize_word(word))
+    return fold_key(word)
 
 
+@lru_cache(maxsize=131072)
 def fold_key(word: str) -> str:
     """Generic diacritic-insensitive key (Unicode decomposition, any language)."""
     return strip_accents(normalize_word(word))
 
 
+@lru_cache(maxsize=131072)
 def compact_key(word: str) -> str:
     """Diacritic- and apostrophe/hyphen-insensitive key for spelling variants."""
-    return re.sub(r"['\-]", "", fold_key(word))
+    return fold_key(word).replace("'", "").replace("-", "")
 
 
 def char_ngrams(word: str):

@@ -403,6 +403,23 @@ class PersonalStore:
             return 0, 0
         return int(r["imp"]), int(r["lrn"])
 
+    def next_word_distribution(self, lang: str, ord_: int, ctx: str, limit: int = 48):
+        """Return (rows, imp_total, learn_total) for a context in one query.
+
+        Each row is (word, import_count, learn_count, last_used).  Window sums
+        compute the full-context totals before LIMIT is applied.
+        """
+        rows = self.con.execute(
+            "SELECT word, import_count, learn_count, last_used, "
+            "SUM(import_count) OVER () AS imp_total, SUM(learn_count) OVER () AS learn_total "
+            "FROM ngrams WHERE lang=? AND ord=? AND ctx=? "
+            "ORDER BY (import_count+learn_count) DESC LIMIT ?",
+            (lang, ord_, ctx, int(limit))).fetchall()
+        if not rows:
+            return [], 0, 0
+        out = [(r["word"], int(r["import_count"]), int(r["learn_count"]), int(r["last_used"])) for r in rows]
+        return out, int(rows[0]["imp_total"] or 0), int(rows[0]["learn_total"] or 0)
+
     def associations_after(self, lang: str, a: str, limit: int = 25):
         return self.con.execute(
             "SELECT b, import_count, learn_count FROM assoc WHERE lang=? AND a=? "
@@ -415,6 +432,18 @@ class PersonalStore:
         if not r:
             return 0, 0
         return int(r["accepted"]), int(r["rejected"])
+
+    def correction_bias_batch(self, lang: str, wrong: str, rights: Iterable[str]) -> dict[str, tuple[int, int]]:
+        rights = list(rights)
+        out: dict[str, tuple[int, int]] = {}
+        for i in range(0, len(rights), 400):
+            chunk = rights[i:i + 400]
+            q = ",".join("?" * len(chunk))
+            for r in self.con.execute(
+                    f"SELECT right, accepted, rejected FROM corrections WHERE lang=? AND wrong=? AND right IN ({q})",
+                    (lang, wrong, *chunk)):
+                out[r["right"]] = (int(r["accepted"]), int(r["rejected"]))
+        return out
 
     def style_counts(self, lang: str) -> dict[str, int]:
         return {r["key"]: int(r["value"]) for r in self.con.execute("SELECT key, value FROM style WHERE lang=?", (lang,))}

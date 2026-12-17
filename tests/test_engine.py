@@ -375,20 +375,27 @@ class AutocorrectTests(Base):
         again = predict.completions("de", ["en"], s_small, limit=40)
         self.assertEqual([c["word"] for c in again], [c["word"] for c in small])
 
-    def test_personal_next_word_denominator_respects_import_weight(self):
+    def test_import_and_personal_weights_shift_smoothed_next_word_distribution(self):
         self.store.record_event("en", "import", {"n": [[2, "zzctxzz", "alpha", 9]]},
                                 ts=int(time.time()) - 100)
         self.store.record_event("en", "typing", {"n": [[2, "zzctxzz", "beta", 1]]},
                                 ts=int(time.time()) - 50)
-        s = config.validate({**self.settings, "learning": {**self.settings["learning"],
-                                                           "import_weight": 0.1},
-                             "advanced": {**self.settings["advanced"], "personal_boost": 2.0}})
         predict = PredictionEngine(self.store)
-        predict.sync(s)
-        dist, total = predict._ctx_distribution("en", ["zzctxzz"], 2)
-        self.assertAlmostEqual(dist["alpha"], 0.9, places=6)
-        self.assertAlmostEqual(dist["beta"], 2.0, places=6)
-        self.assertAlmostEqual(total, 2.9, places=6)
+
+        def prob(w, iw):
+            s = config.validate({**self.settings, "learning": {**self.settings["learning"],
+                                                               "import_weight": iw},
+                                 "advanced": {**self.settings["advanced"], "personal_boost": 2.0}})
+            predict.invalidate()
+            return predict._next_prob("en", w, ["zzctxzz"], s)
+
+        high_import_a, high_import_b = prob("alpha", 1.0), prob("beta", 1.0)
+        low_import_a, low_import_b = prob("alpha", 0.1), prob("beta", 0.1)
+        self.assertGreater(high_import_a, high_import_b)
+        self.assertGreater(low_import_b, low_import_a)
+        # Smoothed model probabilities are proper: observed alternatives sum < 1
+        # and the personal boost still strongly favours the typed word at low import weight.
+        self.assertGreater(low_import_b, low_import_a * 2.0)
 
     def test_threshold_blocks_low_confidence_correction(self):
         s = config.validate({**self.settings, "autocorrect_threshold": 0.95})
@@ -589,8 +596,11 @@ class InPlaceEditingTests(Base):
         ts = self.session(now_fn=lambda: self.now[0])
         self.type_word(ts, "Paris")
         self.assertEqual(self.store.word_case_stats("en", "paris"), (1, 1))
-        self.type_word(ts, "paris")
-        self.assertEqual(self.store.word_case_stats("en", "paris"), (1, 2))
+        # Learned casing (base corpus says Paris is capitalised) restores the
+        # capital for lowercase typing; the observed committed form is counted.
+        r = self.type_word(ts, "paris")
+        self.assertEqual(r["commit"], "Paris ")
+        self.assertEqual(self.store.word_case_stats("en", "paris"), (2, 2))
         self.store.forget_recent(seconds=24 * 3600)
         self.assertEqual(self.store.word_case_stats("en", "paris"), (0, 0))
 
@@ -671,7 +681,12 @@ class LanguageTests(Base):
                                (["il"], "la"), (["il"], "ou"), (["il"], "a")):
             r = predict.suggest(typed, context, False, s)
             ac = r["active_correction"]
-            self.assertTrue(ac is None or ac["confidence"] == 0.0, f"{context} {typed}: {ac}")
+            # The valid word is a competing hypothesis in the noisy-channel
+            # posterior; even when an accented homograph is suggested, it stays
+            # below the automatic acceptance threshold.
+            th = float(s["autocorrect_threshold"])
+            self.assertTrue(ac is None or ac["confidence"] < th, f"{context} {typed}: {ac}")
+            self.assertIsNone(predict.accept_autocorrect(ac, s), f"{context} {typed}")
             ts = self.session(s)
             for ch in typed:
                 ts.handle_char(ch)
@@ -680,7 +695,8 @@ class LanguageTests(Base):
         # Still offered as an explicit panel choice for a homograph.
         rows = predict.corrections("mange", ["je"], ["fr"], s)
         self.assertIn("mangé", [c["word"] for c in rows])
-        self.assertTrue(all(c["confidence"] == 0.0 for c in rows if c["word"] == "mangé"))
+        self.assertTrue(all(c["confidence"] < float(s["autocorrect_threshold"])
+                            for c in rows if c["word"] == "mangé"))
         # Clearly misspelled unaccented forms remain confident corrections.
         for typed, expected in (("ca", "ça"), ("tres", "très"), ("deja", "déjà"),
                                 ("recu", "reçu"), ("etre", "être"), ("voila", "voilà")):

@@ -156,7 +156,7 @@ def load_freq(lang, prior):
         return
     top = entries[0][1]
     scale = PRIOR_SCALE[lang] / max(1, top)
-    for w, c in entries[:40000]:
+    for w, c in entries:
         prior[w] = prior.get(w, 0.0) + c * scale
 
 

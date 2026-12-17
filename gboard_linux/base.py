@@ -216,6 +216,17 @@ class BaseModel:
         r = self.con.execute("SELECT COALESCE(SUM(count),0) FROM ngrams WHERE ord=? AND ctx=?", (ord_, ctx)).fetchone()
         return float(r[0]) if r else 0.0
 
+    def ngram_context(self, ord_: int, ctx: str, limit: int = 48):
+        """Return ([(word, count)...], total) for a context in one query."""
+        rows = self.con.execute(
+            "SELECT word, count, SUM(count) OVER () AS total FROM ngrams "
+            "WHERE ord=? AND ctx=? ORDER BY count DESC LIMIT ?",
+            (ord_, ctx, int(limit))).fetchall()
+        if not rows:
+            return [], 0.0
+        total = float(rows[0][2]) if rows[0][2] is not None else 0.0
+        return [(r[0], float(r[1])) for r in rows], total
+
     def stats(self) -> dict:
         row = self.con.execute("SELECT COUNT(*) FROM ngrams").fetchone()
         return {"words": len(self.words), "ngrams": int(row[0]) if row else 0, "lang": self.lang}
