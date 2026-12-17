@@ -575,6 +575,16 @@ class InPlaceEditingTests(Base):
         self.assertEqual(ts.ui()["preedit"], "")
         self.assertEqual(ts.ui()["editing_word"], "")
 
+    def test_quoted_word_is_learned_without_surrounding_quotes(self):
+        ts = self.session()
+        for ch in "'hello'":
+            ts.handle_char(ch)
+        r = ts.handle_space()
+        self.assertEqual(r["commit"], "'hello' ")
+        self.assertEqual(self.store.word_counts("en", "hello"), (0, 1))
+        self.assertEqual(self.store.word_counts("en", "'hello'"), (0, 0))
+        self.assertEqual(ts.context_words, ["hello"])
+
     def test_restoring_trailing_space_in_place_does_not_relearn_word(self):
         ts = self.session()
         ts.sync_surrounding("hello ", 6, 6)

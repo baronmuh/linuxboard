@@ -136,7 +136,9 @@ class TypingSession:
             self._learn_commit(self.buffer, typed=self.buffer, context=list(self.context_words),
                                lang=self.predict.guess_lang(self.buffer, self.context_words,
                                                             list(self.settings.get("languages", ["en"])), self.primary))
-            self.context_words = (self.context_words + [self.buffer.lower()])[-4:]
+            tok = self._context_token(self.buffer)
+            if tok:
+                self.context_words = (self.context_words + [tok])[-4:]
             self.sentence_len += 1
             self.sentence_start = False
         self.buffer = ""
@@ -348,7 +350,9 @@ class TypingSession:
             self._learn_commit(raw, typed=raw, context=list(self.context_words),
                                lang=self.predict.guess_lang(raw, self.context_words,
                                                             list(self.settings.get("languages", ["en"])), self.primary))
-            self.context_words = (self.context_words + [raw.lower()])[-4:]
+            tok = self._context_token(raw)
+            if tok:
+                self.context_words = (self.context_words + [tok])[-4:]
             self.sentence_len += 1
             self.buffer = ""
             self.selection_mode = False
@@ -586,6 +590,16 @@ class TypingSession:
     def learning_enabled(self) -> bool:
         return bool(self.learning_allowed)
 
+    @staticmethod
+    def _context_token(word: str) -> str:
+        """Normalise a committed token for learning/context.
+
+        Surrounding straight/typographic apostrophes and hyphens are quotation
+        punctuation (e.g. 'hello'), not part of the word.
+        """
+        w = (word or "").lower().strip("'-’")
+        return w if any(ch.isalnum() for ch in w) else ""
+
     def _learn_commit(self, word: str, typed: str, context: list[str], lang: str,
                       correction: tuple[str, str, int] | None = None,
                       style: dict[str, int] | None = None) -> None:
@@ -593,7 +607,9 @@ class TypingSession:
         if not self.learning_enabled() or not word:
             return
         lrn = self.settings.get("learning", {})
-        w = word.lower()
+        w = self._context_token(word)
+        if not w:
+            return
         blocked = self.store.blocked_set(lang)
         if w in blocked:
             return
@@ -653,8 +669,9 @@ class TypingSession:
                            correct_punct: str | None = None, extra_style: dict | None = None) -> None:
         """Update list context/sentence counters after a word is committed.
         Does not record learning: callers handle that with _learn_commit."""
-        lw = word.lower()
-        self.context_words = (self.context_words + [lw])[-4:]
+        tok = self._context_token(word)
+        if tok:
+            self.context_words = (self.context_words + [tok])[-4:]
         self.sentence_len += 1
         self.sentence_start = False
         self.buffer = ""
@@ -904,7 +921,9 @@ class TypingSession:
             self._edit_pending = False
             self._edit_dirty = False
             self._simple_reset_ui()
-            self.context_words = (context_before + [word.lower()])[-4:]
+            tok = self._context_token(word)
+            if tok:
+                self.context_words = (context_before + [tok])[-4:]
             self.sentence_len += 1
             self.sentence_start = False
             self._note_local_insert(" ")
@@ -1184,7 +1203,8 @@ class TypingSession:
         self.selection_mode = False
         self._clear_dead()
         self.sentence_start = False
-        self.context_words = (context_before + [word.lower()])[-4:]
+        tok = self._context_token(word)
+        self.context_words = (context_before + ([tok] if tok else []))[-4:]
         self.sentence_len += 1
         commit = text + (" " if add_space else "")
         if add_space:
