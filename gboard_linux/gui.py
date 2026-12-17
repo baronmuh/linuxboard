@@ -576,7 +576,7 @@ class ConfigWindow(Adw.ApplicationWindow):
 
         g = self._group("Suggestions")
         g.add(self._sw("Show suggestions", "Display the ranking panel while you type", "show_suggestions"))
-        g.add(self._sw("Word autocompletion", "Complete the current word inline as you type", "autocomplete"))
+        g.add(self._sw("Word autocompletion", "Suggest completions for the word you are typing", "autocomplete"))
         g.add(self._sw("Accept completion with Space", "Space accepts the active inline completion before inserting a space", "accept_completion_on_space"))
         g.add(self._sw("Show completion inline", "Show the remaining characters as uncommitted underlined text; when off, completions require explicit selection", "inline_completion"))
         g.add(self._sw("Next-word predictions", "Suggest likely words after a space; these always need an explicit choice", "next_word_predictions"))
@@ -586,7 +586,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self._sw("Intelligent autocorrection", "Correct misspelled words when confidence and your threshold allow it", "autocorrect"))
         g.add(self._sw("Typo detection", "Fix transpositions, omissions and extra letters", "typo_correction"))
         g.add(self._sw("Accent correction", "Help with French accents and accent-aware spelling", "accent_correction"))
-        g.add(self._sw("Capitalize new sentences", "Show a capitalized suggestion at the start of a sentence", "auto_capitalize"))
+        g.add(self._sw("Capitalize suggestions at sentence start", "Display suggestions capitalized after . ! ? or a new line", "auto_capitalize"))
         page.add(g)
 
         g = self._group("Limits")
@@ -640,12 +640,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self._sw("Show next-word predictions after Space",
                       "Keep the panel open with predictions after a word or space", "panel.show_predictions_after_space"))
         page.add(g)
-
-        g = self._group("Behaviour")
-        g.add(self._sw("Auto-capitalize suggestions at sentence start", "Display suggestions capitalized after . ! ? or a new line",
-                      "auto_capitalize"))
-        page.add(g)
-        self._update_preview()
 
     @staticmethod
     def _hex_to_rgba(hexstr: str):
@@ -1509,8 +1503,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.set_description("Accelerator syntax: modifiers in angle brackets followed by a key — for example &lt;Control&gt;&lt;Alt&gt;g. Press Enter or the apply button to save.")
         page.add(g)
 
-        g = self._group("Startup and tray")
-        g.add(self._sw("Start automatically at login", "Launch the tray indicator at sign-in", "start_at_login", on_change=self._on_autostart))
+        g = self._group("Tray")
         g.add(self._sw("Show system tray indicator", "When the desktop has a system tray (XFCE, KDE, MATE, Cinnamon…)", "tray.enabled"))
         page.add(g)
 
