@@ -11,6 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# Legacy French base dictionary is kept only as a test fixture (not installed
+# by default).  New languages are exercised through imports in the tests.
+os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
 from gboard_linux import config  # noqa: E402
 from gboard_linux.engine import TypingSession  # noqa: E402

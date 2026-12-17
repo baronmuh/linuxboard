@@ -283,7 +283,7 @@ class PredictionEngine:
                     votes[lang] += weight * ((1.0 + min(1.0, math.log1p(corpus) / 10.0)) if corpus > 0 else 0.03)
                 imp, learn = self.store.word_counts(lang, w)
                 if imp + learn > 0:
-                    votes[lang] += weight * 0.35
+                    votes[lang] += weight * (0.4 + 0.2 * min(1.0, math.log1p(imp + learn) / 4.0))
         return votes
 
     def context_lang(self, context_words: list[str], langs: list[str], primary: str = "en") -> str:
@@ -308,11 +308,14 @@ class PredictionEngine:
                 corpus = info[2]
                 score += 1.0 + (min(5.0, math.log1p(info[0]) / 2.0) if corpus > 0 else 0.1)
             imp, learn = self.store.word_counts(lang, w)
-            score += 0.3 * min(1.0, imp + learn)
+            if imp + learn > 0:
+                # Personal/imported lexicon evidence must be able to identify
+                # a language on its own when no bundled dictionary exists.
+                score += 0.55 + 0.45 * min(1.0, math.log1p(imp + learn) / 4.0)
             scores[lang] = score
         best = max(scores, key=scores.get)
         second = max((v for k, v in scores.items() if k != best), default=0.0)
-        if scores[best] > 0 and scores[best] >= second + 0.5:
+        if scores[best] > 0 and scores[best] >= second + 0.25:
             return best
         return self.context_lang(context_words, langs, primary)
 
@@ -562,7 +565,7 @@ class PredictionEngine:
     def completions(self, buffer: str, langs: list[str], settings: dict, limit: int = 8,
                     sentence_start: bool = False, context: list[str] | None = None) -> list[dict]:
         prefix = buffer.lower()
-        if not prefix or not all(ch.isalpha() or ch in "'’-" for ch in prefix):
+        if not prefix or not all(is_letter(ch) or is_mark(ch) or ch in CONNECTORS for ch in prefix):
             return []
         self.sync(settings)
         context = [w.lower() for w in (context or [])][-4:]
@@ -661,11 +664,16 @@ class PredictionEngine:
         the base corpus, learned, imported or manually added)."""
         w = buffer.lower()
         for lang in langs:
-            info = self.base(lang).word_info(w)
+            b = self.base(lang)
+            info = b.word_info(w)
             if info and info[2] > 0:
                 return True
             imp, learn = self.store.word_counts(lang, w)
-            if imp + learn >= 2:
+            # With a base lexicon, a single personal occurrence may be a typo;
+            # for import-only languages the personal corpus is the lexicon, so
+            # one observed occurrence already attests the word.
+            min_count = 2 if getattr(b, "total_freq", 0.0) > 0 else 1
+            if imp + learn >= min_count:
                 return True
             if w in self.store.manual_set(lang):
                 return True
@@ -929,7 +937,8 @@ class PredictionEngine:
             manual = self.store.manual_set(lang)
             blocked = self.store.blocked_set(lang)
             imp_t, learn_t = self.store.word_counts(lang, typed)
-            exists = base.is_word(typed) or (imp_t + learn_t) >= 2 or typed in manual
+            min_attested = 2 if getattr(base, "total_freq", 0.0) > 0 else 1
+            exists = base.is_word(typed) or (imp_t + learn_t) >= min_attested or typed in manual
 
             if exists:
                 freq_t = self._word_base_score(lang, typed, settings, now, manual=manual)

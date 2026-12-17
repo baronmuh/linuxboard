@@ -65,6 +65,42 @@ class DatasetPromptTests(unittest.TestCase):
         self.assertEqual(prompt_summary("fr", 40000), "French · about 40,000 words · ~240 KB · ~52,000 tokens")
         self.assertEqual(LANGUAGE_NAMES["fr"], "French")
 
+    def test_prompt_adapts_to_arabic_rtl_dialect_and_script(self):
+        p = build_prompt("ar", 15000, name="Arabic", script="Arabic", direction="rtl",
+                         spaced=True, cased=True, dialect="Egyptian Arabic")
+        self.assertIn("Arabic (ar)", p)
+        self.assertIn("right-to-left", p)
+        self.assertIn("Egyptian Arabic", p)
+        self.assertIn("Writing system: Arabic", p)
+        self.assertIn("follow the language's real capitalization conventions", p)
+        self.assertIn("morphology and inflections", p)
+
+    def test_prompt_adapts_to_chinese_continuous_no_case(self):
+        p = build_prompt("zh", 15000, name="中文", script="Han", direction="ltr",
+                         spaced=False, cased=False, dialect="Simplified Chinese")
+        self.assertIn("中文 (zh)", p)
+        self.assertIn("does not put spaces between words", p)
+        self.assertIn("grapheme-cluster sequences", p)
+        self.assertIn("no upper/lower case", p)
+        self.assertNotIn("use normal spaces and punctuation between words", p)
+
+    def test_prompt_supports_large_batched_generation_and_quality_guidance(self):
+        p = build_prompt("sw", 40000, name="Kiswahili", batch_words=2500)
+        self.assertIn("40000", p.replace(",", ""))
+        self.assertIn("16 coherent batches", p)
+        self.assertIn("three hyphens (---)", p)
+        for phrase in ("Natural vocabulary frequency distribution", "realistic long tail",
+                       "Morphological richness", "idioms, colloquial speech, regional vocabulary",
+                       "realistic 2-, 3- and 4-token sequences", "Avoid artificial repetition",
+                       "no keyword stuffing, no word lists", "45% everyday conversation"):
+            self.assertIn(phrase, p)
+
+    def test_unknown_language_code_gets_generic_adaptive_prompt(self):
+        p = build_prompt("qaa", 5000, name="Testish")
+        self.assertIn("Testish (qaa)", p)
+        self.assertIn("native script", p)
+        self.assertIn("do not assume spaces", p.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

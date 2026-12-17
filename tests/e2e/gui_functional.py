@@ -111,6 +111,22 @@ pump(4)
 meta = win.store.language_meta("ar")
 check("language profile saved by GUI", meta.get("name") == "العربية" and meta.get("script") == "Arabic"
       and meta.get("direction") == "rtl" and int(meta.get("continuous")) == 0, str(meta))
+# The dataset assistant prompt adapts to the configured language profile.
+win._show_page("training")
+pump(4)
+win._refresh_dataset_prompt()
+pump(2)
+if "ar" in win._dataset_langs:
+    win.dataset_lang.set_selected(win._dataset_langs.index("ar"))
+    pump(3)
+    ar_prompt = win._dataset_prompt_text()
+    check("dataset assistant adapts prompt to RTL Arabic profile",
+          "right-to-left" in ar_prompt and "العربية (ar)" in ar_prompt and "Writing system: Arabic" in ar_prompt,
+          str(len(ar_prompt)))
+    win.dataset_lang.set_selected(win._dataset_langs.index("en"))
+    pump(3)
+win._show_page("assistant")
+pump(3)
 # remove Arabic from active list again (data/metadata preserved)
 win._lang_rows["ar"].set_active(False)
 pump(4)

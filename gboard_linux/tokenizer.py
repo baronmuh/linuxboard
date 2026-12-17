@@ -137,19 +137,23 @@ def graphemes(text: str) -> list[str]:
 
 
 def is_mark(ch: str) -> bool:
-    return bool(ch) and unicodedata.category(ch).startswith("M")
+    return bool(ch) and unicodedata.category(ch[0]).startswith("M")
 
 
 def is_letter(ch: str) -> bool:
-    return bool(ch) and unicodedata.category(ch).startswith("L")
+    return bool(ch) and unicodedata.category(ch[0]).startswith("L")
 
 
 def is_cased(ch: str) -> bool:
-    return bool(ch) and ch.lower() != ch.upper()
+    return bool(ch) and ch[0].lower() != ch[0].upper()
 
 
 def is_connector(ch: str) -> bool:
-    return bool(ch) and ch in CONNECTORS
+    return bool(ch) and ch[0] in CONNECTORS
+
+
+def is_digit(ch: str) -> bool:
+    return bool(ch) and ch[0].isdigit()
 
 
 def _yield_word_mode(gs: list[str]):
@@ -318,10 +322,20 @@ def detect_continuous(text: str) -> bool:
     # Newlines separate sentences/paragraphs, not words inside a writing
     # system; only horizontal spacing indicates space-delimited words.
     spaces = sum(1 for ch in sample if ch in " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
-    if letters < 200:
-        return False
     chunks = [c for c in re.split(r"\s+", sample) if any(ch.isalpha() for ch in c)]
-    if len(chunks) < 15:
+    cased = sum(1 for g in gs if g and is_letter(g[0]) and is_cased(g[0]))
+    if len(chunks) < 15 or letters < 200:
+        # Small corpora: decide from script case + spacing ratios instead of
+        # requiring many chunks.  Uncased scripts with no/low horizontal
+        # spacing are continuous; spaced uncased scripts (Arabic, Devanagari,
+        # Korean, ...) keep word mode via their spacing ratio.
+        if letters < 10:
+            return False
+        if cased == 0 and spaces == 0:
+            return True
+        if cased == 0 and spaces / max(1, letters) < 0.05:
+            avg = letters / max(1, len(chunks))
+            return avg >= 5.0
         return False
     long_chunks = 0
     for c in chunks:

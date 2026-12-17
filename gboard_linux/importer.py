@@ -16,7 +16,7 @@ from typing import Callable
 
 from .store import PersonalStore, finalize_payload
 from .tokenizer import (SENTENCE_END, normalize_text, tokenize, detect_continuous,
-                        graphemes, is_letter, trailing_token_len)
+                        graphemes, is_letter, is_cased, trailing_token_len)
 
 CHUNK_BYTES = 64 * 1024  # 64 KiB decoded incrementally, keeping memory bounded
 SENT_SPLIT_RE = re.compile(r"([.!?…؟۔।॥。！？]+|\n+)")
@@ -34,6 +34,7 @@ def _profile_sample(text: str) -> dict[str, int]:
     """Count whitespace/chunk statistics that determine tokenization mode."""
     gs = graphemes(text)
     letters = sum(1 for g in gs if g and is_letter(g[0]))
+    cased = sum(1 for g in gs if g and is_letter(g[0]) and is_cased(g[0]))
     spaces = sum(1 for ch in text if ch in _HORIZONTAL_SPACE)
     chunks = [c for c in re.split(r"\s+", text) if any(ch.isalpha() for ch in c)]
     long_chunks = 0
@@ -41,8 +42,8 @@ def _profile_sample(text: str) -> dict[str, int]:
         cg = graphemes(c)
         if sum(1 for g in cg if g and is_letter(g[0])) >= 8:
             long_chunks += 1
-    return {"letter_chars": letters, "space_chars": spaces, "chunks": len(chunks),
-            "long_chunks": long_chunks}
+    return {"letter_chars": letters, "cased_chars": cased, "space_chars": spaces,
+            "chunks": len(chunks), "long_chunks": long_chunks}
 
 
 class ImportCancelled(Exception):

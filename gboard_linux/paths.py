@@ -65,6 +65,10 @@ def base_model_path(lang: str) -> Path:
     p = base_model_dir() / f"base_{lang}.db"
     if p.exists():
         return p
+    if os.environ.get("GBOARD_BASE_DIR"):
+        # An explicit base directory is authoritative; missing models mean the
+        # language is learned from imports/typing only.
+        return p
     packaged = Path(__file__).resolve().parent / "data" / f"base_{lang}.db"
     return packaged if packaged.exists() else p
 

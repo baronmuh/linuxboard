@@ -401,6 +401,123 @@ class CliAndAutostartTests(unittest.TestCase):
         st.close()
 
 
+class UniversalLanguageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="gbuniv-")
+        self._home = os.environ.get("GBOARD_HOME")
+        self._base = os.environ.get("GBOARD_BASE_DIR")
+        os.environ["GBOARD_HOME"] = self.tmp
+        os.environ["GBOARD_BASE_DIR"] = os.path.join(self.tmp, "no_bases")
+        os.makedirs(os.environ["GBOARD_BASE_DIR"], exist_ok=True)
+        self.store = PersonalStore()
+
+    def tearDown(self):
+        self.store.close()
+        if self._home is None:
+            os.environ.pop("GBOARD_HOME", None)
+        else:
+            os.environ["GBOARD_HOME"] = self._home
+        if self._base is None:
+            os.environ.pop("GBOARD_BASE_DIR", None)
+        else:
+            os.environ["GBOARD_BASE_DIR"] = self._base
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _import(self, lang, text):
+        from gboard_linux.importer import import_text_file
+        p = Path(self.tmp) / f"{lang}.txt"
+        p.write_text(text, encoding="utf-8")
+        return import_text_file(p, lang, self.store, dataset_name=f"{lang}.txt")
+
+    def test_default_install_ships_english_only(self):
+        from gboard_linux import config
+        data_dir = Path(paths.__file__).resolve().parent / "data"
+        bases = sorted(p.name for p in data_dir.glob("base_*.db"))
+        self.assertEqual(bases, ["base_en.db"])
+        self.assertEqual(config.DEFAULTS["languages"], ["en"])
+        self.assertEqual(config.DEFAULTS["primary_language"], "en")
+
+    def test_unicode_grapheme_and_token_segmentation(self):
+        from gboard_linux.tokenizer import graphemes, tokenize, detect_continuous, SENTENCE_END
+        self.assertEqual(graphemes("हिन्दी"), ["हि", "न्दी"])
+        self.assertEqual(len(graphemes("ภาษาไทย")), 7)
+        self.assertEqual([w for w, _ in tokenize("مرحبا بالعالم", "word")], ["مرحبا", "بالعالم"])
+        self.assertEqual([w for w, _ in tokenize("你好世界Hello世界", "continuous")],
+                         ["你", "好", "世", "界", "hello", "世", "界"])
+        self.assertTrue(detect_continuous("你好世界。今天天气很好。\n" * 30))
+        self.assertFalse(detect_continuous("The quick brown fox jumps over the lazy dog. " * 30))
+        for ch in "؟۔।॥。！？":
+            self.assertIn(ch, SENTENCE_END)
+
+    def test_import_only_arbitrary_language_corrects_and_predicts(self):
+        from gboard_linux import config
+        text = ("مرحبا بالعالم الجميل في هذا اليوم الجميل. " * 20)
+        self._import("qaa", text)  # invented/private-use code, no source change
+        meta = self.store.language_meta("qaa")
+        self.assertTrue(meta)
+        self.assertEqual(self.store.language_mode("qaa"), "word")
+        s = config.validate({"languages": ["qaa"], "primary_language": "qaa"})
+        from gboard_linux.prediction import PredictionEngine
+        pred = PredictionEngine(self.store)
+        try:
+            nw = pred.next_words(["مرحبا"], ["qaa"], s, limit=5, primary="qaa")
+            self.assertIn("بالعالم", [r["word"] for r in nw])
+            # A misspelling of an imported word is corrected from learned lexicon.
+            self.assertTrue(pred.typed_is_real_word("بالعالم", ["qaa"]))
+        finally:
+            pred.close()
+
+    def test_continuous_script_direct_commit_and_next_grapheme_prediction(self):
+        from gboard_linux import config
+        from gboard_linux.engine import TypingSession
+        from gboard_linux.prediction import PredictionEngine
+        self._import("zh", "你好世界。今天天气很好。\n" * 25)
+        self.assertEqual(self.store.language_mode("zh"), "continuous")
+        s = config.validate({"languages": ["zh"], "primary_language": "zh", "learning": {"enabled": False}})
+        pred = PredictionEngine(self.store)
+        try:
+            ts = TypingSession(self.store, s, pred, primary="zh")
+            r = ts.handle_char("你")
+            self.assertTrue(r["consume"])
+            self.assertEqual(r["commit"], "你")
+            cands = [c["word"] for c in (r["ui"].get("candidates") or [])]
+            self.assertIn("好", cands)
+            r2 = ts.candidate_clicked(cands.index("好"))
+            self.assertEqual(r2["commit"], "好")  # no artificial space in continuous text
+            self.assertFalse(r2["commit"].endswith(" "))
+        finally:
+            pred.close()
+
+    def test_language_deletion_purges_only_target_and_preserves_other_languages(self):
+        self._import("ar", "مرحبا بالعالم الجميل في هذا اليوم. " * 20)
+        self._import("fr", "bonjour tout le monde dans ce beau jour. " * 20)
+        self.assertEqual(len(self.store.list_datasets()), 2)
+        self.assertGreater(self.store.word_counts("fr", "bonjour")[0], 0)
+        res = self.store.delete_language("ar")
+        self.assertGreater(res["words"], 0)
+        self.assertEqual(self.store.word_counts("ar", "مرحبا"), (0, 0))
+        self.assertEqual(self.store.language_meta("ar").get("name"), "")
+        self.assertEqual([d for d in self.store.list_datasets() if d["lang"] == "ar"], [])
+        # Other languages are untouched.
+        self.assertGreater(self.store.word_counts("fr", "bonjour")[0], 0)
+        self.assertEqual(self.store.language_mode("fr"), "word")
+
+    def test_cli_language_create_switch_remove(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = cli.main(["language", "add", "qab", "--name", "Test Language", "--direction", "rtl"])
+            rc2 = cli.main(["language", "set", "qab", "--primary", "--enable"])
+            rc3 = cli.main(["language", "remove", "qab"])
+            out2 = io.StringIO()
+            with redirect_stdout(out2):
+                cli.main(["language", "list"])
+        self.assertEqual((rc, rc2, rc3), (0, 0, 0))
+        s = config.load_settings()
+        self.assertNotIn("qab", s["languages"])
+        self.assertEqual(self.store.language_meta("qab").get("name"), "Test Language")
+        self.assertIn("Test Language", out2.getvalue())
+
+
 class StatisticalBaseModelTests(unittest.TestCase):
     def test_generic_folded_and_compact_lexicon_indexes(self):
         from gboard_linux.base import BaseModel

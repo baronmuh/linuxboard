@@ -208,6 +208,11 @@ def cmd_import(args) -> int:
     if not path.exists():
         print(f"File not found: {path}", file=sys.stderr)
         return 2
+    lang = config.normalize_lang_code(args.lang)
+    if not lang:
+        print(f"Invalid language code: {args.lang!r}", file=sys.stderr)
+        return 2
+    args.lang = lang
     st = PersonalStore()
     last = {"t": time.time()}
 

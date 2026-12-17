@@ -1167,8 +1167,16 @@ class PersonalStore:
         long_chunks = st.get("long_chunks", 0)
         spaces = st.get("space_chars", 0)
         letters = st.get("letter_chars", 0)
+        cased = st.get("cased_chars", 0)
         if chunks >= 15 and letters >= 200:
             if long_chunks / max(1, chunks) >= 0.45 and spaces / max(1, letters) < 0.08:
+                return "continuous"
+            return "word"
+        # Small datasets: use script casing + spacing evidence.
+        if letters >= 10 and cased == 0:
+            if spaces == 0:
+                return "continuous"
+            if spaces / max(1, letters) < 0.05 and letters / max(1, chunks) >= 5.0:
                 return "continuous"
         return "word"
 
