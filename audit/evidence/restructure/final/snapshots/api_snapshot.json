@@ -1,0 +1,874 @@
+{
+  "__init__": {},
+  "__main__": {},
+  "apps": {
+    "x11_active_window": {
+      "kind": "function",
+      "args": "",
+      "returns": "int | None",
+      "decorators": []
+    },
+    "x11_window_apps": {
+      "kind": "function",
+      "args": "window: int | None=None",
+      "returns": "set[str] | None",
+      "decorators": []
+    },
+    "app_excluded": {
+      "kind": "function",
+      "args": "settings: dict, app_ids: Iterable[str] | None",
+      "returns": "bool",
+      "decorators": []
+    },
+    "FocusedAppMonitor": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, ttl: float=0.2",
+          "returns": null
+        },
+        "get": {
+          "args": "self, force: bool=False",
+          "returns": "set[str] | None"
+        }
+      }
+    }
+  },
+  "base": {
+    "EmptyBaseModel": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, lang: str",
+          "returns": null
+        },
+        "word_info": {
+          "args": "self, word: str",
+          "returns": null
+        },
+        "is_word": {
+          "args": "self, word: str",
+          "returns": "bool"
+        },
+        "canonical_case": {
+          "args": "self, word: str",
+          "returns": "bool"
+        },
+        "prepare": {
+          "args": "self",
+          "returns": null
+        },
+        "alphabet": {
+          "args": "self",
+          "returns": "str"
+        },
+        "alias_variants": {
+          "args": "self, kind: int, key: str, limit: int=24",
+          "returns": null
+        },
+        "top_words": {
+          "args": "self, limit: int=80",
+          "returns": null
+        },
+        "prefix": {
+          "args": "self, prefix: str, limit: int=40",
+          "returns": null
+        },
+        "spelling_logprob": {
+          "args": "self, word: str",
+          "returns": "float"
+        },
+        "case_stats": {
+          "args": "self, word: str",
+          "returns": "tuple[float, float]"
+        },
+        "ngram_counts": {
+          "args": "self, ord_: int, ctx: str, limit: int=40",
+          "returns": null
+        },
+        "ngram_total": {
+          "args": "self, ord_: int, ctx: str",
+          "returns": "float"
+        },
+        "ngram_context": {
+          "args": "self, ord_: int, ctx: str, limit: int=48",
+          "returns": null
+        },
+        "stats": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "close": {
+          "args": "self",
+          "returns": "None"
+        }
+      }
+    },
+    "BaseModel": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, lang: str, path: str | Path | None=None",
+          "returns": null
+        },
+        "word_info": {
+          "args": "self, word: str",
+          "returns": null
+        },
+        "is_word": {
+          "args": "self, word: str",
+          "returns": "bool"
+        },
+        "canonical_case": {
+          "args": "self, word: str",
+          "returns": "bool"
+        },
+        "prepare": {
+          "args": "self",
+          "returns": null
+        },
+        "alphabet": {
+          "args": "self",
+          "returns": "str"
+        },
+        "alias_variants": {
+          "args": "self, kind: int, key: str, limit: int=24",
+          "returns": "list[tuple[str, float, float, int]]"
+        },
+        "top_words": {
+          "args": "self, limit: int=80",
+          "returns": "list[str]"
+        },
+        "spelling_logprob": {
+          "args": "self, word: str",
+          "returns": "float"
+        },
+        "case_stats": {
+          "args": "self, word: str",
+          "returns": "tuple[float, float]"
+        },
+        "prefix": {
+          "args": "self, prefix: str, limit: int=40",
+          "returns": "list[tuple[str, float]]"
+        },
+        "ngram_counts": {
+          "args": "self, ord_: int, ctx: str, limit: int=40",
+          "returns": "list[tuple[str, float]]"
+        },
+        "ngram_total": {
+          "args": "self, ord_: int, ctx: str",
+          "returns": "float"
+        },
+        "ngram_context": {
+          "args": "self, ord_: int, ctx: str, limit: int=48",
+          "returns": null
+        },
+        "stats": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "close": {
+          "args": "self",
+          "returns": null
+        }
+      }
+    }
+  },
+  "cli": {
+    "autostart_apply": {
+      "kind": "function",
+      "args": "enabled: bool",
+      "returns": "Path",
+      "decorators": []
+    },
+    "set_enabled": {
+      "kind": "function",
+      "args": "value: bool",
+      "returns": "dict",
+      "decorators": []
+    },
+    "toggle_enabled": {
+      "kind": "function",
+      "args": "",
+      "returns": "dict",
+      "decorators": []
+    },
+    "set_private": {
+      "kind": "function",
+      "args": "value: bool",
+      "returns": "dict",
+      "decorators": []
+    },
+    "toggle_private": {
+      "kind": "function",
+      "args": "",
+      "returns": "dict",
+      "decorators": []
+    },
+    "cmd_status": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_enable": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_disable": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_toggle": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_private": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_forget": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_import": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_datasets": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_word": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_search": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_language": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_export_model": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_import_model": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_reset": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_autostart": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_settings": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_set": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_gui": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_tray": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "cmd_doctor": {
+      "kind": "function",
+      "args": "args",
+      "returns": "int",
+      "decorators": []
+    },
+    "build_parser": {
+      "kind": "function",
+      "args": "",
+      "returns": "argparse.ArgumentParser",
+      "decorators": []
+    },
+    "main": {
+      "kind": "function",
+      "args": "argv=None",
+      "returns": "int",
+      "decorators": []
+    }
+  },
+  "config": {
+    "deep_merge": {
+      "kind": "function",
+      "args": "base: dict, override: dict",
+      "returns": "dict",
+      "decorators": []
+    },
+    "normalize_lang_code": {
+      "kind": "function",
+      "args": "code: Any",
+      "returns": "str | None",
+      "decorators": []
+    },
+    "validate": {
+      "kind": "function",
+      "args": "raw: Any",
+      "returns": "dict",
+      "decorators": []
+    },
+    "load_settings": {
+      "kind": "function",
+      "args": "path: Path | None=None",
+      "returns": "dict",
+      "decorators": []
+    },
+    "save_settings": {
+      "kind": "function",
+      "args": "settings: dict, path: Path | None=None",
+      "returns": "dict",
+      "decorators": []
+    },
+    "update_settings": {
+      "kind": "function",
+      "args": "mutator: Callable[[dict], Any], path: Path | None=None",
+      "returns": "dict",
+      "decorators": []
+    },
+    "get_dotted": {
+      "kind": "function",
+      "args": "d: dict, key: str, default=None",
+      "returns": null,
+      "decorators": []
+    },
+    "set_dotted": {
+      "kind": "function",
+      "args": "d: dict, key: str, value: Any",
+      "returns": "None",
+      "decorators": []
+    },
+    "SettingsCache": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, path: Path | None=None",
+          "returns": null
+        },
+        "get": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "invalidate": {
+          "args": "self",
+          "returns": "None"
+        }
+      }
+    }
+  },
+  "dataset_prompt": {
+    "size_details": {
+      "kind": "function",
+      "args": "words: int",
+      "returns": "tuple[int, int]",
+      "decorators": []
+    },
+    "build_prompt": {
+      "kind": "function",
+      "args": "lang: str='en', target_words: int=15000, profession: str='', interests: str='', style: str='', include_conversations: bool=True, include_professional: bool=True, include_everyday: bool=True, name: str='', script: str='', direction: str='auto', spaced: object='auto', cased: object='auto', dialect: str='', batch_words: int=2500",
+      "returns": "str",
+      "decorators": []
+    },
+    "prompt_summary": {
+      "kind": "function",
+      "args": "lang: str, target_words: int, name: str=''",
+      "returns": "str",
+      "decorators": []
+    }
+  },
+  "engine": {
+    "TypingSession": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, store: PersonalStore, settings: dict, predict: PredictionEngine | None=None, primary: str | None=None, now_fn=None",
+          "returns": null
+        },
+        "update_settings": {
+          "args": "self, settings: dict",
+          "returns": "None"
+        },
+        "set_content_type": {
+          "args": "self, purpose: str, hint: int=0, private_hint: bool=False",
+          "returns": "None"
+        },
+        "set_app_excluded": {
+          "args": "self, excluded: bool",
+          "returns": "None"
+        },
+        "deactivate": {
+          "args": "self",
+          "returns": "None"
+        },
+        "take_abandon_commit": {
+          "args": "self",
+          "returns": "str | None"
+        },
+        "ui": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "note_commit": {
+          "args": "self, text: str, delete_before: int=0",
+          "returns": "None"
+        },
+        "sync_surrounding": {
+          "args": "self, text: str, cursor: int, anchor: int",
+          "returns": "str | None"
+        },
+        "discard": {
+          "args": "self",
+          "returns": "None"
+        },
+        "reset": {
+          "args": "self",
+          "returns": "str | None"
+        },
+        "focus_out": {
+          "args": "self",
+          "returns": "str | None"
+        },
+        "learning_enabled": {
+          "args": "self",
+          "returns": "bool"
+        },
+        "handle_dead": {
+          "args": "self, combining: str, spacing: str, visual: str=''",
+          "returns": "dict"
+        },
+        "handle_char": {
+          "args": "self, ch: str",
+          "returns": "dict"
+        },
+        "handle_space": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "handle_backspace": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "handle_tab": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "handle_escape": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "handle_arrow": {
+          "args": "self, direction: str",
+          "returns": "dict"
+        },
+        "handle_enter": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "handle_other": {
+          "args": "self",
+          "returns": "dict"
+        },
+        "candidate_clicked": {
+          "args": "self, index: int",
+          "returns": "dict"
+        }
+      }
+    }
+  },
+  "gui": {},
+  "hotkeys": {
+    "parse": {
+      "kind": "function",
+      "args": "spec: str",
+      "returns": "tuple[frozenset[str], str]",
+      "decorators": []
+    },
+    "normalize": {
+      "kind": "function",
+      "args": "spec: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "matches": {
+      "kind": "function",
+      "args": "parsed: tuple[frozenset[str], str], pressed_mods: set[str], key: str, char: str | None=None",
+      "returns": "bool",
+      "decorators": []
+    }
+  },
+  "ibus_engine": {
+    "purpose_name": {
+      "kind": "function",
+      "args": "purpose: int",
+      "returns": "str",
+      "decorators": []
+    },
+    "GboardEngine": {
+      "kind": "class",
+      "bases": [
+        "IBus.Engine"
+      ],
+      "methods": {
+        "__init__": {
+          "args": "self, **kwargs",
+          "returns": null
+        },
+        "do_process_key_event": {
+          "args": "self, keyval, keycode, state",
+          "returns": null
+        },
+        "do_set_surrounding_text": {
+          "args": "self, text, cursor, anchor",
+          "returns": null
+        },
+        "do_set_content_type": {
+          "args": "self, purpose, hints",
+          "returns": null
+        },
+        "do_focus_in": {
+          "args": "self",
+          "returns": null
+        },
+        "do_focus_out": {
+          "args": "self",
+          "returns": null
+        },
+        "do_reset": {
+          "args": "self",
+          "returns": null
+        },
+        "do_disable": {
+          "args": "self",
+          "returns": null
+        },
+        "do_enable": {
+          "args": "self",
+          "returns": null
+        },
+        "do_set_cursor_location": {
+          "args": "self, x, y, w, h",
+          "returns": null
+        },
+        "do_candidate_clicked": {
+          "args": "self, index, button=0, state=0",
+          "returns": null
+        }
+      }
+    },
+    "main": {
+      "kind": "function",
+      "args": "argv=None",
+      "returns": "int",
+      "decorators": []
+    }
+  },
+  "importer": {
+    "ImportCancelled": {
+      "kind": "class",
+      "bases": [
+        "Exception"
+      ],
+      "methods": {}
+    },
+    "import_text_file": {
+      "kind": "function",
+      "args": "path: str | Path, lang: str, store: PersonalStore | None=None, progress: Callable[[dict], None] | None=None, cancel_event=None, batch_tokens: int=16000, dataset_name: str | None=None, timestamp: int | None=None",
+      "returns": "dict",
+      "decorators": []
+    }
+  },
+  "panel": {
+    "SuggestionPanel": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self, on_click=None",
+          "returns": null
+        },
+        "update": {
+          "args": "self, ui: dict, settings: dict, cursor_rect, force_hide: bool=False",
+          "returns": null
+        },
+        "hide": {
+          "args": "self",
+          "returns": null
+        },
+        "close": {
+          "args": "self",
+          "returns": null
+        }
+      }
+    }
+  },
+  "paths": {
+    "config_dir": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "data_dir": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "settings_path": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "db_path": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "lock_path": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "base_model_dir": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "base_model_path": {
+      "kind": "function",
+      "args": "lang: str",
+      "returns": "Path",
+      "decorators": []
+    },
+    "run_dir": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    },
+    "autostart_path": {
+      "kind": "function",
+      "args": "",
+      "returns": "Path",
+      "decorators": []
+    }
+  },
+  "prediction": {},
+  "store": {},
+  "tokenizer": {
+    "normalize_apostrophes": {
+      "kind": "function",
+      "args": "text: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "normalize_text": {
+      "kind": "function",
+      "args": "text: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "normalize_word": {
+      "kind": "function",
+      "args": "word: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "strip_accents": {
+      "kind": "function",
+      "args": "text: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "deaccent_key": {
+      "kind": "function",
+      "args": "word: str",
+      "returns": "str",
+      "decorators": []
+    },
+    "fold_key": {
+      "kind": "function",
+      "args": "word: str",
+      "returns": "str",
+      "decorators": [
+        "lru_cache(maxsize=131072)"
+      ]
+    },
+    "compact_key": {
+      "kind": "function",
+      "args": "word: str",
+      "returns": "str",
+      "decorators": [
+        "lru_cache(maxsize=131072)"
+      ]
+    },
+    "graphemes": {
+      "kind": "function",
+      "args": "text: str",
+      "returns": "list[str]",
+      "decorators": []
+    },
+    "is_mark": {
+      "kind": "function",
+      "args": "ch: str",
+      "returns": "bool",
+      "decorators": []
+    },
+    "is_letter": {
+      "kind": "function",
+      "args": "ch: str",
+      "returns": "bool",
+      "decorators": []
+    },
+    "is_cased": {
+      "kind": "function",
+      "args": "ch: str",
+      "returns": "bool",
+      "decorators": []
+    },
+    "is_connector": {
+      "kind": "function",
+      "args": "ch: str",
+      "returns": "bool",
+      "decorators": []
+    },
+    "is_digit": {
+      "kind": "function",
+      "args": "ch: str",
+      "returns": "bool",
+      "decorators": []
+    },
+    "tokenize": {
+      "kind": "function",
+      "args": "text: str, mode: str='word'",
+      "returns": null,
+      "decorators": []
+    },
+    "split_words_prefix": {
+      "kind": "function",
+      "args": "text: str, max_words: int=4, mode: str='word'",
+      "returns": null,
+      "decorators": []
+    },
+    "char_ngrams": {
+      "kind": "function",
+      "args": "word: str",
+      "returns": null,
+      "decorators": []
+    },
+    "trailing_token_len": {
+      "kind": "function",
+      "args": "text: str, mode: str='word'",
+      "returns": "int",
+      "decorators": []
+    },
+    "last_token": {
+      "kind": "function",
+      "args": "text: str, mode: str='word'",
+      "returns": "str",
+      "decorators": []
+    },
+    "detect_continuous": {
+      "kind": "function",
+      "args": "text: str",
+      "returns": "bool",
+      "decorators": []
+    }
+  },
+  "tray": {
+    "Tray": {
+      "kind": "class",
+      "bases": [],
+      "methods": {
+        "__init__": {
+          "args": "self",
+          "returns": null
+        },
+        "refresh": {
+          "args": "self",
+          "returns": null
+        },
+        "on_enabled": {
+          "args": "self, item",
+          "returns": null
+        },
+        "on_private": {
+          "args": "self, item",
+          "returns": null
+        },
+        "on_activate": {
+          "args": "self, _icon",
+          "returns": null
+        },
+        "on_popup_menu": {
+          "args": "self, icon, button, activate_time",
+          "returns": null
+        }
+      }
+    },
+    "main": {
+      "kind": "function",
+      "args": "argv=None",
+      "returns": "int",
+      "decorators": []
+    }
+  }
+}

@@ -1,0 +1,531 @@
+{
+  "en": {
+    "language": "en",
+    "base": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1275,
+          "top5": 0.2058,
+          "mrr": 0.1546,
+          "latency_median_ms": 0.1042,
+          "latency_p95_ms": 0.3627
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 11184,
+          "keystroke_savings": 0.1294,
+          "completion_words": 738,
+          "word_accuracy": 0.9968,
+          "latency_median_ms": 0.1762,
+          "latency_p95_ms": 1.2155
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 2,
+          "false_correction_rate": 0.0083,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 2,
+          "examples": [
+            [
+              "florets",
+              "flores",
+              "typo"
+            ],
+            [
+              "inflection",
+              "infection",
+              "typo"
+            ]
+          ]
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 179,
+          "wrong": 4,
+          "missed": 57,
+          "accuracy_given_correction": 0.9781,
+          "recall": 0.7458,
+          "latency_median_ms": 1.274,
+          "examples": [
+            [
+              "sall",
+              "shall",
+              "all",
+              "typo"
+            ],
+            [
+              "abbly",
+              "ably",
+              "abby",
+              "typo"
+            ],
+            [
+              "extraordinarly",
+              "extraordinarily",
+              "extraordinary",
+              "typo"
+            ],
+            [
+              "geneua",
+              "genera",
+              "geneva",
+              "typo"
+            ]
+          ]
+        }
+      },
+      "expectations": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.13,
+          "top5": 0.2975,
+          "mrr": 0.1898,
+          "latency_median_ms": 0.1349,
+          "latency_p95_ms": 0.4405
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 1293,
+          "baseline_keys": 6634,
+          "typed_keys": 5673,
+          "keystroke_savings": 0.1449,
+          "completion_words": 490,
+          "word_accuracy": 0.9969,
+          "latency_median_ms": 0.1723,
+          "latency_p95_ms": 1.2108
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 186,
+          "wrong": 16,
+          "missed": 38,
+          "accuracy_given_correction": 0.9208,
+          "recall": 0.775,
+          "latency_median_ms": 1.214,
+          "examples": [
+            [
+              "mde",
+              "made",
+              "me",
+              "typo"
+            ],
+            [
+              "hare",
+              "have",
+              "hare",
+              "capitalization"
+            ],
+            [
+              "parihs",
+              "parish",
+              "paris",
+              "typo"
+            ],
+            [
+              "astraction",
+              "abstraction",
+              "attraction",
+              "typo"
+            ],
+            [
+              "fom",
+              "from",
+              "for",
+              "typo"
+            ],
+            [
+              "tme",
+              "time",
+              "the",
+              "typo"
+            ],
+            [
+              "walsk",
+              "walks",
+              "walk",
+              "typo"
+            ],
+            [
+              "wnt",
+              "went",
+              "want",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "imported": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1617,
+          "top5": 0.2567,
+          "mrr": 0.1936,
+          "latency_median_ms": 0.1342,
+          "latency_p95_ms": 0.4389
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 10961,
+          "keystroke_savings": 0.1468,
+          "completion_words": 775,
+          "word_accuracy": 0.9972,
+          "latency_median_ms": 0.2156,
+          "latency_p95_ms": 1.6024
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 2,
+          "false_correction_rate": 0.0083,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 2,
+          "examples": [
+            [
+              "florets",
+              "flores",
+              "typo"
+            ],
+            [
+              "inflection",
+              "infection",
+              "typo"
+            ]
+          ]
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 180,
+          "wrong": 2,
+          "missed": 58,
+          "accuracy_given_correction": 0.989,
+          "recall": 0.75,
+          "latency_median_ms": 1.5855,
+          "examples": [
+            [
+              "abbly",
+              "ably",
+              "abby",
+              "typo"
+            ],
+            [
+              "extraordinarly",
+              "extraordinarily",
+              "extraordinary",
+              "typo"
+            ]
+          ]
+        }
+      },
+      "expectations": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1283,
+          "top5": 0.2917,
+          "mrr": 0.1863,
+          "latency_median_ms": 0.1576,
+          "latency_p95_ms": 0.4962
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 1293,
+          "baseline_keys": 6634,
+          "typed_keys": 5670,
+          "keystroke_savings": 0.1453,
+          "completion_words": 492,
+          "word_accuracy": 0.9969,
+          "latency_median_ms": 0.2009,
+          "latency_p95_ms": 1.4432
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 186,
+          "wrong": 15,
+          "missed": 39,
+          "accuracy_given_correction": 0.9254,
+          "recall": 0.775,
+          "latency_median_ms": 1.4668,
+          "examples": [
+            [
+              "mde",
+              "made",
+              "me",
+              "typo"
+            ],
+            [
+              "hare",
+              "have",
+              "hare",
+              "capitalization"
+            ],
+            [
+              "parihs",
+              "parish",
+              "paris",
+              "typo"
+            ],
+            [
+              "astraction",
+              "abstraction",
+              "attraction",
+              "typo"
+            ],
+            [
+              "tme",
+              "time",
+              "the",
+              "typo"
+            ],
+            [
+              "walsk",
+              "walks",
+              "walk",
+              "typo"
+            ],
+            [
+              "wnt",
+              "went",
+              "want",
+              "typo"
+            ],
+            [
+              "tosk",
+              "task",
+              "took",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "typed_words": 928,
+    "typed": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.13,
+          "top5": 0.2175,
+          "mrr": 0.1602,
+          "latency_median_ms": 0.1297,
+          "latency_p95_ms": 0.4543
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 11072,
+          "keystroke_savings": 0.1382,
+          "completion_words": 750,
+          "word_accuracy": 0.9968,
+          "latency_median_ms": 0.2025,
+          "latency_p95_ms": 1.4428
+        }
+      }
+    }
+  },
+  "fr": {
+    "language": "fr",
+    "base": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1208,
+          "top5": 0.2617,
+          "mrr": 0.1722,
+          "latency_median_ms": 0.1137,
+          "latency_p95_ms": 0.3897
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4108,
+          "keystroke_savings": 0.1647,
+          "completion_words": 329,
+          "word_accuracy": 0.9941,
+          "latency_median_ms": 0.2141,
+          "latency_p95_ms": 1.8582
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "accent_restoration": {
+          "items": 220,
+          "correct": 163,
+          "wrong": 5,
+          "missed": 52,
+          "recall": 0.7409,
+          "clear_items": 191,
+          "clear_correct": 155,
+          "clear_wrong": 5,
+          "clear_missed": 31,
+          "clear_recall": 0.8115,
+          "clear_accuracy_given_correction": 0.9688,
+          "homograph_preserved": 21,
+          "examples": [
+            [
+              "emu",
+              "ému",
+              "eu",
+              "typo"
+            ],
+            [
+              "paleur",
+              "pâleur",
+              "valeur",
+              "typo"
+            ],
+            [
+              "fecond",
+              "fécond",
+              "second",
+              "typo"
+            ],
+            [
+              "surchauffee",
+              "surchauffée",
+              "surchauffe",
+              "typo"
+            ],
+            [
+              "portee",
+              "portée",
+              "porte",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "imported": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1308,
+          "top5": 0.2758,
+          "mrr": 0.1838,
+          "latency_median_ms": 0.1397,
+          "latency_p95_ms": 0.467
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4049,
+          "keystroke_savings": 0.1767,
+          "completion_words": 347,
+          "word_accuracy": 0.9988,
+          "latency_median_ms": 0.2446,
+          "latency_p95_ms": 2.0207
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "accent_restoration": {
+          "items": 220,
+          "correct": 164,
+          "wrong": 5,
+          "missed": 51,
+          "recall": 0.7455,
+          "clear_items": 191,
+          "clear_correct": 155,
+          "clear_wrong": 5,
+          "clear_missed": 31,
+          "clear_recall": 0.8115,
+          "clear_accuracy_given_correction": 0.9688,
+          "homograph_preserved": 20,
+          "examples": [
+            [
+              "emu",
+              "ému",
+              "eu",
+              "typo"
+            ],
+            [
+              "paleur",
+              "pâleur",
+              "valeur",
+              "typo"
+            ],
+            [
+              "fecond",
+              "fécond",
+              "second",
+              "typo"
+            ],
+            [
+              "surchauffee",
+              "surchauffée",
+              "surchauffe",
+              "typo"
+            ],
+            [
+              "portee",
+              "portée",
+              "porte",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "typed_words": 989,
+    "typed": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1267,
+          "top5": 0.2658,
+          "mrr": 0.1776,
+          "latency_median_ms": 0.1298,
+          "latency_p95_ms": 0.4235
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4080,
+          "keystroke_savings": 0.1704,
+          "completion_words": 342,
+          "word_accuracy": 0.9941,
+          "latency_median_ms": 0.2327,
+          "latency_p95_ms": 2.0809
+        }
+      }
+    }
+  },
+  "elapsed_s": 32.03,
+  "cpu_s": 31.85,
+  "peak_rss_mb": 133.2
+}
