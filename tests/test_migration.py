@@ -128,6 +128,13 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue((prefix / "bin" / "linuxboard").is_file())
         self.assertTrue((prefix / "share" / "ibus" / "component" / "linuxboard.xml").is_file())
         self.assertIn("linuxboard", (prefix / "bin" / "linuxboard").read_text())
+        cli_env = dict(os.environ, LINUXBOARD_HOME=str(self.tmp / "cli_home"))
+        cli_env.pop("LINUXBOARD_BASE_DIR", None)
+        cli_env.pop("GBOARD_BASE_DIR", None)
+        cp = subprocess.run([str(prefix / "bin" / "linuxboard"), "doctor"], cwd=str(ROOT),
+                            env=cli_env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        self.assertIn(str(new_root / "linuxboard" / "data"), cp.stdout)
 
     def test_old_database_schema_upgrades_without_losing_learning(self):
         db = self.tmp / "old.db"

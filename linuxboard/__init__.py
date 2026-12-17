@@ -1,4 +1,4 @@
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 APP_ID = "linuxboard"
 DBUS_NAME = "org.linuxboard.Assistant"
 DBUS_PATH = "/org/linuxboard/Assistant"

@@ -51,7 +51,7 @@ PY=/usr/bin/python3
 if [ ! -x "\$PY" ] || ! "\$PY" -c 'import gi' >/dev/null 2>&1; then
     PY=python3
 fi
-exec "\$PY" -m linuxboard.cli "\$@"
+exec "\$PY" -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("linuxboard.cli", run_name="__main__", alter_sys=True)' "$DEST" "\$@"
 EOF
 chmod +x "$PREFIX/bin/linuxboard"
 
