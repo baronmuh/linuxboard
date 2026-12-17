@@ -20,8 +20,16 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "audit" / "scripts"))
 import evaluate_universal as eu  # noqa: E402
 import gboard_linux.prediction as pr  # noqa: E402
+import gboard_linux.model.common as pr_common  # noqa: E402
+from gboard_linux.model import completion as pr_completion, correction as pr_correction, statistics as pr_statistics  # noqa: E402
 from gboard_linux.importer import import_text_file  # noqa: E402
 from gboard_linux.store import PersonalStore  # noqa: E402
+
+
+def set_weight(name, value):
+    for mod in (pr_common, pr_statistics, pr_completion, pr_correction):
+        if hasattr(mod, name):
+            setattr(mod, name, value)
 
 
 def main():
@@ -41,12 +49,12 @@ def main():
         s = eu.eval_settings(lang); sents = eu.sentences(eu.DATA / f"{lang}_eval.txt")
         row = {}
         for label, aw in (("with_skipgram", 0.1), ("no_skipgram", 0.0)):
-            pr.ASSOC_WEIGHT = aw
+            pr_common.ASSOC_WEIGHT = aw
             pred = pr.PredictionEngine(st)
             m = eu.next_token_metrics(pred, s, lang, sents, st.language_mode(lang), max_tokens=900)
             pred.close()
             row[label] = {k: m[k] for k in ("top1", "top5", "mrr")}
-        pr.ASSOC_WEIGHT = 0.1
+        set_weight("ASSOC_WEIGHT", 0.1)
         results["next_word"][lang] = row
         st.close(); shutil.rmtree(tmp, ignore_errors=True)
         print("next_word", lang, row, flush=True)
@@ -56,12 +64,12 @@ def main():
         s = eu.eval_settings(lang); sents = eu.sentences(eu.DATA / f"{lang}_eval.txt")
         row = {}
         for label, cw in (("with_context", 0.6), ("no_context", 0.0)):
-            pr.CONTEXT_WEIGHT = cw
+            pr_common.CONTEXT_WEIGHT = cw
             pred = pr.PredictionEngine(st)
             m = eu.completion_metrics(st, pred, s, lang, sents, st.language_mode(lang), max_sentences=30)
             pred.close()
             row[label] = {k: m[k] for k in ("keystroke_savings", "completion_words", "inline_completions", "panel_completions")}
-        pr.CONTEXT_WEIGHT = 0.6
+        set_weight("CONTEXT_WEIGHT", 0.6)
         results["completion"][lang] = row
         st.close(); shutil.rmtree(tmp, ignore_errors=True)
         print("completion", lang, row, flush=True)
@@ -71,12 +79,12 @@ def main():
         s = eu.eval_settings(lang); sents = eu.sentences(eu.DATA / f"{lang}_eval.txt")
         row = {}
         for label, chw in (("with_charmodel", 0.45), ("no_charmodel", 0.0)):
-            pr.CHAR_WEIGHT = chw
+            pr_common.CHAR_WEIGHT = chw
             pred = pr.PredictionEngine(st)
             m = eu.correction_metrics(pred, s, lang, sents, st.language_mode(lang), limit=160)
             pred.close()
             row[label] = {k: m[k] for k in ("typo_precision", "typo_recall", "false_correction_rate")}
-        pr.CHAR_WEIGHT = 0.45
+        set_weight("CHAR_WEIGHT", 0.45)
         results["correction"][lang] = row
         st.close(); shutil.rmtree(tmp, ignore_errors=True)
         print("correction", lang, row, flush=True)

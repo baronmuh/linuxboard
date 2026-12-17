@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "audit" / "scripts"
 DATA = ROOT / "audit" / "data" / "multilingual"
 import evaluate_universal as eu  # noqa: E402
 import gboard_linux.prediction as pr  # noqa: E402
+import gboard_linux.model.common as pr_common  # noqa: E402
+from gboard_linux.model import completion as pr_completion, correction as pr_correction, statistics as pr_statistics  # noqa: E402
 from gboard_linux.importer import import_text_file  # noqa: E402
 from gboard_linux.store import PersonalStore  # noqa: E402
 
@@ -116,9 +118,14 @@ def main():
         stores[lang] = (tmp, st)
     for label, cls, params in variants:
         old = {}
+        targets = (pr_common, pr_statistics, pr_completion, pr_correction)
         for attr, val in params.items():
             if cls is None:
-                old[attr] = getattr(pr, attr); setattr(pr, attr, val)
+                old[attr] = []
+                for target in targets:
+                    if hasattr(target, attr):
+                        old[attr].append((target, getattr(target, attr)))
+                        setattr(target, attr, val)
         per = {}
         for lang in langs:
             tmp, st = stores[lang]
@@ -126,8 +133,9 @@ def main():
                 cls.DISCOUNT = params["DISCOUNT"]
             # fresh engine + cache per variant
             per[lang] = eval_variant(lang, st, cls or pr.PredictionEngine, label)
-        for attr, val in old.items():
-            setattr(pr, attr, val)
+        for attr, pairs in old.items():
+            for target, val in pairs:
+                setattr(target, attr, val)
         rows[label] = per
         mean = sum(v["mrr"] for v in per.values()) / max(1, len(per))
         mean5 = sum(v["top5"] for v in per.values()) / max(1, len(per))
