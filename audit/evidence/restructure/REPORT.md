@@ -16,8 +16,9 @@
 5. **Stockage** (`2bc388a`, correctif `61ee025`) : `store.py` devient façade ; `storage/` contient `common.py` (schéma v5 + codec payload), `queries.py`, `ledger.py`, `languages.py`, `datasets.py`, `core.py` ; 74 méthodes conservées, schéma et payload identiques. Le correctif `61ee025` répare un import relatif local qui privait `vocabulary_chars` du tokenizer racine (détecté par évaluation rapide, corrigé avant validation finale).
 6. **Prédiction** (`6ba4a03`) : `prediction.py` devient façade ; `model/` contient `common.py`, `language.py`, `statistics.py`, `completion.py`, `correction.py`, `core.py` ; 49 méthodes conservées. Scripts d'expérimentation (`ablation_components.py`, `compare_smoothing.py`) adaptés au patch des poids dans les mixins.
 7. **Script de construction** : `scripts/build_base_model.py` nettoyé (docstrings/commentaires non essentiels), shebang conservé.
+8. **Cycle CLI/GUI** (`54bc114`) : `autostart_apply` extrait dans `gboard_linux/autostart.py` ; `cli.autostart_apply` conservé (wrapper, signature inchangée) et `ui/gui/common.py` importe désormais `autostart` ; cycle `cli ↔ gui` supprimé. CLI 30/30 et GUI 133/133 revalidés (`cli_functional_p6a.log`, `gui_functional_p6a.log`).
 
-**Non fait / en attente :** `AGENTS.md` n'a pas pu être écrit : le fichier est protégé par l'hôte et la demande d'approbation a expiré sans réponse. Aucune contournement n'a été tenté. Décisions P6 en attente (cycle `cli↔gui`, éventuel `pyproject.toml`/entrée console, tri de `data/raw` 13 Mo et `tests/fixtures/base_fr.db` 4,6 Mo).
+**Non fait / en attente :** `AGENTS.md` n'a pas pu être écrit : le fichier est protégé par l'hôte et la demande d'approbation a expiré sans réponse. Aucune contournement n'a été tenté. Décisions P6b en attente (éventuel `pyproject.toml`/entrée console, tri de `data/raw` 13 Mo et `tests/fixtures/base_fr.db` 4,6 Mo).
 
 ## Commandes exactes de reproduction
 
