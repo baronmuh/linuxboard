@@ -1,23 +1,23 @@
 {
-  "commit": "bab05495857dca7d06a9fcc73ef0d2fb6a4f5bea",
-  "status": " M AGENTS.md\n M LICENSE\n M README.md\n M audit/ARCHITECTURE_REPORT.md\n M audit/FINAL_REPORT.md\n M audit/FINDINGS.md\n M audit/README.md\n M audit/REQUIREMENTS_CHECKLIST.md\n M audit/RESEARCH.md\n M audit/UNIVERSAL_REPORT.md\n M audit/data/multilingual/manifest.json\n M audit/evidence/architecture/bench_import.log\n M audit/evidence/architecture/bench_prediction.txt\n M audit/evidence/architecture/cli_functional.log\n M audit/evidence/architecture/e2e.log\n M audit/evidence/architecture/e2e_delay1.log\n M audit/evidence/architecture/security_scan.log\n M audit/evidence/architecture/tray_functional.log\n M audit/evidence/baseline/bench_import.log\n M audit/evidence/baseline/bench_prediction.txt\n M audit/evidence/baseline/e2e.log\n M audit/evidence/baseline/unittest.log\n M audit/evidence/final/bench_import.log\n M audit/evidence/final/bench_prediction.txt\n M audit/evidence/final/cli_functional.log\n M audit/evidence/final/e2e.log\n M audit/evidence/final/e2e_delay1.log\n M audit/evidence/final/install.log\n M audit/evidence/final/security_scan.log\n M audit/evidence/final/tray_functional.log\n M audit/evidence/restructure/REPORT.md\n M audit/evidence/restructure/baseline/VERIFICATION.md\n M audit/evidence/restructure/baseline/api_snapshot.json\n M audit/evidence/restructure/baseline/bench_import.log\n M audit/evidence/restructure/baseline/bench_prediction.txt\n M audit/evidence/restructure/baseline/cli_functional.log\n M audit/evidence/restructure/baseline/cli_parser.json\n M audit/evidence/restructure/baseline/e2e.log\n M audit/evidence/restructure/baseline/e2e_delay1.log\n M audit/evidence/restructure/baseline/error_contracts.json\n M audit/evidence/restructure/baseline/manifest.json\n M audit/evidence/restructure/baseline/tray_functional.log\n M audit/evidence/restructure/final/bench_import.log\n M audit/evidence/restructure/final/bench_prediction.txt\n M audit/evidence/restructure/final/cli_functional.log\n M audit/evidence/restructure/final/cli_functional_p6a.log\n M audit/evidence/restructure/final/e2e.log\n M audit/evidence/restructure/final/e2e_delay1.log\n M audit/evidence/restructure/final/snapshots/api_snapshot.json\n M audit/evidence/restructure/final/snapshots/cli_parser.json\n M audit/evidence/restructure/final/snapshots/error_contracts.json\n M audit/evidence/restructure/final/snapshots/manifest.json\n M audit/evidence/restructure/final/tray_functional.log\n M audit/evidence/universal/bench_import.log\n M audit/evidence/universal/bench_prediction.txt\n M audit/evidence/universal/cli_functional.log\n M audit/evidence/universal/e2e.log\n M audit/evidence/universal/e2e_delay1.log\n M audit/evidence/universal/security_scan.log\n M audit/evidence/universal/tray_functional.log\n M audit/scripts/ablation_components.py\n M audit/scripts/bench_forget.py\n M audit/scripts/bench_prediction.py\n M audit/scripts/capture_baseline_snapshot.py\n M audit/scripts/compare_smoothing.py\n M audit/scripts/evaluate_corpus_quality.py\n M audit/scripts/evaluate_intelligence.py\n M audit/scripts/evaluate_scaling.py\n M audit/scripts/evaluate_universal.py\n M audit/scripts/prepare_multilingual_data.py\n M audit/scripts/probe_import_scaling.py\n M audit/scripts/stress_typing_memory.py\n M docs/ARCHITECTURE.md\n M docs/CONTRACTS.md\n M docs/PROJECT_MAP.md\n M docs/SPEC.md\n M docs/STATUS.md\nRM ibus/org.freedesktop.IBus.Gboard.xml -> ibus/org.freedesktop.IBus.LinuxBoard.xml\nRM gboard_linux/__init__.py -> linuxboard/__init__.py\nR  gboard_linux/__main__.py -> linuxboard/__main__.py\nR  gboard_linux/apps.py -> linuxboard/apps.py\nRM gboard_linux/autostart.py -> linuxboard/autostart.py\nR  gboard_linux/base.py -> linuxboard/base.py\nRM gboard_linux/cli.py -> linuxboard/cli.py\nR  gboard_linux/config.py -> linuxboard/config.py\nR  gboard_linux/data/base_en.db -> linuxboard/data/base_en.db\nR  gboard_linux/dataset_prompt.py -> linuxboard/dataset_prompt.py\nR  gboard_linux/engine.py -> linuxboard/engine.py\nR  gboard_linux/gui.py -> linuxboard/gui.py\nR  gboard_linux/hotkeys.py -> linuxboard/hotkeys.py\nRM gboard_linux/ibus_engine.py -> linuxboard/ibus_engine.py\nR  gboard_linux/importer.py -> linuxboard/importer.py\nR  gboard_linux/model/__init__.py -> linuxboard/model/__init__.py\nR  gboard_linux/model/common.py -> linuxboard/model/common.py\nR  gboard_linux/model/completion.py -> linuxboard/model/completion.py\nR  gboard_linux/model/core.py -> linuxboard/model/core.py\nR  gboard_linux/model/correction.py -> linuxboard/model/correction.py\nR  gboard_linux/model/language.py -> linuxboard/model/language.py\nR  gboard_linux/model/statistics.py -> linuxboard/model/statistics.py\nRM gboard_linux/panel.py -> linuxboard/panel.py\nRM gboard_linux/paths.py -> linuxboard/paths.py\nR  gboard_linux/prediction.py -> linuxboard/prediction.py\nR  gboard_linux/storage/__init__.py -> linuxboard/storage/__init__.py\nR  gboard_linux/storage/common.py -> linuxboard/storage/common.py\nR  gboard_linux/storage/core.py -> linuxboard/storage/core.py\nRM gboard_linux/storage/datasets.py -> linuxboard/storage/datasets.py\nR  gboard_linux/storage/languages.py -> linuxboard/storage/languages.py\nR  gboard_linux/storage/ledger.py -> linuxboard/storage/ledger.py\nR  gboard_linux/storage/queries.py -> linuxboard/storage/queries.py\nR  gboard_linux/store.py -> linuxboard/store.py\nR  gboard_linux/tokenizer.py -> linuxboard/tokenizer.py\nRM gboard_linux/tray.py -> linuxboard/tray.py\nR  gboard_linux/ui/__init__.py -> linuxboard/ui/__init__.py\nR  gboard_linux/ui/gui/__init__.py -> linuxboard/ui/gui/__init__.py\nR  gboard_linux/ui/gui/appearance.py -> linuxboard/ui/gui/appearance.py\nR  gboard_linux/ui/gui/applications.py -> linuxboard/ui/gui/applications.py\nR  gboard_linux/ui/gui/assistant.py -> linuxboard/ui/gui/assistant.py\nRM gboard_linux/ui/gui/common.py -> linuxboard/ui/gui/common.py\nR  gboard_linux/ui/gui/dictionary.py -> linuxboard/ui/gui/dictionary.py\nR  gboard_linux/ui/gui/learning.py -> linuxboard/ui/gui/learning.py\nRM gboard_linux/ui/gui/shortcuts_advanced.py -> linuxboard/ui/gui/shortcuts_advanced.py\nR  gboard_linux/ui/gui/suggestions.py -> linuxboard/ui/gui/suggestions.py\nR  gboard_linux/ui/gui/training.py -> linuxboard/ui/gui/training.py\nR  gboard_linux/ui/gui/vocabulary.py -> linuxboard/ui/gui/vocabulary.py\nRM gboard_linux/ui/gui/window.py -> linuxboard/ui/gui/window.py\n M scripts/build_base_model.py\n M scripts/install.sh\nRM scripts/gboard-engine-run -> scripts/linuxboard-engine-run\n M scripts/uninstall.sh\n M tests/bench_import.py\n M tests/e2e/apps_functional.py\n M tests/e2e/cli_functional.py\n M tests/e2e/gtk_client.py\n M tests/e2e/gui_functional.py\n M tests/e2e/panel_functional.py\n M tests/e2e/proc_kill.py\n M tests/e2e/run_e2e.py\n M tests/e2e/run_e2e.sh\n M tests/e2e/tray_functional.py\n M tests/fixtures/base_en.db\n M tests/test_contracts.py\n M tests/test_dataset_prompt.py\n M tests/test_engine.py\n M tests/test_ibus_adapter.py\n M tests/test_support.py\n?? linuxboard/migration.py\n?? linuxboard/ui/gui/update.py\n?? linuxboard/update.py\n?? scripts/build_release.py\n?? tests/test_migration.py\n?? tests/test_update.py\n",
-  "captured_at": 1797547889,
+  "commit": "21fb97492985876b7b7e1984f5b5adabaaa68e30",
+  "status": "",
+  "captured_at": 1797548486,
   "files": {
     ".gitignore": {
       "bytes": 45,
       "sha256": "f02dc03ad87ac22d6f134d868ee797a902e603422835f0be6a89457a731a6590"
     },
     "AGENTS.md": {
-      "bytes": 2518,
-      "sha256": "cfcf748b90e5c4b4c2303def2efb845d3354e39e6b30b6000c401dd7ccd0d562"
+      "bytes": 2525,
+      "sha256": "1165639d56b63c6e690e468da6961802968aca3503f0add7f86c607fcd5f2645"
     },
     "LICENSE": {
       "bytes": 1080,
       "sha256": "106b327849ef1897c37e2bd7b3496f421864c82799888c971bf7f422e87f746b"
     },
     "README.md": {
-      "bytes": 13187,
-      "sha256": "2aa77dba3c51aa713a1f09f33500e4cfdfd84bbf7dd3bc793423001fcf2f3366"
+      "bytes": 15580,
+      "sha256": "35ca765c95d40962f9553c6dff769eef8ad0a7d9a1f4ea4f196f6f713399f979"
     },
     "audit/ARCHITECTURE_REPORT.md": {
       "bytes": 20298,
@@ -407,6 +407,86 @@
       "bytes": 1375,
       "sha256": "ed317d877744a9b465010e60cce42fa6eb3e32f9bf794eafaa838ce38657b593"
     },
+    "audit/evidence/linuxboard/REPORT.md": {
+      "bytes": 5869,
+      "sha256": "e3a65f2e6b036d02969eb31f694841a4c8f7da509192d3ad9d51e0e1468623fb"
+    },
+    "audit/evidence/linuxboard/contracts/api_snapshot.json": {
+      "bytes": 23339,
+      "sha256": "24d7a611edd700e1c08958fdc454ee1ec8f0eb06bb488a2fb10a7d3a957d1e99"
+    },
+    "audit/evidence/linuxboard/contracts/cli_parser.json": {
+      "bytes": 935,
+      "sha256": "5e6ef44d2bf42b9650244911d09d79ec3074bda8d10324b1c56ea812daaef170"
+    },
+    "audit/evidence/linuxboard/contracts/config_defaults.json": {
+      "bytes": 1841,
+      "sha256": "522ce45c6307bb50f3a398492fb3bc919c6f0d13423680a95842d5bda6e7e0b3"
+    },
+    "audit/evidence/linuxboard/contracts/engine_golden.json": {
+      "bytes": 1598,
+      "sha256": "83d7a8618c7f200678746feefc6ee8339d77094e659c1540160e7b61395266b9"
+    },
+    "audit/evidence/linuxboard/contracts/error_contracts.json": {
+      "bytes": 693,
+      "sha256": "a542003e549392534ad3c80f4440a024ae9961cead830bd10b5c7e69ecc54258"
+    },
+    "audit/evidence/linuxboard/contracts/manifest.json": {
+      "bytes": 52703,
+      "sha256": "e8cbc7505d939c654ad2a3d6b1e79a5534566a10cf7e61c264e5b1727e428db3"
+    },
+    "audit/evidence/linuxboard/contracts/runtime_api.json": {
+      "bytes": 20303,
+      "sha256": "6a5960ed65301afb1e36068ed46c9d845fc3af7d3749d6d4aa3e04a740fa8161"
+    },
+    "audit/evidence/linuxboard/contracts/schema_snapshot.json": {
+      "bytes": 7436,
+      "sha256": "a36a1cda25e131577e726b565be40864f41c65ba2b74a7b998a4535565b7d2e2"
+    },
+    "audit/evidence/linuxboard/contracts/tokenizer_golden.json": {
+      "bytes": 10974,
+      "sha256": "d42c3bf37b8c541360a03c234c07025f6ea455e50b1ddb393b1fadcacadbdd33"
+    },
+    "audit/evidence/linuxboard/final/apps_functional.log": {
+      "bytes": 803,
+      "sha256": "c8b68626918bfa867be6a1c9dcb3fe40bb8169215b98ff3a2b5e0f0dd4e6084a"
+    },
+    "audit/evidence/linuxboard/final/bench_import.log": {
+      "bytes": 532,
+      "sha256": "4d5c3839ca113fa56215bdee5e2f9fa5f0eb30cbca234a48bf28ad3fe8a831ad"
+    },
+    "audit/evidence/linuxboard/final/bench_prediction.txt": {
+      "bytes": 6367,
+      "sha256": "c1f42b679bbaad8d6fc3c31134d86e0ad3085f03725d87e4a955585794c8d5a3"
+    },
+    "audit/evidence/linuxboard/final/cli_functional.log": {
+      "bytes": 1894,
+      "sha256": "f71f48b76752d48d2063c9bab20be4a083561e0a3e8f49ac018fc09480e944e4"
+    },
+    "audit/evidence/linuxboard/final/e2e.log": {
+      "bytes": 3028,
+      "sha256": "7ca4aba16817fe158469581e2ba13f848453310ad06860420772375f8c829089"
+    },
+    "audit/evidence/linuxboard/final/e2e_delay1.log": {
+      "bytes": 3028,
+      "sha256": "7ca4aba16817fe158469581e2ba13f848453310ad06860420772375f8c829089"
+    },
+    "audit/evidence/linuxboard/final/gui_functional.log": {
+      "bytes": 7842,
+      "sha256": "5b8b2867a7ff11a19ca7f24fe540095f79bf6670d08fc4d6e8e9cd08cc9c4951"
+    },
+    "audit/evidence/linuxboard/final/panel_functional.log": {
+      "bytes": 756,
+      "sha256": "0c6a4e81a66644629e8a1687c7e4ef0d01775656b95f311dec2e930e9e78b486"
+    },
+    "audit/evidence/linuxboard/final/tray_functional.log": {
+      "bytes": 1083,
+      "sha256": "e828e115f40ecdbc68fdc2eb7364ac3b073021fd53e865d011608c09c2c016fa"
+    },
+    "audit/evidence/linuxboard/final/unittest.log": {
+      "bytes": 275,
+      "sha256": "e43966088b782322bf408269eba68cc68d6ca3962e856586c2b8752ee273602f"
+    },
     "audit/evidence/restructure/REPORT.md": {
       "bytes": 8588,
       "sha256": "1ad2f2ec0b08e8d82fcdb4345b1b0567ee7fe21034db037f7786466a9bd013ed"
@@ -717,7 +797,7 @@
     },
     "audit/scripts/capture_baseline_snapshot.py": {
       "bytes": 14626,
-      "sha256": "de7ab1eae20f714608b0317c4cdd14744b4ff3e90cc195837349556ec5b51bc2"
+      "sha256": "6c89430d6d6ca5077ff16fa4505e469065e100c2f569f573f18a543a84da5390"
     },
     "audit/scripts/compare_smoothing.py": {
       "bytes": 6221,
@@ -836,28 +916,28 @@
       "sha256": "c5cd54b1d074478f4df28e8a3a888a92b9f1241fe8e6b8283c78b0205906982a"
     },
     "docs/ARCHITECTURE.md": {
-      "bytes": 5747,
-      "sha256": "577f9020441ad28e429fb45accd8f303e0d49add603c8ebbd6670c3f2e0613e8"
+      "bytes": 6313,
+      "sha256": "719c0c30d90806d0c71b5553631f79f4a165c29b6a5bf7957daf84d635f6d41f"
     },
     "docs/CONTRACTS.md": {
-      "bytes": 9260,
-      "sha256": "58a654b637fa1964f61a8b809f16891159faf4ebdd8da30f2ade91e3cdb2447d"
+      "bytes": 10675,
+      "sha256": "37dbc0595020ea4bbed92094295af1ef1812fcc41b53be541e1320f903b3d248"
     },
     "docs/DECISIONS.md": {
-      "bytes": 5487,
-      "sha256": "910a49a0553a594085c5af04918964625f57b5eecc2c7091f5a38a83d11be596"
+      "bytes": 10422,
+      "sha256": "464fed9bc01984ae8ad93f9b8800fe67e767151b288cbd7dc2787ab1ec8f78cd"
     },
     "docs/PROJECT_MAP.md": {
-      "bytes": 4390,
-      "sha256": "4b890300ffd4cdebdede684f521179182c3dbbbd0ebae3f27dbece66cd9cc940"
+      "bytes": 5275,
+      "sha256": "02917e637590dd4f890f290ed16649bcbf84781656e21c62ca70a312bac60db6"
     },
     "docs/SPEC.md": {
-      "bytes": 8406,
-      "sha256": "3ba9b2b55de7c6fa19c88ac6db3f9682f76f8025f7d43fc8c19de494573bea11"
+      "bytes": 10953,
+      "sha256": "68b36e8d2f4fcc6486c6b834b31d1d3a398eb75caeeed4636f17bd692b13f8d3"
     },
     "docs/STATUS.md": {
-      "bytes": 4483,
-      "sha256": "3bbc7438584ddc575fb698b836fd21cc2ee8dee62a277b4d8ede21d7d6f98a64"
+      "bytes": 5622,
+      "sha256": "266e381d9fd5c661c5d5912b1012cb8038af659091892f959c7b38d610bfa6c5"
     },
     "docs/screenshots/completion.png": {
       "bytes": 29603,
@@ -872,8 +952,12 @@
       "sha256": "eec8204b62cfa18f78ceff4ee4d96340f455ee1f0f15fc4b91fc5583ea609025"
     },
     "docs/screenshots/settings-appearance.png": {
-      "bytes": 109907,
-      "sha256": "5bdd4565c25b3e6932e99e3b9f02ba9143460ff8a7d4f97de7b64cf905d7d4b8"
+      "bytes": 96066,
+      "sha256": "5bf8f22e70cfb569f8046a6b2415c6d4416661a8d4b15b7ab69bdc5f4e12325d"
+    },
+    "docs/screenshots/settings-update.png": {
+      "bytes": 96498,
+      "sha256": "a81633b41244663f28d843efa26aa104aa0f5276925f854ab08d70e5855be49f"
     },
     "ibus/org.freedesktop.IBus.LinuxBoard.xml": {
       "bytes": 962,
@@ -934,6 +1018,10 @@
     "linuxboard/importer.py": {
       "bytes": 11692,
       "sha256": "7abd0ff10d2ddbdeb2382f804aa1ef4f22900afde04ea0ba9522f4bd520ba4d6"
+    },
+    "linuxboard/migration.py": {
+      "bytes": 4976,
+      "sha256": "13ca097009a9b3c7f96b6925014d59906467fd822cba274f2cd72732bc8ec601"
     },
     "linuxboard/model/__init__.py": {
       "bytes": 0,
@@ -1059,17 +1147,29 @@
       "bytes": 18140,
       "sha256": "ebd7ad02208366c850c4b40c474ce126e49f3be8162f603c5c223ff68f1fed82"
     },
+    "linuxboard/ui/gui/update.py": {
+      "bytes": 11894,
+      "sha256": "66e9cecde44eb31a18c90221c43d56200aad51faf5bd207d2e78b61c09d68e2b"
+    },
     "linuxboard/ui/gui/vocabulary.py": {
       "bytes": 10421,
       "sha256": "37c213af8c481bd64ac82c528f6999f2a2c9a74b29917983e664c610619c7e0b"
     },
     "linuxboard/ui/gui/window.py": {
-      "bytes": 19686,
-      "sha256": "c7bc72a9ca51040f74d9af13f0fe727b9ae23a2b65c1a6143ad1b5e364ff5c3e"
+      "bytes": 19717,
+      "sha256": "848fde6a4836272328135c018f0391e0aad60102ed3b7819bc50abe1aca588ac"
+    },
+    "linuxboard/update.py": {
+      "bytes": 24223,
+      "sha256": "6676bb59d1887767934efbdbc46cea862b2156577dd1c8b5856b0d5ca6800386"
     },
     "scripts/build_base_model.py": {
       "bytes": 9006,
       "sha256": "4938f813cbd456ba0759e36be80c258f5d953248cf78a3a94951ccc0693e2dd4"
+    },
+    "scripts/build_release.py": {
+      "bytes": 3420,
+      "sha256": "7984e2c0695ca19e117b6c4d759634bc8e924cb985f13cafc200511a08ab57e5"
     },
     "scripts/install.sh": {
       "bytes": 3474,
@@ -1088,8 +1188,8 @@
       "sha256": "4f1ce646d9b0b5f2c75723a4280a41a7f1689eb329e61ee0d5d2af2e2a44487b"
     },
     "tests/e2e/apps_functional.py": {
-      "bytes": 3323,
-      "sha256": "74755fd664d47e18f48c8b0e9e720fedd09132cbd73b639f7ee083c58c01e29d"
+      "bytes": 4572,
+      "sha256": "7810072fddf4c01a9f3327bdb4d92767a7f7ae9d05c94e8d595ce03000f87f9a"
     },
     "tests/e2e/cli_functional.py": {
       "bytes": 6246,
@@ -1136,8 +1236,8 @@
       "sha256": "212e1d266fe6b1ef535abe0b3ba019aa8914d210fbd97a0c5fa8d1774e59546e"
     },
     "tests/test_contracts.py": {
-      "bytes": 2140,
-      "sha256": "3302656acfd276323f6f751f16f507ffb429523e4a3d6b7d84115efc7c509bed"
+      "bytes": 2128,
+      "sha256": "4c3e7e28c0e2070e22d47357b08949b6eda1e3a63ede5ea197e9c2e3b0ad93a9"
     },
     "tests/test_dataset_prompt.py": {
       "bytes": 4817,
@@ -1151,9 +1251,17 @@
       "bytes": 11850,
       "sha256": "bdba4c8bdd7ebe19c032ae0fba7b2c3ed93f14c5f40ce09cb34106da82265125"
     },
+    "tests/test_migration.py": {
+      "bytes": 7038,
+      "sha256": "6524cfaac8650c3564d882804fe289434d83b746c0288d0bc9f9bb7554fccd46"
+    },
     "tests/test_support.py": {
       "bytes": 38613,
       "sha256": "1733c30a4185e7dc9e7b780728ae7271082ef06905c091e08e9dfd745ff33236"
+    },
+    "tests/test_update.py": {
+      "bytes": 12074,
+      "sha256": "ee5915cb5549e800ee0b2ba6f56db7aca120aa6b45b682e7094e0df86897ad5c"
     }
   }
 }
