@@ -91,7 +91,63 @@ def _http_get(url: str, timeout: float = 20.0, limit: int = MAX_DOWNLOAD_BYTES,
         raise UpdateError("The GitHub request timed out") from exc
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _release_info_from_tag(tag: str) -> dict:
+    tag = str(tag or "").strip()
+    latest = tag[1:] if tag.startswith("v") else tag
+    parse_version(latest)
+    current = installed_version()
+    parse_version(current)
+    asset_name = f"linuxboard-{latest}.tar.gz"
+    base = f"https://github.com/{OFFICIAL_REPO}/releases/download/{tag}"
+    return {
+        "current": current,
+        "latest": latest,
+        "tag": tag,
+        "update_available": parse_version(latest) > parse_version(current),
+        "release_url": f"https://github.com/{OFFICIAL_REPO}/releases/tag/{tag}",
+        "published_at": "",
+        "notes": "",
+        "tarball_url": f"{base}/{asset_name}",
+        "tarball_size": 0,
+        "checksum_url": f"{base}/SHA256SUMS",
+    }
+
+
+def _check_official_release(timeout: float = 20.0) -> dict:
+    url = f"https://github.com/{OFFICIAL_REPO}/releases/latest"
+    _validate_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": f"LinuxBoard/{installed_version()}"})
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            final = resp.geturl()
+        parsed = urllib.parse.urlparse(final)
+        location = final
+    except urllib.error.HTTPError as exc:
+        location = str(exc.headers.get("Location") or "")
+        parsed = urllib.parse.urlparse(location)
+        if exc.code not in (301, 302, 303, 307, 308) or not location:
+            raise UpdateError(f"GitHub returned HTTP {exc.code} while checking for updates") from exc
+    except urllib.error.URLError as exc:
+        raise UpdateError(f"Could not reach GitHub: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise UpdateError("The GitHub request timed out") from exc
+    owner, repo = OFFICIAL_REPO.split("/", 1)
+    parts = [p for p in parsed.path.strip("/").split("/") if p]
+    if parsed.scheme != "https" or parsed.hostname != "github.com" or len(parts) != 5 \
+            or parts[0] != owner or parts[1] != repo or parts[2] != "releases" or parts[3] != "tag":
+        raise UpdateError("GitHub did not redirect to a stable release tag")
+    return _release_info_from_tag(parts[4])
+
+
 def check_for_update(feed_url: str | None = None, timeout: float = 20.0) -> dict:
+    if not feed_url and not os.environ.get("LINUXBOARD_UPDATE_FEED_URL"):
+        return _check_official_release(timeout=timeout)
     url = _feed_url(feed_url)
     local_ok = bool(feed_url) or bool(os.environ.get("LINUXBOARD_UPDATE_FEED_URL"))
     raw = _http_get(url, timeout=timeout, limit=2 * 1024 * 1024, allowed_local=local_ok)
