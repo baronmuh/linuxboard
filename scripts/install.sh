@@ -30,6 +30,9 @@ mkdir -p "$DEST/scripts"
 cp "$SRC/scripts/gboard-engine-run" "$DEST/scripts/gboard-engine-run"
 chmod +x "$DEST/scripts/gboard-engine-run"
 cp "$SRC/README.md" "$DEST/README.md" 2>/dev/null || true
+cp "$SRC/LICENSE" "$DEST/LICENSE" 2>/dev/null || true
+find "$DEST" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+find "$DEST" -type f -name '*.pyc' -delete 2>/dev/null || true
 if [ -d "$SRC/docs/screenshots" ]; then
   mkdir -p "$DEST/docs/screenshots"
   cp "$SRC/docs/screenshots/"*.png "$DEST/docs/screenshots/" 2>/dev/null || true

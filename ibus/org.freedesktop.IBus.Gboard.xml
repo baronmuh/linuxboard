@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component>
     <name>org.freedesktop.IBus.Gboard</name>
-    <description>Gboard for Linux — private typing assistant</description>
+    <description>Gboard for Linux — private typing assistant for any language</description>
     <exec>/workspace/gboard-linux/scripts/gboard-engine-run</exec>
     <version>1.0.0</version>
     <author>Gboard for Linux contributors</author>
@@ -16,7 +16,7 @@
             <author>Gboard for Linux contributors</author>
             <icon>ibus-keyboard</icon>
             <longname>Gboard Assistant</longname>
-            <description>Context-aware completion, prediction and autocorrection (English / French)</description>
+            <description>Context-aware completion, prediction and autocorrection for any language</description>
             <rank>1</rank>
             <symbol>G</symbol>
         </engine>
