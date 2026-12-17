@@ -478,6 +478,12 @@ def main() -> int:
                                            st.__setitem__("primary_language", "fr")))
         time.sleep(0.35)
         clear_main()
+        keys(["l", "apostrophe", "e", "c", "o", "l", "e"], pause=0.1)
+        wait_state(lambda s: s.get("preedit") == "l'ecole", what="French elision composed")
+        key("space", pause=0.35)
+        s = wait_state(lambda s: s.get("main") == "l'école ", what="French elision accent correction")
+        check("French elision gets accent correction on Space", s["main"] == "l'école ", repr(s["main"]))
+        clear_main()
         keys(["m", "a", "m", "a", "n"], pause=0.12)
         wait_state(lambda s: s.get("main") == "" and s.get("preedit") == "maman",
                    what="French word composed before committing raw")

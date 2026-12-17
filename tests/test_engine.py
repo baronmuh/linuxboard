@@ -554,6 +554,24 @@ class LanguageTests(Base):
             ts2.handle_char(ch)
         self.assertEqual(ts2._suggestion["active_correction"]["word"], "reçu")
 
+    def test_french_elision_accent_autocorrection(self):
+        s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})
+        predict = PredictionEngine(self.store)
+        for typed, expected in (("l'ecole", "l'école"), ("j'espere", "j'espère"),
+                                ("l'hopital", "l'hôpital"), ("jusqu'a", "jusqu'à")):
+            r = predict.suggest(typed, [], False, s)
+            self.assertIsNotNone(r["active_correction"], typed)
+            self.assertEqual(r["active_correction"]["word"], expected, typed)
+            self.assertEqual(r["active_correction"]["why"], "accent")
+            ts = self.session(s)
+            for ch in typed:
+                ts.handle_char(ch)
+            r = ts.handle_space()
+            self.assertEqual(r["commit"], expected + " ", typed)
+        # Elision words are not proposed in English context.
+        se = config.validate({**self.settings, "languages": ["en"], "primary_language": "en"})
+        self.assertEqual(predict.corrections("don't", ["we"], ["en"], se), [])
+
     def test_french_context_distinguishes_resume(self):
         s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})
         predict = PredictionEngine(self.store)
@@ -767,6 +785,21 @@ class LearningPrivacyTests(Base):
         for ch in "hello":
             ts.handle_char(ch)
         self.assertEqual(ts.ui()["preedit"], "hello")
+        # Declining/ignoring a suggestion keeps the user's typed lowercase text.
+        ts2 = self.session(s)
+        for ch in "hello":
+            ts2.handle_char(ch)
+        self.assertEqual(ts2.ui()["preedit"], "hello")
+        r = ts2.handle_space()
+        self.assertEqual(r["commit"], "hello ")
+        # Same at the start of a new sentence: raw typed word is untouched.
+        ts3 = self.session(s)
+        ts3.sync_surrounding("First sentence. ", 16, 16)
+        for ch in "world":
+            ts3.handle_char(ch)
+        self.assertEqual(ts3.ui()["preedit"], "world")
+        r = ts3.handle_space()
+        self.assertEqual(r["commit"], "world ")
 
 
 class DictionaryBlockedTests(Base):

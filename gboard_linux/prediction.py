@@ -426,6 +426,12 @@ class PredictionEngine:
     def _alphabet(self, lang: str) -> str:
         return ALPHABET + (FR_EXTRA if lang == "fr" else "") + "'"
 
+    @staticmethod
+    def _correction_word_like(word: str) -> bool:
+        """Letters plus internal apostrophes/hyphens (French elision, compounds)."""
+        return bool(word) and any(ch.isalpha() for ch in word) and all(
+            ch.isalpha() or ch in "'-" for ch in word)
+
     def _edits1(self, word: str, lang: str) -> dict[str, float]:
         """Generate strings within one edit of ``word`` with edit costs."""
         alpha = self._alphabet(lang)
@@ -500,7 +506,8 @@ class PredictionEngine:
         for lang in langs:
             base = self.base(lang)
             cands: dict[str, dict] = {}
-            accent_mode = bool(ac and lang == "fr" and not self.has_accent(typed) and typed.isalpha())
+            accent_mode = bool(ac and lang == "fr" and not self.has_accent(typed)
+                               and self._correction_word_like(typed))
             # If the word is valid in the context language, do not guess a
             # French accent variant from another language.  When it is only
             # valid in French (often an unaccented corpus entry such as
@@ -596,7 +603,7 @@ class PredictionEngine:
     def corrections(self, buffer: str, context: list[str], langs: list[str], settings: dict,
                     limit: int = 5, sentence_start: bool = False, primary: str = "en") -> list[dict]:
         typed = buffer.lower()
-        if len(typed) < 2 or not typed.isalpha():
+        if len(typed) < 2 or not self._correction_word_like(typed):
             return []
         if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
                 or settings.get("typo_correction", True)):

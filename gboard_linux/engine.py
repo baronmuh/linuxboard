@@ -780,9 +780,10 @@ class TypingSession:
             if self.selection_mode:
                 self.selection_mode = False
                 self.selected_index = -1
-            # Auto-capitalisation at sentence start (only letters)
-            if self.sentence_start and self.settings.get("auto_capitalize", False) and ch.isalpha() and not self.buffer:
-                ch = ch.upper()
+            # Auto-capitalisation is presentational: it capitalises suggestions
+            # and completions at sentence start (display_word with cap_start),
+            # but never changes characters the user actually typed.  Declining
+            # a suggestion therefore preserves the user's lowercase text.
             if ch in "'’" and not self.buffer:
                 # Leading apostrophe (French elision typing) starts a word.
                 ch = "'"
