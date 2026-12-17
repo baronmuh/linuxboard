@@ -1,11 +1,11 @@
 {
-  "commit": "21fb97492985876b7b7e1984f5b5adabaaa68e30",
-  "status": "",
-  "captured_at": 1797548486,
+  "commit": "f7fe8eda0684711b3b4a88fdf0bc767b072423aa",
+  "status": " M audit/evidence/linuxboard/final/unittest.log\n",
+  "captured_at": 1797548687,
   "files": {
     ".gitignore": {
-      "bytes": 45,
-      "sha256": "f02dc03ad87ac22d6f134d868ee797a902e603422835f0be6a89457a731a6590"
+      "bytes": 51,
+      "sha256": "38e3f642843606ae9b5f5cb56eb58b9e0c44d2887ff204e19d3eb5df36b5f72f"
     },
     "AGENTS.md": {
       "bytes": 2525,
@@ -432,8 +432,8 @@
       "sha256": "a542003e549392534ad3c80f4440a024ae9961cead830bd10b5c7e69ecc54258"
     },
     "audit/evidence/linuxboard/contracts/manifest.json": {
-      "bytes": 52703,
-      "sha256": "e8cbc7505d939c654ad2a3d6b1e79a5534566a10cf7e61c264e5b1727e428db3"
+      "bytes": 50002,
+      "sha256": "954232a2d5272cdd93ee3a10ab54bbe05a2607eff04c1d98b3e5319098197ec9"
     },
     "audit/evidence/linuxboard/contracts/runtime_api.json": {
       "bytes": 20303,
@@ -484,8 +484,8 @@
       "sha256": "e828e115f40ecdbc68fdc2eb7364ac3b073021fd53e865d011608c09c2c016fa"
     },
     "audit/evidence/linuxboard/final/unittest.log": {
-      "bytes": 275,
-      "sha256": "e43966088b782322bf408269eba68cc68d6ca3962e856586c2b8752ee273602f"
+      "bytes": 276,
+      "sha256": "40dd5b53aa6493b252f283dcaa102d083d4e26d854a43be8e1f1891ec62cb984"
     },
     "audit/evidence/restructure/REPORT.md": {
       "bytes": 8588,
@@ -961,11 +961,11 @@
     },
     "ibus/org.freedesktop.IBus.LinuxBoard.xml": {
       "bytes": 962,
-      "sha256": "45e6e2844a1764af00ecdd188f5f890222c1b7544981b5ec14c6404ed1025f2f"
+      "sha256": "a7cd48ff1c736e8e7ce47ce6d56c5ad34d58266aacb04ff240d371497311fe97"
     },
     "linuxboard/__init__.py": {
       "bytes": 123,
-      "sha256": "5754baedb8c08c0304ec6e761b4c38a24ea54170dbfea9cd4fece6b5b2197c5d"
+      "sha256": "4c161e421d65b0485defa84bd0e84514e31346f8e1cf5f4442cdf9930b785395"
     },
     "linuxboard/__main__.py": {
       "bytes": 82,
@@ -1160,8 +1160,8 @@
       "sha256": "848fde6a4836272328135c018f0391e0aad60102ed3b7819bc50abe1aca588ac"
     },
     "linuxboard/update.py": {
-      "bytes": 24223,
-      "sha256": "6676bb59d1887767934efbdbc46cea862b2156577dd1c8b5856b0d5ca6800386"
+      "bytes": 26688,
+      "sha256": "cef4c23e82f2a22a8691ee2d8fdd2dde85f420b0537d436e836eee5a7d05b215"
     },
     "scripts/build_base_model.py": {
       "bytes": 9006,
@@ -1260,8 +1260,8 @@
       "sha256": "1733c30a4185e7dc9e7b780728ae7271082ef06905c091e08e9dfd745ff33236"
     },
     "tests/test_update.py": {
-      "bytes": 12074,
-      "sha256": "ee5915cb5549e800ee0b2ba6f56db7aca120aa6b45b682e7094e0df86897ad5c"
+      "bytes": 12988,
+      "sha256": "210e6395a9809c09e71acedb5da4ae80e5d3015f9e260d9469489df6abbfd08d"
     }
   }
 }

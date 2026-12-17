@@ -6,7 +6,7 @@ LinuxBoard 1.0.x — status after the rejected-correction, native-interface, Lin
 
 | Check | Result | Evidence (`audit/evidence/linuxboard/final/`) |
 |---|---|---|
-| Unit / integration / contract tests | 174 passed, 0 failed, 0 skipped | `unittest.log` |
+| Unit / integration / contract tests | 175 passed, 0 failed, 0 skipped | `unittest.log` |
 | CLI functional | 30/30 | `cli_functional.log` |
 | GUI functional | 140/140 | `gui_functional.log` |
 | Suggestion panel X11 | 10/10 | `panel_functional.log` |

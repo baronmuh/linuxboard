@@ -28,7 +28,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk  # noqa: E402
 
-from linuxboard import config  # noqa: E402
+from linuxboard import config, __version__ as LINUXBOARD_VERSION  # noqa: E402
 from linuxboard.gui import ConfigWindow  # noqa: E402
 from linuxboard.store import PersonalStore  # noqa: E402
 
@@ -550,14 +550,17 @@ check("settings reset to defaults", config.load_settings()["private_mode"] is Fa
 from unittest import mock
 import linuxboard.update as update_mod
 os.environ["LINUXBOARD_UPDATE_NO_RELAUNCH"] = "1"
-fake_info = {"current": "1.0.0", "latest": "1.0.1", "update_available": True,
-             "release_url": "https://github.com/baronmuh/linuxboard/releases/tag/v1.0.1",
+_parts = LINUXBOARD_VERSION.split(".")
+_NEXT_VERSION = ".".join((_parts[0], _parts[1], str(int(_parts[2]) + 1)))
+fake_info = {"current": LINUXBOARD_VERSION, "latest": _NEXT_VERSION, "update_available": True,
+             "release_url": f"https://github.com/baronmuh/linuxboard/releases/tag/v{_NEXT_VERSION}",
              "notes": "Test release notes"}
-fake_result = {"ok": True, "installed": "1.0.1", "previous": "1.0.0", "health": "ok",
-               "rolled_back": False}
+fake_result = {"ok": True, "installed": _NEXT_VERSION, "previous": LINUXBOARD_VERSION,
+               "health": "ok", "rolled_back": False}
 win._show_page("update")
 pump(3)
-check("updates page shows installed version", "1.0.0" in (win.update_version_row.get_subtitle() or ""))
+check("updates page shows installed version",
+      LINUXBOARD_VERSION in (win.update_version_row.get_subtitle() or ""))
 with mock.patch.object(update_mod, "check_for_update", return_value=fake_info), \
         mock.patch.object(update_mod, "download_and_install",
                           side_effect=update_mod.UpdateError("simulated failure (previous version restored)")):
@@ -566,7 +569,7 @@ with mock.patch.object(update_mod, "check_for_update", return_value=fake_info), 
     while win._update_busy and time.time() < deadline:
         pump(2)
     check("update check detects newer version", bool(win._update_info) and win.update_install_btn.get_sensitive()
-          and "1.0.1" in (win.update_status_row.get_subtitle() or ""))
+          and _NEXT_VERSION in (win.update_status_row.get_subtitle() or ""))
     win._update_install_clicked(None)
     deadline = time.time() + 5
     while win._update_busy and time.time() < deadline:
@@ -582,7 +585,7 @@ with mock.patch.object(update_mod, "check_for_update", return_value=fake_info), 
         pump(2)
     check("successful update confirms only after validation",
           win._update_success and win.update_result_label.get_visible()
-          and "1.0.1" in win.update_result_label.get_text()
+          and _NEXT_VERSION in win.update_result_label.get_text()
           and "health" not in win.update_error_label.get_text())
 os.environ.pop("LINUXBOARD_UPDATE_NO_RELAUNCH", None)
 

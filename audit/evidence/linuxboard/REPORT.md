@@ -23,7 +23,7 @@ LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 
 ## Results
 
-- Unit/integration/contract suite: **174 passed, 0 failed, 0 skipped** (`final/unittest.log`).
+- Unit/integration/contract suite: **175 passed, 0 failed, 0 skipped** (`final/unittest.log`).
 - CLI functional: **30/30** (`final/cli_functional.log`).
 - GUI functional: **140/140** (`final/gui_functional.log`), including check/error/success UI flows of the Updates page.
 - Panel: **10/10**; tray: **11/11**; focused apps/native-interface classification: **12/12**.
