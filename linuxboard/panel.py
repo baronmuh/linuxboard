@@ -5,12 +5,12 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk  # noqa: E402
 
 _CSS = """
-#gboard-panel {
+#linuxboard-panel {
     background-color: @theme_bg_color;
     border: 1px solid @borders;
     padding: 3px;
 }
-#gboard-panel button {
+#linuxboard-panel button {
     padding: 5px 12px;
     min-height: 0;
     min-width: 0;
@@ -23,17 +23,17 @@ _CSS = """
     color: @theme_fg_color;
     font-weight: normal;
 }
-#gboard-panel button:hover {
+#linuxboard-panel button:hover {
     background-color: alpha(@theme_fg_color, 0.10);
 }
-#gboard-panel button.selected {
+#linuxboard-panel button.selected {
     background-color: @theme_selected_bg_color;
     color: @theme_selected_fg_color;
     border-color: @theme_selected_bg_color;
 }
-#gboard-panel button.size-compact { font-size: 9pt; }
-#gboard-panel button.size-normal  { font-size: 11pt; }
-#gboard-panel button.size-large   { font-size: 13pt; }
+#linuxboard-panel button.size-compact { font-size: 9pt; }
+#linuxboard-panel button.size-normal  { font-size: 11pt; }
+#linuxboard-panel button.size-large   { font-size: 13pt; }
 """
 
 
@@ -59,7 +59,7 @@ class SuggestionPanel:
         self.win.set_app_paintable(True)
         self.win.connect("delete-event", lambda *a: True)
         self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
-        self.box.set_name("gboard-panel")
+        self.box.set_name("linuxboard-panel")
         self.win.add(self.box)
         self.win.realize()
         self._install_css()

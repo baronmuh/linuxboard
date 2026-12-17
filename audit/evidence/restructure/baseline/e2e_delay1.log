@@ -40,4 +40,4 @@ PASS  backspacing into a committed word offers in-place suggestions — main='ma
 PASS  Space replaces the edited committed word with its completion once — 'maman '
 PASS  rapid typing loses/duplicates nothing — main='the quick brown fox jumps over the lazy dog ' preedit=''
 
-All end-to-end checks passed. Real screenshots are in /tmp/gboard_e2e_run/screenshots
+All end-to-end checks passed. Real screenshots are in /tmp/linuxboard_e2e_run/screenshots

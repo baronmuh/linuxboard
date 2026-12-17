@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise every CLI subcommand against an isolated GBOARD_HOME."""
+"""Exercise every CLI subcommand against an isolated LINUXBOARD_HOME."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 home = tempfile.mkdtemp(prefix="gbcli-")
-env = dict(os.environ, GBOARD_HOME=home, PYTHONPATH=str(ROOT), PYTHONUTF8="1")
+env = dict(os.environ, LINUXBOARD_HOME=home, PYTHONPATH=str(ROOT), PYTHONUTF8="1")
 checks = []
 
 
@@ -23,7 +23,7 @@ def check(name, cond, detail=""):
 
 
 def run(*args, expect=0):
-    p = subprocess.run([sys.executable, "-m", "gboard_linux.cli", *args], cwd=str(ROOT), env=env,
+    p = subprocess.run([sys.executable, "-m", "linuxboard.cli", *args], cwd=str(ROOT), env=env,
                        capture_output=True, text=True, timeout=60)
     if expect is not None and p.returncode != expect:
         print("CMD FAILED", args, "rc", p.returncode, "OUT", p.stdout[-400:], "ERR", p.stderr[-600:])
@@ -76,12 +76,12 @@ try:
     check("datasets list shows import", "cli-corpus" in p.stdout, p.stdout[:200])
     p = run("search", "clitrainingword", "--sort", "freq")
     check("imported word searchable", "clitrainingword" in p.stdout, p.stdout[:200])
-    run("export-model", str(Path(home) / "model.gboard"))
-    check("export-model creates file", (Path(home) / "model.gboard").exists())
-    run("import-model", str(Path(home) / "model.gboard"))
+    run("export-model", str(Path(home) / "model.linuxboard"))
+    check("export-model creates file", (Path(home) / "model.linuxboard").exists())
+    run("import-model", str(Path(home) / "model.linuxboard"))
     run("reset", "--drop-manual", "--drop-blocked")
     check("reset clears learned stats", "clitrainingword" not in run("search", "clitrainingword").stdout)
-    run("import-model", str(Path(home) / "model.gboard"))
+    run("import-model", str(Path(home) / "model.linuxboard"))
     check("import-model restores exported model", "clitrainingword" in run("search", "clitrainingword").stdout)
 
     p = run("import", str(corpus), "--lang", "en", "--name", "forget-me")
@@ -101,7 +101,7 @@ try:
     check("forget --minutes alias", p.returncode == 0)
 
     run("autostart")
-    auto = Path(home) / "autostart" / "gboard-linux.desktop"
+    auto = Path(home) / "autostart" / "linuxboard.desktop"
     check("autostart writes XDG entry", auto.exists())
     run("autostart", "--off")
     check("autostart --off removes entry", not auto.exists())

@@ -18,19 +18,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
+os.environ.setdefault("LINUXBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
 home = tempfile.mkdtemp(prefix="gbfgui-")
-os.environ["GBOARD_HOME"] = home
+os.environ["LINUXBOARD_HOME"] = home
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk  # noqa: E402
 
-from gboard_linux import config  # noqa: E402
-from gboard_linux.gui import ConfigWindow  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+from linuxboard import config  # noqa: E402
+from linuxboard.gui import ConfigWindow  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 ok = Gtk.init_check()
 assert ok, "no display"
@@ -38,7 +38,7 @@ assert ok, "no display"
 store = PersonalStore()
 store.close()
 
-app = Adw.Application(application_id="com.gboardlinux.GuiFuncTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
+app = Adw.Application(application_id="org.linuxboard.GuiFuncTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
 app.register(None)
 win = ConfigWindow(app, "assistant")
 win.present()
@@ -154,7 +154,7 @@ for row, key in list(win._switches):
     new = dget(config.load_settings(), key)
     check(f"switch {key} writes", new is (not old), f"{old}->{new}")
     if key == "start_at_login":
-        check("autostart switches file with setting", Path(home, "autostart", "gboard-linux.desktop").exists() == new)
+        check("autostart switches file with setting", Path(home, "autostart", "linuxboard.desktop").exists() == new)
     row.set_active(old)
     pump(2)
     check(f"switch {key} restores", dget(config.load_settings(), key) is old)
@@ -375,10 +375,10 @@ check("invalid shortcut rejected and reverted", config.load_settings()["shortcut
 # 9. Autostart switch writes the XDG entry.
 win._on_autostart(True)
 pump(3)
-check("autostart file created", Path(home, "autostart", "gboard-linux.desktop").exists())
+check("autostart file created", Path(home, "autostart", "linuxboard.desktop").exists())
 win._on_autostart(False)
 pump(3)
-check("autostart file removed", not Path(home, "autostart", "gboard-linux.desktop").exists())
+check("autostart file removed", not Path(home, "autostart", "linuxboard.desktop").exists())
 
 # 10. Background training import with progress and dataset list.
 text = Path(home) / "gui-import.txt"
@@ -546,8 +546,48 @@ win._refresh_language_controls()
 pump(4)
 check("settings reset to defaults", config.load_settings()["private_mode"] is False and "en" in config.load_settings()["languages"])
 
+# 12. Built-in updates page: check, failure reporting, successful confirmation.
+from unittest import mock
+import linuxboard.update as update_mod
+os.environ["LINUXBOARD_UPDATE_NO_RELAUNCH"] = "1"
+fake_info = {"current": "1.0.0", "latest": "1.0.1", "update_available": True,
+             "release_url": "https://github.com/baronmuh/linuxboard/releases/tag/v1.0.1",
+             "notes": "Test release notes"}
+fake_result = {"ok": True, "installed": "1.0.1", "previous": "1.0.0", "health": "ok",
+               "rolled_back": False}
+win._show_page("update")
+pump(3)
+check("updates page shows installed version", "1.0.0" in (win.update_version_row.get_subtitle() or ""))
+with mock.patch.object(update_mod, "check_for_update", return_value=fake_info), \
+        mock.patch.object(update_mod, "download_and_install",
+                          side_effect=update_mod.UpdateError("simulated failure (previous version restored)")):
+    win._update_check_clicked(None)
+    deadline = time.time() + 5
+    while win._update_busy and time.time() < deadline:
+        pump(2)
+    check("update check detects newer version", bool(win._update_info) and win.update_install_btn.get_sensitive()
+          and "1.0.1" in (win.update_status_row.get_subtitle() or ""))
+    win._update_install_clicked(None)
+    deadline = time.time() + 5
+    while win._update_busy and time.time() < deadline:
+        pump(2)
+    check("failed update reports error and no success confirmation",
+          not win._update_success and win.update_error_label.get_visible()
+          and "previous version restored" in win.update_error_label.get_text())
+with mock.patch.object(update_mod, "check_for_update", return_value=fake_info), \
+        mock.patch.object(update_mod, "download_and_install", return_value=fake_result):
+    win._update_install_clicked(None)
+    deadline = time.time() + 5
+    while win._update_busy and time.time() < deadline:
+        pump(2)
+    check("successful update confirms only after validation",
+          win._update_success and win.update_result_label.get_visible()
+          and "1.0.1" in win.update_result_label.get_text()
+          and "health" not in win.update_error_label.get_text())
+os.environ.pop("LINUXBOARD_UPDATE_NO_RELAUNCH", None)
+
 # Verify page switching and titles.
-for name in ("appearance", "vocabulary", "training", "advanced"):
+for name in ("appearance", "vocabulary", "training", "update", "advanced"):
     win._show_page(name)
     pump(3)
     check("page switch " + name, win.stack.get_visible_child_name() == name)

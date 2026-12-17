@@ -1,0 +1,8 @@
+corpus: /workspace/hermes/cache/scratch/linuxboard_bench/corpus.txt — 8.0 MB generated in 0.0 s
+import: 1,033,393 tokens in 3.73 s = 277,051 tokens/s (65 batches, 2.14 MB/s)
+progress callbacks: 65  first batch at 0.12 s
+peak RSS (importer process): 22 MB
+database size: 0.5 MB
+separate live-engine process during import: 1,727 probes; median 0.03 ms, p95 0.08 ms, p99 0.13 ms, max 2.75 ms
+live-engine process overall: n=2,017; median 0.03 ms, p95 0.08 ms
+completion after import: Photobioreactor | candidates: ['Photobioreactor']

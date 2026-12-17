@@ -1,0 +1,12 @@
+PASS  panel visible and positioned above caret — (400, 218, 455, 38, 400, 260, 1, 18)
+PASS  normal size style applied — ['flat', 'text-button', 'size-normal', 'cand']
+PASS  size change applies without candidate change — ['flat', 'text-button', 'size-compact', 'cand']
+PASS  compact panel is not wider than normal — (400, 221, 397, 35, 400, 260, 1, 18) vs (400, 218, 455, 38, 400, 260, 1, 18)
+PASS  selection highlight applied
+PASS  button click reports candidate index — [1]
+PASS  panel follows cursor position — (400, 218, 455, 38, 400, 260, 1, 18) -> (640, 378, 455, 38, 640, 420, 1, 18)
+PASS  panel hides with empty lookup
+PASS  close removes CSS provider and marks closed
+PASS  update after close is a safe no-op
+
+10/10 panel checks passed

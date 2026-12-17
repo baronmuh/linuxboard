@@ -1,0 +1,265 @@
+"""Offline tests for the GitHub update mechanism using a local HTTP feed."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("LINUXBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
+
+from linuxboard import update  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
+
+
+def _load_builder():
+    spec = importlib.util.spec_from_file_location("linuxboard_release_builder",
+                                                  ROOT / "scripts" / "build_release.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Feed:
+    def __init__(self):
+        self.routes: dict[str, bytes] = {}
+        feed = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = feed.routes.get(self.path)
+                if data is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        self.server = Server(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def publish(self, version: str, out_dir: Path, *, bad_checksum: bool = False,
+                archive_bytes: bytes | None = None, notes: str = "Test release notes") -> dict:
+        builder = _load_builder()
+        if archive_bytes is None:
+            built = builder.build_release(version, out_dir)
+            archive = Path(built["archive"]).read_bytes()
+            checksum = built["sha256"]
+        else:
+            archive = archive_bytes
+            checksum = hashlib.sha256(archive).hexdigest()
+        name = f"linuxboard-{version}.tar.gz"
+        self.routes[f"/assets/{name}"] = archive
+        sums = f"{'0' * 64}  {name}\n" if bad_checksum else f"{checksum}  {name}\n"
+        self.routes["/assets/SHA256SUMS"] = sums.encode()
+        release = {
+            "tag_name": f"v{version}", "draft": False, "prerelease": False,
+            "html_url": f"{self.base}/release/v{version}", "published_at": "2026-01-01T00:00:00Z",
+            "body": notes,
+            "assets": [
+                {"name": name, "size": len(archive),
+                 "browser_download_url": f"{self.base}/assets/{name}"},
+                {"name": "SHA256SUMS", "size": len(sums),
+                 "browser_download_url": f"{self.base}/assets/SHA256SUMS"},
+            ],
+        }
+        self.routes["/releases/latest"] = json.dumps(release).encode()
+        return release
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="linuxboard-update-test-"))
+        self.prefix = self.tmp / "prefix"
+        self.root = self.prefix / "share" / "linuxboard"
+        self.home = self.tmp / "home"
+        self._env = {k: os.environ.get(k) for k in (
+            "LINUXBOARD_HOME", "LINUXBOARD_UPDATE_ROOT", "LINUXBOARD_UPDATE_PREFIX",
+            "LINUXBOARD_UPDATE_FEED_URL")}
+        os.environ["LINUXBOARD_HOME"] = str(self.home)
+        os.environ.pop("LINUXBOARD_UPDATE_ROOT", None)
+        os.environ.pop("LINUXBOARD_UPDATE_PREFIX", None)
+        os.environ.pop("LINUXBOARD_UPDATE_FEED_URL", None)
+        self.feed = _Feed()
+        self.install_current()
+
+    def tearDown(self):
+        self.feed.close()
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def install_current(self):
+        env = dict(os.environ)
+        env["LINUXBOARD_HOME"] = str(self.home)
+        cp = subprocess.run(["bash", str(ROOT / "scripts" / "install.sh"), "--prefix", str(self.prefix)],
+                            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        self.assertTrue((self.root / "linuxboard" / "__init__.py").is_file())
+
+    def _add_personal_word(self, word: str = "keepsake"):
+        st = PersonalStore()
+        st.add_manual_word("en", word)
+        st.close()
+
+    def test_check_reports_update_and_metadata(self):
+        self.feed.publish("1.0.1", self.tmp / "dist")
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        self.assertEqual(info["current"], "1.0.0")
+        self.assertEqual(info["latest"], "1.0.1")
+        self.assertTrue(info["update_available"])
+        self.assertEqual(info["notes"], "Test release notes")
+        self.assertIn("linuxboard-1.0.1.tar.gz", info["tarball_url"])
+
+    def test_local_http_feed_requires_explicit_test_override(self):
+        self.feed.publish("1.0.1", self.tmp / "dist")
+        old = os.environ.pop("LINUXBOARD_UPDATE_FEED_URL", None)
+        try:
+            with self.assertRaises(update.UpdateError):
+                update.check_for_update()  # official URL only by default
+        finally:
+            if old is not None:
+                os.environ["LINUXBOARD_UPDATE_FEED_URL"] = old
+
+    def test_full_update_preserves_data_and_installs_verified_version(self):
+        self._add_personal_word("keepsake")
+        self.feed.publish("1.0.1", self.tmp / "dist")
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        phases = []
+        res = update.download_and_install(info, root=self.root, feed_url=url,
+                                          progress=lambda p, f, m: phases.append(p),
+                                          restart=False)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["installed"], "1.0.1")
+        self.assertIn('__version__ = "1.0.1"', (self.root / "linuxboard" / "__init__.py").read_text())
+        self.assertIn("verify", phases)
+        self.assertIn("health", phases)
+        self.assertTrue((self.prefix / "bin" / "linuxboard").is_file())
+        self.assertTrue((self.prefix / "share" / "ibus" / "component" / "linuxboard.xml").is_file())
+        st = PersonalStore()
+        self.assertIn("keepsake", st.manual_words("en"))
+        st.close()
+        self.assertFalse((self.prefix / ".linuxboard-update-journal.json").exists())
+        self.assertEqual(list(self.prefix.glob(".linuxboard-backup-*")), [])
+
+    def test_checksum_mismatch_aborts_before_installing(self):
+        self._add_personal_word("keepme")
+        release = self.feed.publish("1.0.1", self.tmp / "dist", bad_checksum=True)
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        with self.assertRaises(update.UpdateError) as cm:
+            update.download_and_install(info, root=self.root, feed_url=url, restart=False)
+        self.assertIn("checksum", str(cm.exception).lower())
+        self.assertIn('__version__ = "1.0.0"', (self.root / "linuxboard" / "__init__.py").read_text())
+        self.assertFalse((self.root / "VERSION").exists())
+        st = PersonalStore()
+        self.assertIn("keepme", st.manual_words("en"))
+        st.close()
+        self.assertEqual(list(self.prefix.glob(".linuxboard-update-*")), [])
+
+    def test_post_install_health_failure_rolls_back(self):
+        self._add_personal_word("rollbackword")
+        self.feed.publish("1.0.1", self.tmp / "dist")
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        with mock.patch.object(update, "_run_health_check",
+                               side_effect=[None, update.UpdateError("simulated failure")]) as hc:
+            with self.assertRaises(update.UpdateError) as cm:
+                update.download_and_install(info, root=self.root, feed_url=url, restart=False)
+        self.assertEqual(hc.call_count, 2)
+        self.assertIn("previous version restored", str(cm.exception))
+        self.assertIn('__version__ = "1.0.0"', (self.root / "linuxboard" / "__init__.py").read_text())
+        self.assertFalse((self.root / "VERSION").exists())
+        st = PersonalStore()
+        self.assertIn("rollbackword", st.manual_words("en"))
+        st.close()
+        self.assertFalse((self.prefix / ".linuxboard-update-journal.json").exists())
+        self.assertEqual(list(self.prefix.glob(".linuxboard-backup-*")), [])
+
+    def test_unsafe_archive_is_rejected_without_touching_install(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for name, data in (("linuxboard-1.0.1/VERSION", b"1.0.1\n"),
+                               ("linuxboard-1.0.1/linuxboard/__init__.py", b'__version__ = "1.0.1"\n'),
+                               ("linuxboard-1.0.1/../evil", b"bad")):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        self.feed.publish("1.0.1", self.tmp / "dist", archive_bytes=buf.getvalue())
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        with self.assertRaises(update.UpdateError):
+            update.download_and_install(info, root=self.root, feed_url=url, restart=False)
+        self.assertFalse((self.tmp / "evil").exists())
+        self.assertIn('__version__ = "1.0.0"', (self.root / "linuxboard" / "__init__.py").read_text())
+
+    def test_interrupted_update_journal_recovers_previous_version(self):
+        backup = self.prefix / ".linuxboard-backup-interrupted"
+        backup.mkdir()
+        shutil.move(str(self.root / "linuxboard"), str(backup / "linuxboard"))
+        (self.root / "linuxboard").mkdir()
+        (self.root / "linuxboard" / "__init__.py").write_text('__version__ = "9.9.9"\n')
+        shutil.copy2(self.prefix / "bin" / "linuxboard", backup / "bin-linuxboard")
+        comp = self.prefix / "share" / "ibus" / "component" / "linuxboard.xml"
+        shutil.copy2(comp, backup / "linuxboard.xml")
+        staging = self.prefix / ".linuxboard-update-stale"
+        staging.mkdir()
+        journal = self.prefix / ".linuxboard-update-journal.json"
+        journal.write_text(json.dumps({
+            "root": str(self.root), "prefix": str(self.prefix), "staging": str(staging),
+            "backup": str(backup), "old_version": "1.0.0", "new_version": "1.0.1",
+            "runtime_backup": {}, "phase": "install", "nested": {"a": 1},
+        }))
+        res = update.recover_interrupted_update(self.root)
+        self.assertTrue(res["recovered"])
+        self.assertIn('__version__ = "1.0.0"', (self.root / "linuxboard" / "__init__.py").read_text())
+        self.assertFalse(journal.exists())
+        self.assertFalse(staging.exists())
+        self.assertFalse(backup.exists())
+
+    def test_version_comparison_and_invalid_versions(self):
+        self.assertTrue(update.parse_version("v1.2.3") > update.parse_version("1.2.2"))
+        with self.assertRaises(update.UpdateError):
+            update.parse_version("latest")
+        with self.assertRaises(update.UpdateError):
+            update._validate_url("http://example.com/x.tar.gz")
+        update._validate_url("https://github.com/baronmuh/linuxboard/releases/download/v1/x.tar.gz")
+
+
+if __name__ == "__main__":
+    unittest.main()

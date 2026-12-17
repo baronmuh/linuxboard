@@ -26,4 +26,4 @@ PASS  per-application exclusion (GTK app id) turns assistance off — abc
 PASS  removing the exclusion restores assistance immediately
 PASS  Escape outside selection mode leaves the typed word untouched and passes Escape through
 
-All end-to-end checks passed. Real screenshots are in /tmp/gboard_e2e_run/screenshots
+All end-to-end checks passed. Real screenshots are in /tmp/linuxboard_e2e_run/screenshots

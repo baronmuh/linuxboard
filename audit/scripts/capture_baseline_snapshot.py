@@ -17,12 +17,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-OUT = ROOT / "audit" / "evidence" / "restructure" / "baseline"
+OUT = ROOT / "audit" / "evidence" / "linuxboard" / "contracts"
 
 
 def ast_api() -> dict:
     api = {}
-    for f in sorted((ROOT / "gboard_linux").glob("*.py")):
+    for f in sorted((ROOT / "linuxboard").glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         mod = {}
         for node in tree.body:
@@ -53,7 +53,7 @@ def runtime_api() -> dict:
              "engine", "importer", "dataset_prompt", "cli", "apps")
     out = {}
     for name in names:
-        mod = importlib.import_module(f"gboard_linux.{name}")
+        mod = importlib.import_module(f"linuxboard.{name}")
         api = {}
         exported = set(getattr(mod, "__all__", ()))
         for attr, obj in sorted(vars(mod).items()):
@@ -61,7 +61,7 @@ def runtime_api() -> dict:
                 continue
             if getattr(obj, "__module__", "") != mod.__name__ and attr not in exported:
                 continue
-            if getattr(obj, "__module__", "") != mod.__name__ and not getattr(obj, "__module__", "").startswith("gboard_linux"):
+            if getattr(obj, "__module__", "") != mod.__name__ and not getattr(obj, "__module__", "").startswith("linuxboard"):
                 continue
             if inspect.isfunction(obj):
                 api[attr] = {"kind": "function", "signature": str(inspect.signature(obj))}
@@ -71,7 +71,7 @@ def runtime_api() -> dict:
                     if mname.startswith("_") and mname != "__init__":
                         continue
                     member = getattr(obj, mname)
-                    if callable(member) and getattr(member, "__module__", "").startswith("gboard_linux"):
+                    if callable(member) and getattr(member, "__module__", "").startswith("linuxboard"):
                         try:
                             methods[mname] = str(inspect.signature(member))
                         except (TypeError, ValueError):
@@ -101,7 +101,7 @@ def parser_snapshot(parser, depth=0):
 
 
 def tokenizer_golden() -> dict:
-    from gboard_linux import tokenizer as t
+    from linuxboard import tokenizer as t
     samples = [
         "L'école d'aujourd'hui — « déjà vu » !",
         "مرحبا بالعالم؟ كيف حالك؟",
@@ -133,8 +133,8 @@ def tokenizer_golden() -> dict:
 
 
 def schema_snapshot() -> dict:
-    from gboard_linux import store
-    os.environ["GBOARD_HOME"] = tempfile.mkdtemp(prefix="gbbase-schema-")
+    from linuxboard import store
+    os.environ["LINUXBOARD_HOME"] = tempfile.mkdtemp(prefix="gbbase-schema-")
     st = store.PersonalStore()
     tables = {}
     indexes = []
@@ -154,14 +154,14 @@ def schema_snapshot() -> dict:
 
 
 def engine_golden() -> dict:
-    from gboard_linux import config
-    from gboard_linux.store import PersonalStore
-    from gboard_linux.importer import import_text_file
-    from gboard_linux.prediction import PredictionEngine
-    from gboard_linux.engine import TypingSession
+    from linuxboard import config
+    from linuxboard.store import PersonalStore
+    from linuxboard.importer import import_text_file
+    from linuxboard.prediction import PredictionEngine
+    from linuxboard.engine import TypingSession
     tmp = Path(tempfile.mkdtemp(prefix="gbbase-engine-"))
-    os.environ["GBOARD_HOME"] = str(tmp)
-    os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty_base"); (tmp / "empty_base").mkdir()
+    os.environ["LINUXBOARD_HOME"] = str(tmp)
+    os.environ["LINUXBOARD_BASE_DIR"] = str(tmp / "empty_base"); (tmp / "empty_base").mkdir()
     st = PersonalStore()
     texts = {
         "en": "we develop development devices every day. development device develop. data science and machine learning. please receive the proposal today. " * 4,
@@ -209,15 +209,15 @@ def engine_golden() -> dict:
 
 
 def error_contracts() -> dict:
-    from gboard_linux import config
-    from gboard_linux.importer import import_text_file
-    from gboard_linux.prediction import PredictionEngine
-    from gboard_linux.store import PersonalStore
+    from linuxboard import config
+    from linuxboard.importer import import_text_file
+    from linuxboard.prediction import PredictionEngine
+    from linuxboard.store import PersonalStore
     out = {}
     tmp = Path(tempfile.mkdtemp(prefix="gbbase-errors-"))
     valid = tmp / "sample.txt"; valid.write_text("hello world", encoding="utf-8")
-    os.environ["GBOARD_HOME"] = str(tmp / "home")
-    os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty")
+    os.environ["LINUXBOARD_HOME"] = str(tmp / "home")
+    os.environ["LINUXBOARD_BASE_DIR"] = str(tmp / "empty")
     (tmp / "empty").mkdir()
     for lang in ("", "bad code!", "x" * 40):
         st = PersonalStore()
@@ -230,7 +230,7 @@ def error_contracts() -> dict:
             st.close()
     st = PersonalStore()
     try:
-        import_text_file(Path("/nonexistent/gboard-missing.txt"), "en", st)
+        import_text_file(Path("/nonexistent/linuxboard-missing.txt"), "en", st)
     except Exception as e:
         out["import_missing_file"] = {"type": type(e).__name__, "message": str(e)}
     finally:
@@ -250,7 +250,7 @@ def build_snapshots() -> dict:
         if p.is_file():
             manifest["files"][name] = {"bytes": p.stat().st_size,
                                        "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
-    from gboard_linux import cli, config
+    from linuxboard import cli, config
     return {
         "manifest.json": manifest,
         "api_snapshot.json": ast_api(),

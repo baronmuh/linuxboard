@@ -12,14 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 home = tempfile.mkdtemp(prefix="gbtray-")
-os.environ["GBOARD_HOME"] = home
+os.environ["LINUXBOARD_HOME"] = home
 os.environ.setdefault("GSETTINGS_BACKEND", "keyfile")
 
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-from gboard_linux import config, tray as tray_mod  # noqa: E402
+from linuxboard import config, tray as tray_mod  # noqa: E402
 
 checks = []
 

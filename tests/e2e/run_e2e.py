@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Self-contained end-to-end verification of Gboard for Linux.
+"""Self-contained end-to-end verification of LinuxBoard.
 
 Starts a private X server (Xvfb), a window manager (openbox), dbus + IBus with
-the real GTK IBus panel, the Gboard IBus engine and a real GTK4 client with the
+the real GTK IBus panel, the LinuxBoard IBus engine and a real GTK4 client with the
 IBus input module.  It then types through the full stack with xdotool and
 checks what the application actually received (not what the engine intended).
 
@@ -23,9 +23,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-DISPLAY = os.environ.get("GBOARD_E2E_DISPLAY", ":96")
+DISPLAY = os.environ.get("LINUXBOARD_E2E_DISPLAY", ":96")
 
-SYSROOT = os.environ.get("GBOARD_SYSROOT", "")
+SYSROOT = os.environ.get("LINUXBOARD_SYSROOT", "")
 IBUS_DAEMON = shutil.which("ibus-daemon") or "/usr/bin/ibus-daemon"
 IBUS = shutil.which("ibus") or "/usr/bin/ibus"
 OPENBOX = shutil.which("openbox")
@@ -35,7 +35,7 @@ XWININFO = shutil.which("xwininfo")
 XWD = shutil.which("xwd")
 PANEL = os.path.join(SYSROOT, "usr/libexec/ibus-ui-gtk3") if SYSROOT else "ibus-ui-gtk3"
 
-TEST_ROOT = Path(os.environ.get("GBOARD_E2E_ROOT") or "/tmp/gboard_e2e_run")
+TEST_ROOT = Path(os.environ.get("LINUXBOARD_E2E_ROOT") or "/tmp/linuxboard_e2e_run")
 SHOTS = TEST_ROOT / "screenshots"
 STATE_FILE = TEST_ROOT / "state.json"
 
@@ -94,7 +94,7 @@ def main() -> int:
         "GTK_IM_MODULE": "ibus",
         "QT_IM_MODULE": "ibus",
         "XMODIFIERS": "@im=ibus",
-        "GBOARD_DEBUG": "1",
+        "LINUXBOARD_DEBUG": "1",
         "HOME": os.environ.get("HOME", "/opt/data"),
     })
     if SYSROOT:
@@ -102,9 +102,9 @@ def main() -> int:
         env["IBUS_COMPONENT_PATH"] = f"{TEST_ROOT}/data/ibus/component:{SYSROOT}/usr/share/ibus/component"
     else:
         env["IBUS_COMPONENT_PATH"] = f"{TEST_ROOT}/data/ibus/component:/usr/share/ibus/component"
-    env.pop("GBOARD_HOME", None)
+    env.pop("LINUXBOARD_HOME", None)
     os.environ.update({k: env[k] for k in ("DISPLAY", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-                                           "XDG_RUNTIME_DIR", "GBOARD_DEBUG")})
+                                           "XDG_RUNTIME_DIR", "LINUXBOARD_DEBUG")})
 
     procs: list[subprocess.Popen] = []
 
@@ -141,8 +141,8 @@ def main() -> int:
             time.sleep(0.5)
 
         # ------------------------------------------------------------- data
-        from gboard_linux import config
-        from gboard_linux.store import PersonalStore
+        from linuxboard import config
+        from linuxboard.store import PersonalStore
         config.save_settings(config.DEFAULTS)
         st = PersonalStore()
         st.reset_learning(keep_manual=False, keep_blocked=False)
@@ -150,28 +150,28 @@ def main() -> int:
 
         comp_dir = TEST_ROOT / "data/ibus/component"
         comp_dir.mkdir(parents=True, exist_ok=True)
-        comp_src = (ROOT / "ibus/org.freedesktop.IBus.Gboard.xml").read_text()
-        comp_src = re.sub(r"<exec>.*?</exec>", f"<exec>{ROOT}/scripts/gboard-engine-run</exec>", comp_src)
-        (comp_dir / "gboard.xml").write_text(comp_src)
+        comp_src = (ROOT / "ibus/org.freedesktop.IBus.LinuxBoard.xml").read_text()
+        comp_src = re.sub(r"<exec>.*?</exec>", f"<exec>{ROOT}/scripts/linuxboard-engine-run</exec>", comp_src)
+        (comp_dir / "linuxboard.xml").write_text(comp_src)
 
         # ------------------------------------------------------------- ibus
         ibus_cmd = [IBUS_DAEMON, "-d", "-r", "--config=disable", "--emoji-extension=disable"]
         if os.path.exists(PANEL):
             ibus_cmd.insert(2, f"--panel={PANEL}")
         run(ibus_cmd, env=env, timeout=10)
-        wait_for(lambda: "gboard" in run([IBUS, "list-engine"], env=env, timeout=4).stdout, timeout=10, what="ibus engine list")
-        run([IBUS, "engine", "gboard"], env=env, timeout=8)
-        wait_for(lambda: run([IBUS, "engine"], env=env, timeout=3).stdout.strip().endswith("gboard"), timeout=8, what="engine activation")
+        wait_for(lambda: "linuxboard" in run([IBUS, "list-engine"], env=env, timeout=4).stdout, timeout=10, what="ibus engine list")
+        run([IBUS, "engine", "linuxboard"], env=env, timeout=8)
+        wait_for(lambda: run([IBUS, "engine"], env=env, timeout=3).stdout.strip().endswith("linuxboard"), timeout=8, what="engine activation")
         time.sleep(0.8)
 
         # ----------------------------------------------------------- client
         client_env = dict(env)
-        client_env["GBOARD_E2E_OUT"] = str(STATE_FILE)
+        client_env["LINUXBOARD_E2E_OUT"] = str(STATE_FILE)
         client = subprocess.Popen([sys.executable, str(ROOT / "tests/e2e/gtk_client.py")],
                                   cwd=str(ROOT), env=client_env,
                                   stdout=open(TEST_ROOT / "client.log", "wb"), stderr=subprocess.STDOUT)
         procs.append(client)
-        wid = wait_for(lambda: run([XDOTOOL, "search", "--onlyvisible", "--name", "Gboard E2E Client"], timeout=2).stdout.strip().splitlines()[-1] if run([XDOTOOL, "search", "--onlyvisible", "--name", "Gboard E2E Client"], timeout=2).stdout.strip() else None,
+        wid = wait_for(lambda: run([XDOTOOL, "search", "--onlyvisible", "--name", "LinuxBoard E2E Client"], timeout=2).stdout.strip().splitlines()[-1] if run([XDOTOOL, "search", "--onlyvisible", "--name", "LinuxBoard E2E Client"], timeout=2).stdout.strip() else None,
                       timeout=10, what="client window")
         time.sleep(1.2)
         act = run([XDOTOOL, "windowactivate", "--sync", wid], timeout=4)
@@ -209,7 +209,7 @@ def main() -> int:
             key("BackSpace", pause=0.35)
 
         def engine_log():
-            p = Path(env["XDG_RUNTIME_DIR"]) / "gboard-linux" / "engine.log"
+            p = Path(env["XDG_RUNTIME_DIR"]) / "linuxboard" / "engine.log"
             return p.read_text(errors="replace") if p.exists() else ""
 
         def engine_window():
@@ -397,15 +397,15 @@ def main() -> int:
 
         # 7 ------------------------------------------------------- app exclusion list
         clear_main()
-        config.update_settings(lambda s: s["exclusions"]["apps"].append("com.gboardlinux.e2eclient")
-                               if "com.gboardlinux.e2eclient" not in s["exclusions"]["apps"] else None)
+        config.update_settings(lambda s: s["exclusions"]["apps"].append("org.linuxboard.e2eclient")
+                               if "org.linuxboard.e2eclient" not in s["exclusions"]["apps"] else None)
         key("F6", pause=0.3); key("F5", pause=0.4); click_rel(250, 45)
         key("End", pause=0.2)
         keys(["a", "b", "c"], pause=0.22)
         s = wait_state(lambda s: s.get("main", "").endswith("abc"), what="excluded app typing")
         check("per-application exclusion (GTK app id) turns assistance off", s["main"].endswith("abc") and s["preedit"] == "" and not panel_mapped(), s["main"])
         config.update_settings(lambda s: s["exclusions"].__setitem__(
-            "apps", [a for a in s["exclusions"]["apps"] if a != "com.gboardlinux.e2eclient"]))
+            "apps", [a for a in s["exclusions"]["apps"] if a != "org.linuxboard.e2eclient"]))
         key("F6", pause=0.3); key("F5", pause=0.4); click_rel(250, 45)
         key("End", pause=0.2); key("space", pause=0.35); keys(["d", "e", "v"])
         s = wait_state(lambda s: s.get("preedit") == "development", what="assistance restored")
@@ -529,7 +529,7 @@ def main() -> int:
         fast_keys = []
         for ch in fast_text:
             fast_keys.append("space" if ch == " " else ch)
-        run([XDOTOOL, "key", "--delay", os.environ.get("GBOARD_E2E_KEY_DELAY", "2")] + fast_keys, timeout=15)
+        run([XDOTOOL, "key", "--delay", os.environ.get("LINUXBOARD_E2E_KEY_DELAY", "2")] + fast_keys, timeout=15)
         s = wait_state(lambda s: s.get("main") == fast_text and s.get("preedit") == "",
                        timeout=12, what="rapid typing result")
         check("rapid typing loses/duplicates nothing",
@@ -540,7 +540,7 @@ def main() -> int:
     except Fail as exc:
         log("\nE2E FAILURE:", exc)
         try:
-            lp = Path(env["XDG_RUNTIME_DIR"]) / "gboard-linux" / "engine.log"
+            lp = Path(env["XDG_RUNTIME_DIR"]) / "linuxboard" / "engine.log"
             if lp.exists():
                 log("--- engine log tail ---")
                 log("\n".join(lp.read_text(errors="replace").splitlines()[-25:]))

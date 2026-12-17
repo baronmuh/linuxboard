@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
-from gboard_linux.panel import SuggestionPanel  # noqa: E402
+from linuxboard.panel import SuggestionPanel  # noqa: E402
 
 checks = []
 

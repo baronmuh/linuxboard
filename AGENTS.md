@@ -32,10 +32,10 @@ Entry point for AI-assisted work in this repository. Read only the documents and
 ## Commands
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 /usr/bin/python3 -m unittest discover -s tests
-/usr/bin/python3 audit/scripts/capture_baseline_snapshot.py --out /tmp/gbo-current --compare audit/evidence/restructure/baseline
+/usr/bin/python3 audit/scripts/capture_baseline_snapshot.py --out /tmp/linuxboard-current --compare audit/evidence/linuxboard/contracts
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
 bash tests/e2e/run_e2e.sh
 ```

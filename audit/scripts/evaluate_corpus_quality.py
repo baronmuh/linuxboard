@@ -28,9 +28,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "audit" / "scripts"))
 import evaluate_universal as eu  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.prediction import PredictionEngine  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.prediction import PredictionEngine  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 LANG = "en"
 
@@ -38,7 +38,7 @@ LANG = "en"
 def build_variants(text: str) -> dict[str, str]:
     sents = [s.strip() for s in text.splitlines() if s.strip()]
     words = [w for w, _ in eu.tokenize(text, mode="word")] if hasattr(eu, "tokenize") else []
-    from gboard_linux.tokenizer import tokenize
+    from linuxboard.tokenizer import tokenize
     words = [w for w, _ in tokenize(text, mode="word")]
     target_words = len(words)
     out = {"natural": text}
@@ -89,8 +89,8 @@ def main():
     results = {}
     for name, body in variants.items():
         tmp = Path(tempfile.mkdtemp(prefix=f"gbqual-{name}-"))
-        os.environ["GBOARD_HOME"] = str(tmp)
-        os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
+        os.environ["LINUXBOARD_HOME"] = str(tmp)
+        os.environ["LINUXBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
         st = PersonalStore()
         path = tmp / f"{name}.txt"; path.write_text(body, encoding="utf-8")
         imp = import_text_file(path, LANG, st, dataset_name=name)

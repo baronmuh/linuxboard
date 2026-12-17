@@ -13,8 +13,8 @@ from . import config  # noqa: E402
 
 
 def _open_gui():
-    exe = shutil.which("gboard")
-    cmd = [exe, "gui"] if exe else [sys.executable, "-m", "gboard_linux.cli", "gui"]
+    exe = shutil.which("linuxboard")
+    cmd = [exe, "gui"] if exe else [sys.executable, "-m", "linuxboard.cli", "gui"]
     try:
         subprocess.Popen(cmd, start_new_session=True)
     except Exception:
@@ -105,8 +105,8 @@ class Tray:
             return
         self._last_state = state
         on, priv, tray_on = state
-        tip = "Gboard: private mode (predictions on, learning off)" if on and priv else (
-            "Gboard: typing assistant on" if on else "Gboard: typing assistant off")
+        tip = "LinuxBoard: private mode (predictions on, learning off)" if on and priv else (
+            "LinuxBoard: typing assistant on" if on else "LinuxBoard: typing assistant off")
         self.icon.set_tooltip_text(tip)
         pix = self._pixbufs()
         if pix.get("off") is not None:
@@ -150,7 +150,7 @@ class Tray:
 def main(argv=None) -> int:
     ok, _argv = Gtk.init_check(sys.argv if argv is None else [sys.argv[0], *argv])
     if not ok:
-        sys.stderr.write("gboard tray: cannot connect to display\n")
+        sys.stderr.write("linuxboard tray: cannot connect to display\n")
         return 1
     tray = Tray()
     Gtk.main()

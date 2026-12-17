@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+    <name>org.freedesktop.IBus.LinuxBoard</name>
+    <description>LinuxBoard — private typing assistant for any language</description>
+    <exec>/workspace/linuxboard/scripts/linuxboard-engine-run</exec>
+    <version>1.0.0</version>
+    <author>LinuxBoard contributors</author>
+    <license>MIT</license>
+    <homepage>https://github.com/baronmuh/linuxboard</homepage>
+    <textdomain>linuxboard</textdomain>
+    <engines>
+        <engine>
+            <name>linuxboard</name>
+            <language>en</language>
+            <license>MIT</license>
+            <author>LinuxBoard contributors</author>
+            <icon>ibus-keyboard</icon>
+            <longname>LinuxBoard Assistant</longname>
+            <description>Context-aware completion, prediction and autocorrection for any language</description>
+            <rank>1</rank>
+            <symbol>L</symbol>
+        </engine>
+    </engines>
+</component>

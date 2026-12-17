@@ -2,14 +2,14 @@
 """Long typing session: latency percentiles, RSS stability and DB growth."""
 import gc, os, random, shutil, statistics, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
-tmp = tempfile.mkdtemp(prefix='gbstress-'); os.environ['GBOARD_HOME'] = tmp
+tmp = tempfile.mkdtemp(prefix='gbstress-'); os.environ['LINUXBOARD_HOME'] = tmp
 def rss_mb():
     with open('/proc/self/statm') as f: return int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 1048576
 try:
-    from gboard_linux import config
-    from gboard_linux.engine import TypingSession
-    from gboard_linux.prediction import PredictionEngine
-    from gboard_linux.store import PersonalStore
+    from linuxboard import config
+    from linuxboard.engine import TypingSession
+    from linuxboard.prediction import PredictionEngine
+    from linuxboard.store import PersonalStore
     s = config.load_settings(); st = PersonalStore(); st.reset_learning(False, False)
     p = PredictionEngine(st); p.base('en').prepare()
     ts = TypingSession(st, s, p)

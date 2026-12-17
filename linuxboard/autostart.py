@@ -12,15 +12,15 @@ def autostart_apply(enabled: bool) -> Path:
     p = paths.autostart_path()
     if enabled:
         p.parent.mkdir(parents=True, exist_ok=True)
-        launcher = shutil.which("gboard")
+        launcher = shutil.which("linuxboard")
         if launcher:
             exec_line = launcher
         else:
-            exec_line = f"{sys.executable} -m gboard_linux.cli"
+            exec_line = f"{sys.executable} -m linuxboard.cli"
         content = (
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=Gboard for Linux\n"
+            "Name=LinuxBoard\n"
             "Comment=Typing assistant tray indicator\n"
             f"Exec={exec_line} tray\n"
             "Icon=input-keyboard\n"

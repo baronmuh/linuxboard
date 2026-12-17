@@ -19,11 +19,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "audit" / "scripts"))
 import evaluate_universal as eu  # noqa: E402
-import gboard_linux.prediction as pr  # noqa: E402
-import gboard_linux.model.common as pr_common  # noqa: E402
-from gboard_linux.model import completion as pr_completion, correction as pr_correction, statistics as pr_statistics  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+import linuxboard.prediction as pr  # noqa: E402
+import linuxboard.model.common as pr_common  # noqa: E402
+from linuxboard.model import completion as pr_completion, correction as pr_correction, statistics as pr_statistics  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 
 def set_weight(name, value):
@@ -38,8 +38,8 @@ def main():
     langs_corr = ["en", "fr", "tr", "ar", "de"]
 
     def build(lang):
-        tmp = Path(tempfile.mkdtemp(prefix=f"gbabl-{lang}-")); os.environ["GBOARD_HOME"] = str(tmp)
-        os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
+        tmp = Path(tempfile.mkdtemp(prefix=f"gbabl-{lang}-")); os.environ["LINUXBOARD_HOME"] = str(tmp)
+        os.environ["LINUXBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
         st = PersonalStore(); import_text_file(eu.DATA / f"{lang}_train.txt", lang, st, dataset_name="t")
         return tmp, st
 

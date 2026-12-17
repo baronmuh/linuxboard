@@ -1,9 +1,9 @@
 test_accepted_correction_bias_positive (test_engine.AutocorrectTests.test_accepted_correction_bias_positive) ... ok
 test_autocorrect_disabled (test_engine.AutocorrectTests.test_autocorrect_disabled) ... ok
-test_disabled_word_is_not_autocorrected_away (test_engine.AutocorrectTests.test_disabled_word_is_not_autocorrected_away) ... /workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10026b0>
+test_disabled_word_is_not_autocorrected_away (test_engine.AutocorrectTests.test_disabled_word_is_not_autocorrected_away) ... /workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10026b0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10027a0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10027a0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -20,49 +20,49 @@ test_plain_word_commit_includes_space (test_engine.CompletionAndSpaceTests.test_
 test_selection_mode_escape_and_backspace (test_engine.CompletionAndSpaceTests.test_selection_mode_escape_and_backspace) ... ok
 test_show_suggestions_off_hides_ui (test_engine.CompletionAndSpaceTests.test_show_suggestions_off_hides_ui) ... ok
 test_space_with_empty_buffer_returns_native_key (test_engine.CompletionAndSpaceTests.test_space_with_empty_buffer_returns_native_key) ... ok
-test_tab_and_arrows_normal_behavior_without_suggestions (test_engine.CompletionAndSpaceTests.test_tab_and_arrows_normal_behavior_without_suggestions) ... /workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10017b0>
+test_tab_and_arrows_normal_behavior_without_suggestions (test_engine.CompletionAndSpaceTests.test_tab_and_arrows_normal_behavior_without_suggestions) ... /workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10017b0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1002a70>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1002a70>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10033d0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10033d0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003790>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003790>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003c40>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003c40>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003a60>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1003a60>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07145e0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07145e0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07146d0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07146d0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07147c0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07147c0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07148b0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07148b0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07144f0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07144f0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714040>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714040>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714a90>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714a90>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07149a0>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07149a0>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714b80>
+/workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714b80>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -77,33 +77,33 @@ test_forget_preserves_manual_dictionary_and_blocked (test_engine.ForgetAndImport
 test_forget_recent_reverts_recent_ngrams (test_engine.ForgetAndImportTests.test_forget_recent_reverts_recent_ngrams) ... ok
 test_forget_recent_rolls_back_counts_exactly (test_engine.ForgetAndImportTests.test_forget_recent_rolls_back_counts_exactly) ... ok
 test_forget_window_reverts_import_but_keeps_older_knowledge (test_engine.ForgetAndImportTests.test_forget_window_reverts_import_but_keeps_older_knowledge) ... ok
-test_import_text_file_and_dataset_removal_rolls_back (test_engine.ForgetAndImportTests.test_import_text_file_and_dataset_removal_rolls_back) ... /workspace/gboard-linux/gboard_linux/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714c70>
+test_import_text_file_and_dataset_removal_rolls_back (test_engine.ForgetAndImportTests.test_import_text_file_and_dataset_removal_rolls_back) ... /workspace/linuxboard/linuxboard/base.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b0714c70>
   self.words[word] = (float(freq), float(caps), int(corpus))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_prune_history_keeps_counts_but_limits_rollback (test_engine.ForgetAndImportTests.test_prune_history_keeps_counts_but_limits_rollback) ... ok
-test_bilingual_english_and_french (test_engine.LanguageTests.test_bilingual_english_and_french) ... /workspace/gboard-linux/gboard_linux/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07148b0>
+test_bilingual_english_and_french (test_engine.LanguageTests.test_bilingual_english_and_french) ... /workspace/linuxboard/linuxboard/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b07148b0>
   return "".join(c for c in nfkd if not unicodedata.combining(c))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_dead_key_acute_composes_e (test_engine.LanguageTests.test_dead_key_acute_composes_e) ... ok
 test_dead_key_without_composable_letter_flushes_spacing (test_engine.LanguageTests.test_dead_key_without_composable_letter_flushes_spacing) ... ok
 test_double_dead_key_flushes_first_as_spacing (test_engine.LanguageTests.test_double_dead_key_flushes_first_as_spacing) ... ok
-test_french_accent_autocorrection (test_engine.LanguageTests.test_french_accent_autocorrection) ... /workspace/gboard-linux/gboard_linux/base.py:46: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10027a0>
+test_french_accent_autocorrection (test_engine.LanguageTests.test_french_accent_autocorrection) ... /workspace/linuxboard/linuxboard/base.py:46: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10027a0>
   items = sorted(((w, info[0]) for w, info in self.words.items()), key=lambda x: x[0])
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/base.py:46: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10017b0>
+/workspace/linuxboard/linuxboard/base.py:46: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10017b0>
   items = sorted(((w, info[0]) for w, info in self.words.items()), key=lambda x: x[0])
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_french_apostrophe_completion (test_engine.LanguageTests.test_french_apostrophe_completion) ... ok
-test_french_context_distinguishes_resume (test_engine.LanguageTests.test_french_context_distinguishes_resume) ... /workspace/gboard-linux/gboard_linux/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10033d0>
+test_french_context_distinguishes_resume (test_engine.LanguageTests.test_french_context_distinguishes_resume) ... /workspace/linuxboard/linuxboard/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10033d0>
   return "".join(c for c in nfkd if not unicodedata.combining(c))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10026b0>
+/workspace/linuxboard/linuxboard/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b10026b0>
   return "".join(c for c in nfkd if not unicodedata.combining(c))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/gboard-linux/gboard_linux/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1002a70>
+/workspace/linuxboard/linuxboard/tokenizer.py:28: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f84b1002a70>
   return "".join(c for c in nfkd if not unicodedata.combining(c))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok

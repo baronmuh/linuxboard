@@ -3,7 +3,7 @@
 
 For every language in audit/data/multilingual/<code>_{train,eval}.txt:
   * import the disjoint training file into a fresh personal store **without any
-    bundled base dictionary** (GBOARD_BASE_DIR points to an empty directory);
+    bundled base dictionary** (LINUXBOARD_BASE_DIR points to an empty directory);
   * evaluate next-token prediction (top-1/top-5/MRR, latency) on held-out
     sentences using the language's learned segmentation mode;
   * evaluate learning curves at 10 %, 50 % and 100 % of the training file;
@@ -37,12 +37,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 DATA = ROOT / "audit" / "data" / "multilingual"
 
-from gboard_linux import config  # noqa: E402
-from gboard_linux.engine import TypingSession  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.prediction import PredictionEngine  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
-from gboard_linux.tokenizer import graphemes, tokenize, is_letter  # noqa: E402
+from linuxboard import config  # noqa: E402
+from linuxboard.engine import TypingSession  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.prediction import PredictionEngine  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
+from linuxboard.tokenizer import graphemes, tokenize, is_letter  # noqa: E402
 
 GOLD = {
     "en": "English", "fr": "French", "ar": "Arabic", "zh": "Chinese", "ja": "Japanese",
@@ -252,10 +252,10 @@ def completion_metrics(store: PersonalStore, pred: PredictionEngine, settings: d
 
 def run_language(lang: str, quick: bool) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix=f"gbuniv-{lang}-"))
-    os.environ["GBOARD_HOME"] = str(tmp)
+    os.environ["LINUXBOARD_HOME"] = str(tmp)
     # No bundled base dictionaries: every statistic must come from the import.
     empty_base = tmp / "empty_base"; empty_base.mkdir()
-    os.environ["GBOARD_BASE_DIR"] = str(empty_base)
+    os.environ["LINUXBOARD_BASE_DIR"] = str(empty_base)
     store = PersonalStore()
     train_path = DATA / f"{lang}_train.txt"
     eval_path = DATA / f"{lang}_eval.txt"
@@ -301,8 +301,8 @@ def run_language(lang: str, quick: bool) -> dict:
         for frac in (0.1, 0.5, 1.0):
             sub = tmp / f"curve_{int(frac*100)}"
             sub.mkdir()
-            os.environ["GBOARD_HOME"] = str(sub)
-            os.environ["GBOARD_BASE_DIR"] = str(empty_base)
+            os.environ["LINUXBOARD_HOME"] = str(sub)
+            os.environ["LINUXBOARD_BASE_DIR"] = str(empty_base)
             st2 = PersonalStore()
             p2 = sub / "part.txt"
             p2.write_text(raw_text[: max(1000, int(len(raw_text) * frac))], encoding="utf-8")

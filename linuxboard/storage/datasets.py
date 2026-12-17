@@ -90,7 +90,7 @@ class DatasetMixin:
         try:
             tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not {"words", "ngrams", "events"} <= tables:
-                raise ValueError("not a Gboard for Linux personal model")
+                raise ValueError("not a LinuxBoard personal model")
             src.backup(self.con)
         finally:
             src.close()

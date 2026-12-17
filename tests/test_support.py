@@ -13,12 +13,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
+os.environ.setdefault("LINUXBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
-from gboard_linux import cli, config, hotkeys, paths  # noqa: E402
-from gboard_linux.apps import app_excluded, native_interface_reason, session_is_locked  # noqa: E402
-from gboard_linux.importer import ImportCancelled, NGRAM_BATCH_LIMITS, import_text_file  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+from linuxboard import cli, config, hotkeys, paths  # noqa: E402
+from linuxboard.apps import app_excluded, native_interface_reason, session_is_locked  # noqa: E402
+from linuxboard.importer import ImportCancelled, NGRAM_BATCH_LIMITS, import_text_file  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 
 class HotkeyTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class ExclusionRuleTests(unittest.TestCase):
         self.assertTrue(app_excluded(s, None, {"native_reason": "desktop_shell"}))
 
     def test_desktop_entry_categories_detect_system_interfaces(self):
-        import gboard_linux.apps as apps_mod
+        import linuxboard.apps as apps_mod
         tmp = tempfile.mkdtemp()
         try:
             apps_dir = Path(tmp) / "applications"
@@ -123,7 +123,7 @@ class ExclusionRuleTests(unittest.TestCase):
 
     def test_focused_monitor_reports_lock_screen_context(self):
         from unittest import mock
-        import gboard_linux.apps as apps_mod
+        import linuxboard.apps as apps_mod
         with mock.patch.object(apps_mod, "session_is_locked", return_value=True), \
                 mock.patch.object(apps_mod, "x11_interface_info",
                                   return_value={"ids": {"firefox"}, "window_types": set(),
@@ -229,8 +229,8 @@ class ConfigTests(unittest.TestCase):
 
     def test_personal_data_files_are_owner_only(self):
         tmp = tempfile.mkdtemp(prefix="gbperm-")
-        old = os.environ.get("GBOARD_HOME")
-        os.environ["GBOARD_HOME"] = tmp
+        old = os.environ.get("LINUXBOARD_HOME")
+        os.environ["LINUXBOARD_HOME"] = tmp
         st = PersonalStore()
         try:
             st.record_event("en", "typing", {"w": {"privateword": 1}})
@@ -242,15 +242,15 @@ class ConfigTests(unittest.TestCase):
                 p = Path(str(paths.db_path()) + suffix)
                 if p.exists():
                     self.assertEqual(p.stat().st_mode & 0o077, 0, f"{p} mode {oct(p.stat().st_mode)}")
-            out = Path(tmp) / "exported.gboard"
+            out = Path(tmp) / "exported.linuxboard"
             st.export_to(out)
             self.assertEqual(out.stat().st_mode & 0o077, 0, oct(out.stat().st_mode))
         finally:
             st.close()
             if old is None:
-                os.environ.pop("GBOARD_HOME", None)
+                os.environ.pop("LINUXBOARD_HOME", None)
             else:
-                os.environ["GBOARD_HOME"] = old
+                os.environ["LINUXBOARD_HOME"] = old
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_concurrent_settings_updates_do_not_lose_changes(self):
@@ -305,8 +305,8 @@ class ConfigTests(unittest.TestCase):
 class CliAndAutostartTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbcli-")
-        self._old_env = {k: os.environ.get(k) for k in ("GBOARD_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")}
-        os.environ["GBOARD_HOME"] = self.tmp
+        self._old_env = {k: os.environ.get(k) for k in ("LINUXBOARD_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")}
+        os.environ["LINUXBOARD_HOME"] = self.tmp
 
     def tearDown(self):
         for k, v in self._old_env.items():
@@ -388,7 +388,7 @@ class CliAndAutostartTests(unittest.TestCase):
         st = PersonalStore()
         st.add_manual_word("en", "exportword")
         st.close()
-        dest = Path(self.tmp) / "backup.gboard"
+        dest = Path(self.tmp) / "backup.linuxboard"
         code, out, _ = self.run_cli("export-model", str(dest))
         self.assertEqual(code, 0)
         self.assertTrue(dest.exists())
@@ -416,7 +416,7 @@ class CliAndAutostartTests(unittest.TestCase):
     def test_doctor_runs(self):
         code, out, _ = self.run_cli("doctor")
         self.assertEqual(code, 0)
-        self.assertIn("Gboard for Linux health check", out)
+        self.assertIn("LinuxBoard health check", out)
         self.assertIn("base_en.db", out)
 
 
@@ -471,33 +471,33 @@ class CliAndAutostartTests(unittest.TestCase):
 class UniversalLanguageTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbuniv-")
-        self._home = os.environ.get("GBOARD_HOME")
-        self._base = os.environ.get("GBOARD_BASE_DIR")
-        os.environ["GBOARD_HOME"] = self.tmp
-        os.environ["GBOARD_BASE_DIR"] = os.path.join(self.tmp, "no_bases")
-        os.makedirs(os.environ["GBOARD_BASE_DIR"], exist_ok=True)
+        self._home = os.environ.get("LINUXBOARD_HOME")
+        self._base = os.environ.get("LINUXBOARD_BASE_DIR")
+        os.environ["LINUXBOARD_HOME"] = self.tmp
+        os.environ["LINUXBOARD_BASE_DIR"] = os.path.join(self.tmp, "no_bases")
+        os.makedirs(os.environ["LINUXBOARD_BASE_DIR"], exist_ok=True)
         self.store = PersonalStore()
 
     def tearDown(self):
         self.store.close()
         if self._home is None:
-            os.environ.pop("GBOARD_HOME", None)
+            os.environ.pop("LINUXBOARD_HOME", None)
         else:
-            os.environ["GBOARD_HOME"] = self._home
+            os.environ["LINUXBOARD_HOME"] = self._home
         if self._base is None:
-            os.environ.pop("GBOARD_BASE_DIR", None)
+            os.environ.pop("LINUXBOARD_BASE_DIR", None)
         else:
-            os.environ["GBOARD_BASE_DIR"] = self._base
+            os.environ["LINUXBOARD_BASE_DIR"] = self._base
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _import(self, lang, text):
-        from gboard_linux.importer import import_text_file
+        from linuxboard.importer import import_text_file
         p = Path(self.tmp) / f"{lang}.txt"
         p.write_text(text, encoding="utf-8")
         return import_text_file(p, lang, self.store, dataset_name=f"{lang}.txt")
 
     def test_default_install_ships_english_only(self):
-        from gboard_linux import config
+        from linuxboard import config
         data_dir = Path(paths.__file__).resolve().parent / "data"
         bases = sorted(p.name for p in data_dir.glob("base_*.db"))
         self.assertEqual(bases, ["base_en.db"])
@@ -505,7 +505,7 @@ class UniversalLanguageTests(unittest.TestCase):
         self.assertEqual(config.DEFAULTS["primary_language"], "en")
 
     def test_unicode_grapheme_and_token_segmentation(self):
-        from gboard_linux.tokenizer import graphemes, tokenize, detect_continuous, SENTENCE_END
+        from linuxboard.tokenizer import graphemes, tokenize, detect_continuous, SENTENCE_END
         self.assertEqual(graphemes("हिन्दी"), ["हि", "न्दी"])
         self.assertEqual(len(graphemes("ภาษาไทย")), 7)
         self.assertEqual([w for w, _ in tokenize("مرحبا بالعالم", "word")], ["مرحبا", "بالعالم"])
@@ -517,14 +517,14 @@ class UniversalLanguageTests(unittest.TestCase):
             self.assertIn(ch, SENTENCE_END)
 
     def test_import_only_arbitrary_language_corrects_and_predicts(self):
-        from gboard_linux import config
+        from linuxboard import config
         text = ("مرحبا بالعالم الجميل في هذا اليوم الجميل. " * 20)
         self._import("qaa", text)  # invented/private-use code, no source change
         meta = self.store.language_meta("qaa")
         self.assertTrue(meta)
         self.assertEqual(self.store.language_mode("qaa"), "word")
         s = config.validate({"languages": ["qaa"], "primary_language": "qaa"})
-        from gboard_linux.prediction import PredictionEngine
+        from linuxboard.prediction import PredictionEngine
         pred = PredictionEngine(self.store)
         try:
             nw = pred.next_words(["مرحبا"], ["qaa"], s, limit=5, primary="qaa")
@@ -535,9 +535,9 @@ class UniversalLanguageTests(unittest.TestCase):
             pred.close()
 
     def test_continuous_script_direct_commit_and_next_grapheme_prediction(self):
-        from gboard_linux import config
-        from gboard_linux.engine import TypingSession
-        from gboard_linux.prediction import PredictionEngine
+        from linuxboard import config
+        from linuxboard.engine import TypingSession
+        from linuxboard.prediction import PredictionEngine
         self._import("zh", "你好世界。今天天气很好。\n" * 25)
         self.assertEqual(self.store.language_mode("zh"), "continuous")
         s = config.validate({"languages": ["zh"], "primary_language": "zh", "learning": {"enabled": False}})
@@ -587,7 +587,7 @@ class UniversalLanguageTests(unittest.TestCase):
 
 class StatisticalBaseModelTests(unittest.TestCase):
     def test_generic_folded_and_compact_lexicon_indexes(self):
-        from gboard_linux.base import BaseModel
+        from linuxboard.base import BaseModel
         en = BaseModel("en")
         fr = BaseModel("fr")
         try:
@@ -611,21 +611,21 @@ class StatisticalBaseModelTests(unittest.TestCase):
 class ImportSafetyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbimp-")
-        self._home = os.environ.get("GBOARD_HOME")
-        os.environ["GBOARD_HOME"] = self.tmp
+        self._home = os.environ.get("LINUXBOARD_HOME")
+        os.environ["LINUXBOARD_HOME"] = self.tmp
         self.store = PersonalStore()
 
     def tearDown(self):
         self.store.close()
         if self._home is None:
-            os.environ.pop("GBOARD_HOME", None)
+            os.environ.pop("LINUXBOARD_HOME", None)
         else:
-            os.environ["GBOARD_HOME"] = self._home
+            os.environ["LINUXBOARD_HOME"] = self._home
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_generalizes_accent_and_capitalization_to_unseen_imported_words(self):
-        from gboard_linux import config
-        from gboard_linux.prediction import PredictionEngine
+        from linuxboard import config
+        from linuxboard.prediction import PredictionEngine
         p = Path(self.tmp) / "personal_domain.txt"
         p.write_text(
             ("Le zorglubé rayonne dans l'atelier. Zephyrix construit le zorglubé. "

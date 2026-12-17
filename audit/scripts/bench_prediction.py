@@ -40,12 +40,12 @@ def main() -> int:
     do_profile = "--profile" in sys.argv
     cold_first = "--cold-first" in sys.argv
     home = tempfile.mkdtemp(prefix="gb-bench-")
-    os.environ["GBOARD_HOME"] = home
+    os.environ["LINUXBOARD_HOME"] = home
     try:
-        from gboard_linux import config
-        from gboard_linux.engine import TypingSession
-        from gboard_linux.prediction import PredictionEngine
-        from gboard_linux.store import PersonalStore
+        from linuxboard import config
+        from linuxboard.engine import TypingSession
+        from linuxboard.prediction import PredictionEngine
+        from linuxboard.store import PersonalStore
 
         t0 = time.perf_counter()
         settings = config.load_settings()

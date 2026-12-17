@@ -639,83 +639,83 @@
       "bytes": 109907,
       "sha256": "5bdd4565c25b3e6932e99e3b9f02ba9143460ff8a7d4f97de7b64cf905d7d4b8"
     },
-    "gboard_linux/__init__.py": {
+    "linuxboard/__init__.py": {
       "bytes": 484,
       "sha256": "572d4edae38af870c761f66b33c91cdf462b0ef8c551ddda3bcc4c0b9e4bf4d2"
     },
-    "gboard_linux/__main__.py": {
+    "linuxboard/__main__.py": {
       "bytes": 82,
       "sha256": "d3f82f6c81f4f37f91de43eee2834f771a95e76d88f2d52a943da34f5dc0a793"
     },
-    "gboard_linux/apps.py": {
+    "linuxboard/apps.py": {
       "bytes": 10696,
       "sha256": "4313619e5850b73d184c8291cca46d409282cfab6099eb860ef0a3cda2d97bfa"
     },
-    "gboard_linux/base.py": {
+    "linuxboard/base.py": {
       "bytes": 9626,
       "sha256": "fa657b0c91c406040ffcf97a34243b07285b3a666001124a59f05a24bb3fd040"
     },
-    "gboard_linux/cli.py": {
+    "linuxboard/cli.py": {
       "bytes": 23907,
       "sha256": "d2d82fb82fcf165423211bff2a05f6ca513a9984279ba11e5aded7a0ce8eeadf"
     },
-    "gboard_linux/config.py": {
+    "linuxboard/config.py": {
       "bytes": 12183,
       "sha256": "9f7257c87ee0d4ee71cfddb28d88ed3dca45645aad2d355930774d3f394feda5"
     },
-    "gboard_linux/data/base_en.db": {
+    "linuxboard/data/base_en.db": {
       "bytes": 4734976,
       "sha256": "646fa47eef2d8d9ed21b94d9423e52e3f1e02b4f3c4b0566bae720660a4311c7"
     },
-    "gboard_linux/dataset_prompt.py": {
+    "linuxboard/dataset_prompt.py": {
       "bytes": 16682,
       "sha256": "cd475802d678a4f432497714828d7261164ae7ddaac1b1ba9f1b0a899afdbc22"
     },
-    "gboard_linux/engine.py": {
+    "linuxboard/engine.py": {
       "bytes": 57271,
       "sha256": "ed5a8b01d90f49ffef154d1e7a7558cd9e801ec0fe6de5e0aa6e071efe9a3fef"
     },
-    "gboard_linux/gui.py": {
+    "linuxboard/gui.py": {
       "bytes": 100018,
       "sha256": "083c766ff11ca15a50852fda622b846f144e0d59c526487335d8ef877f1467f5"
     },
-    "gboard_linux/hotkeys.py": {
+    "linuxboard/hotkeys.py": {
       "bytes": 2645,
       "sha256": "9d9d8720de67f46029afc69022645c2728f147f9476a671c0c490283eb42f9b7"
     },
-    "gboard_linux/ibus_engine.py": {
+    "linuxboard/ibus_engine.py": {
       "bytes": 30472,
       "sha256": "fdc9dd4b2cf45be62055af7b39f76f0b29d7f578fbebd7af77835c884ec9a843"
     },
-    "gboard_linux/importer.py": {
+    "linuxboard/importer.py": {
       "bytes": 14149,
       "sha256": "91dd42fdf58277b4a6ac670d266d3cabeb18668cf7f867ff9ed3ae1a50e463ba"
     },
-    "gboard_linux/panel.py": {
+    "linuxboard/panel.py": {
       "bytes": 8553,
       "sha256": "a3fc032d08cc77df44d486d81345d95537cf31fad6c0e94e98389f01fa4f078c"
     },
-    "gboard_linux/paths.py": {
+    "linuxboard/paths.py": {
       "bytes": 2639,
       "sha256": "4007e2da84598ef3850d778999a8b45324b77bbc7019af5737761ce4689e574b"
     },
-    "gboard_linux/prediction.py": {
+    "linuxboard/prediction.py": {
       "bytes": 55434,
       "sha256": "45e6fee5bd706f8a6f2748342316213f7ccae08f185967ede0c394b8307e04f9"
     },
-    "gboard_linux/store.py": {
+    "linuxboard/store.py": {
       "bytes": 72438,
       "sha256": "fc9f0893350395441c668f1dc893432d21e902b1863e6ab6b0913350ce6fcb67"
     },
-    "gboard_linux/tokenizer.py": {
+    "linuxboard/tokenizer.py": {
       "bytes": 13100,
       "sha256": "9837643c651070f7915a7639b772d0fd87d033ac1084f9be52ede8a4e93c3fb9"
     },
-    "gboard_linux/tray.py": {
+    "linuxboard/tray.py": {
       "bytes": 5831,
       "sha256": "5e2f84af94566ea7c1a3be9556dd2bbbaf52d1df0f5502014caa3d0360219595"
     },
-    "ibus/org.freedesktop.IBus.Gboard.xml": {
+    "ibus/org.freedesktop.IBus.LinuxBoard.xml": {
       "bytes": 953,
       "sha256": "ddf96859a75568f26e29b04e3dd667667b723e3777fbe5d33587dee09337dbed"
     },
@@ -723,7 +723,7 @@
       "bytes": 10620,
       "sha256": "8d5d935904ff1e7ecca2bfe939794d2052bff8aff78cdc7bd711cc1d5541a2fe"
     },
-    "scripts/gboard-engine-run": {
+    "scripts/linuxboard-engine-run": {
       "bytes": 583,
       "sha256": "606a6880795ea0aec51c2ef51bc50321cb3097a69b385bb66cca54d0a6f623cf"
     },

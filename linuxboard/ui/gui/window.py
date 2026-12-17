@@ -10,11 +10,12 @@ from .vocabulary import VocabularyPages
 from .training import TrainingPages
 from .applications import ApplicationsPages
 from .shortcuts_advanced import ShortcutsAdvancedPages
+from .update import UpdatePages
 
 
-class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPages, DictionaryPages, VocabularyPages, TrainingPages, ApplicationsPages, ShortcutsAdvancedPages, Adw.ApplicationWindow):
+class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPages, DictionaryPages, VocabularyPages, TrainingPages, ApplicationsPages, ShortcutsAdvancedPages, UpdatePages, Adw.ApplicationWindow):
     def __init__(self, app, start_page: str | None = None):
-        super().__init__(application=app, title="Gboard for Linux")
+        super().__init__(application=app, title="LinuxBoard")
         self.set_default_size(1040, 780)
         self.settings = config.load_settings()
         self.store = PersonalStore()
@@ -38,6 +39,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         self._install_css()
         self._build()
         self._build_pages()
+        self._update_preview()
         self._loading = False
         self._finish_nav(start_page)
         self._refresh_after_data_change()
@@ -262,7 +264,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
 
         side_tv = Adw.ToolbarView()
         hb = Adw.HeaderBar()
-        hb.set_title_widget(Adw.WindowTitle(title="Gboard", subtitle="Typing assistant"))
+        hb.set_title_widget(Adw.WindowTitle(title="LinuxBoard", subtitle="Typing assistant"))
         side_tv.add_top_bar(hb)
         self.sidebar = Gtk.ListBox()
         self.sidebar.add_css_class("navigation-sidebar")
@@ -274,7 +276,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         scroll.set_vexpand(True)
         scroll.set_child(self.sidebar)
         side_tv.set_content(scroll)
-        self.sidebar_page = Adw.NavigationPage(child=side_tv, title="Gboard")
+        self.sidebar_page = Adw.NavigationPage(child=side_tv, title="LinuxBoard")
         self.split.set_sidebar(self.sidebar_page)
 
         content_tv = Adw.ToolbarView()
@@ -298,6 +300,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
             ("training", "Training data", "folder-download-symbolic"),
             ("applications", "Applications", "applications-utilities-symbolic"),
             ("shortcuts", "Shortcuts and startup", "system-run-symbolic"),
+            ("update", "Updates", "software-update-symbolic"),
             ("advanced", "Advanced", "emblem-system-symbolic"),
         ]
         for idx, (name, title, icon) in enumerate(self._page_list):
@@ -359,6 +362,8 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
             self._refresh_dictionary()
         elif name == "training":
             self._refresh_datasets()
+        elif name == "update":
+            self._refresh_update_page()
         self._update_status()
 
 
@@ -380,6 +385,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         self._page_training()
         self._page_applications()
         self._page_shortcuts()
+        self._page_update()
         self._page_advanced()
 
 
@@ -538,13 +544,13 @@ class ConfigApp(Adw.Application):
 
 def main(argv=None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(prog="gboard-gui")
-    ap.add_argument("--page", default=os.environ.get("GBOARD_GUI_PAGE"))
+    ap = argparse.ArgumentParser(prog="linuxboard-gui")
+    ap.add_argument("--page", default=os.environ.get("LINUXBOARD_GUI_PAGE"))
     argv_in = sys.argv[1:] if argv is None else argv
     args, rest = ap.parse_known_args(argv_in)
     ok = Gtk.init_check()
     if not ok:
-        sys.stderr.write("gboard: cannot open the configuration window (no display)\n")
+        sys.stderr.write("linuxboard: cannot open the configuration window (no display)\n")
         return 1
     app = ConfigApp(args.page)
     return int(app.run([sys.argv[0], *rest]) or 0)

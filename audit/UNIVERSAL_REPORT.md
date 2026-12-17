@@ -18,7 +18,7 @@ Research context and literature references: `audit/RESEARCH.md`.
 * **English is the only bundled/default language.** `config.DEFAULTS["languages"]`
   is `["en"]`; the old French base dictionary is no longer installed — it was
   moved to `tests/fixtures/base_fr.db` solely for historical regression tests.
-  `scripts/install.sh` copies only `gboard_linux/data/base_en.db`; verified by
+  `scripts/install.sh` copies only `linuxboard/data/base_en.db`; verified by
   installing to a temporary prefix and listing `base_*.db`.
 * **No base dictionary required.** `BaseModel` is optional; missing base files
   fall back to `EmptyBaseModel`. All vocabulary, frequencies, context n-grams,
@@ -37,7 +37,7 @@ Research context and literature references: `audit/RESEARCH.md`.
   *Delete data*. Existing personal data is never deleted by merely disabling a
   language. All other language combos (dictionary, learned vocabulary, import,
   dataset assistant) are dynamic from the registry.
-* **CLI:** `gboard language list|add|set|remove [--purge]`; `gboard import`
+* **CLI:** `linuxboard language list|add|set|remove [--purge]`; `linuxboard import`
   accepts any BCP-47-like code and automatically enables it while preserving
   existing languages and data.
 * **Legacy users:** existing settings/languages and personal statistics remain
@@ -47,7 +47,7 @@ Research context and literature references: `audit/RESEARCH.md`.
 
 ### 1.2 Universal Unicode tokenizer and segmentation
 
-`gboard_linux/tokenizer.py`:
+`linuxboard/tokenizer.py`:
 
 * NFC normalization; apostrophe/word-hyphen unification.
 * Extended grapheme clusters following UAX #29-style rules (combining/spacing
@@ -98,7 +98,7 @@ Research context and literature references: `audit/RESEARCH.md`.
 
 ### 1.4 Personalized dataset assistant (redesigned)
 
-`gboard_linux/dataset_prompt.py` + Training-data GUI section:
+`linuxboard/dataset_prompt.py` + Training-data GUI section:
 
 * Target language is chosen from the user's installed/addable languages (any
   code), with dialect/regional variety, profession, interests, writing
@@ -132,7 +132,7 @@ Corpora: `audit/data/multilingual/` derived from Tatoeba per-language exports
 (train/eval files are sentence-disjoint, deterministic seed, hashes in
 `manifest.json`); scripts may regenerate via
 `audit/scripts/prepare_multilingual_data.py`. Every language is imported
-**with an empty base-model directory** (`GBOARD_BASE_DIR` pointing to an empty
+**with an empty base-model directory** (`LINUXBOARD_BASE_DIR` pointing to an empty
 temp dir), so all statistics are learned solely through the `.txt` import
 without modifying source code. There is no training/evaluation sentence
 overlap.
@@ -266,8 +266,8 @@ previous final architecture metrics (no regression from universal changes).
 ## 5. Reproduce everything
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 
 /usr/bin/python3 -m unittest discover -s tests -v
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
@@ -276,7 +276,7 @@ xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/panel_functiona
 xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/tray_functional.py
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functional.py
 bash tests/e2e/run_e2e.sh
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 
 /usr/bin/python3 audit/scripts/prepare_multilingual_data.py /path/to/tatoeba_cache
 /usr/bin/python3 audit/scripts/evaluate_universal.py

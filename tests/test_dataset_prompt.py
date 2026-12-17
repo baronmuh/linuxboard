@@ -1,6 +1,6 @@
 import unittest
 
-from gboard_linux.dataset_prompt import (
+from linuxboard.dataset_prompt import (
     LANGUAGE_NAMES,
     SIZE_PRESETS,
     build_prompt,

@@ -13,19 +13,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 # Legacy French base dictionary is kept only as a test fixture (not installed
 # by default).  New languages are exercised through imports in the tests.
-os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
+os.environ.setdefault("LINUXBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
-from gboard_linux import config  # noqa: E402
-from gboard_linux.engine import TypingSession  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.prediction import PredictionEngine  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+from linuxboard import config  # noqa: E402
+from linuxboard.engine import TypingSession  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.prediction import PredictionEngine  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbunit-")
-        os.environ["GBOARD_HOME"] = self.tmp
+        os.environ["LINUXBOARD_HOME"] = self.tmp
         self.store = PersonalStore()
         self.settings = config.load_settings()
         self.store.reset_learning(keep_manual=False, keep_blocked=False)
@@ -1327,7 +1327,7 @@ class ForgetAndImportTests(Base):
         self.store.block_word("en", "blockedword")
         ts = self.session()
         self.type_word(ts, "hello")
-        out = Path(self.tmp) / "model.gboard"
+        out = Path(self.tmp) / "model.linuxboard"
         self.store.export_to(out)
         self.assertTrue(out.exists())
         before_manual = self.store.manual_words("en")
@@ -1342,7 +1342,7 @@ class ForgetAndImportTests(Base):
 
 class ResumePerformanceTests(Base):
     def test_base_model_prepare_is_idempotent(self):
-        from gboard_linux.base import BaseModel
+        from linuxboard.base import BaseModel
         b = BaseModel("en")
         try:
             b.prepare()

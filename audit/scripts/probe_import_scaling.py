@@ -3,10 +3,10 @@
 import os, sys, tempfile, time, random, resource, string, shutil
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 mb = float(sys.argv[1]) if len(sys.argv) > 1 else 2.0
-tmp = tempfile.mkdtemp(prefix='gbscale-'); os.environ['GBOARD_HOME'] = tmp
+tmp = tempfile.mkdtemp(prefix='gbscale-'); os.environ['LINUXBOARD_HOME'] = tmp
 try:
-    from gboard_linux.store import PersonalStore
-    from gboard_linux.importer import import_text_file
+    from linuxboard.store import PersonalStore
+    from linuxboard.importer import import_text_file
     rng = random.Random(42)
     vocab = list({''.join(rng.choice(string.ascii_lowercase) for _ in range(rng.randint(3, 9))) for _ in range(3000)})
     p = os.path.join(tmp, 'c.txt')

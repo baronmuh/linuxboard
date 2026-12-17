@@ -26,15 +26,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
+os.environ.setdefault("LINUXBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 DATA = ROOT / "audit" / "data"
 
-from gboard_linux import config  # noqa: E402
-from gboard_linux.engine import TypingSession  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.prediction import PredictionEngine  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
-from gboard_linux.tokenizer import WORD_RE, strip_accents, tokenize  # noqa: E402
+from linuxboard import config  # noqa: E402
+from linuxboard.engine import TypingSession  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.prediction import PredictionEngine  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
+from linuxboard.tokenizer import WORD_RE, strip_accents, tokenize  # noqa: E402
 
 
 def pct(vals, q):
@@ -63,7 +63,7 @@ def eval_settings(lang: str, learning: bool = False) -> dict:
 
 
 def fresh_store(tmp: Path, name: str):
-    os.environ["GBOARD_HOME"] = str(tmp / name)
+    os.environ["LINUXBOARD_HOME"] = str(tmp / name)
     store = PersonalStore(tmp / name / "personal.db")
     store.reset_learning(keep_manual=False, keep_blocked=False)
     return store

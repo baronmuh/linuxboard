@@ -1,0 +1,87 @@
+{
+  "version": 2,
+  "enabled": true,
+  "private_mode": false,
+  "start_at_login": false,
+  "languages": [
+    "en"
+  ],
+  "primary_language": "en",
+  "autocomplete": true,
+  "accept_completion_on_space": true,
+  "inline_completion": true,
+  "autocorrect": true,
+  "typo_correction": true,
+  "accent_correction": true,
+  "auto_capitalize": false,
+  "next_word_predictions": true,
+  "show_suggestions": true,
+  "max_suggestions": 5,
+  "autocorrect_threshold": 0.72,
+  "panel": {
+    "mode": "auto",
+    "position": "above",
+    "size": "normal",
+    "suffix_style": "underline",
+    "suffix_color": "#7a7a7a",
+    "show_predictions_after_space": true,
+    "min_confidence": 0.0
+  },
+  "learning": {
+    "enabled": true,
+    "learn_words": true,
+    "learn_context": true,
+    "learn_corrections": true,
+    "learn_style": true,
+    "history_days": 30,
+    "import_weight": 1.0
+  },
+  "exclusions": {
+    "mode": "blacklist",
+    "apps": [
+      "gnome-terminal",
+      "org.gnome.Terminal",
+      "konsole",
+      "org.kde.konsole",
+      "xterm",
+      "kitty",
+      "alacritty",
+      "wezterm",
+      "org.wezfurlong.wezterm",
+      "tilix",
+      "terminator",
+      "xfce4-terminal",
+      "code",
+      "Code",
+      "codium",
+      "VSCodium",
+      "jetbrains-idea",
+      "jetbrains-pycharm",
+      "nvim",
+      "vim",
+      "emacs",
+      "org.gnome.TextEditor",
+      "gedit",
+      "kate",
+      "sublime_text"
+    ],
+    "exclude_terminals": true,
+    "native_interfaces": true,
+    "native_overrides": []
+  },
+  "shortcuts": {
+    "toggle": "<Control><Alt>g",
+    "private": "<Control><Alt>p",
+    "enabled": true
+  },
+  "advanced": {
+    "base_weight": 1.0,
+    "personal_boost": 2.0,
+    "recency_half_life_days": 14.0,
+    "min_word_length_completion": 2,
+    "max_candidates": 48
+  },
+  "tray": {
+    "enabled": true
+  }
+}

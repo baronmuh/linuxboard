@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from gboard_linux.apps import (  # noqa: E402
-    FocusedAppMonitor, app_excluded, x11_active_window, x11_window_apps,
+from linuxboard.apps import (  # noqa: E402
+    FocusedAppMonitor, app_excluded, x11_active_window, x11_interface_info, x11_window_apps,
 )
 
 checks = []
@@ -31,12 +31,12 @@ ob = subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, st
 client = None
 try:
     time.sleep(0.7)
-    env = dict(os.environ, GBOARD_E2E_OUT="/tmp/gb_apps_state.json")
+    env = dict(os.environ, LINUXBOARD_E2E_OUT="/tmp/gb_apps_state.json")
     client = subprocess.Popen(["/usr/bin/python3", str(ROOT / "tests/e2e/gtk_client.py")],
                               cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wid = None
     for _ in range(60):
-        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Gboard E2E Client"],
+        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "LinuxBoard E2E Client"],
                              capture_output=True, text=True).stdout.strip()
         if out:
             wid = int(out.splitlines()[-1])
@@ -65,6 +65,26 @@ try:
     s_white = {"exclusions": {"mode": "whitelist", "apps": ["org.gnome.TextEditor"]}}
     check("blacklist excludes detected app", app_excluded(s_black, ids_active))
     check("whitelist fails closed for detected app", app_excluded(s_white, ids_active))
+
+    # Native OS interface detection uses real EWMH window types, not app-name lists.
+    subprocess.run(["xprop", "-id", str(wid), "-f", "_NET_WM_WINDOW_TYPE", "32a", "-set",
+                    "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK"],
+                   capture_output=True, text=True)
+    info = x11_interface_info(wid)
+    check("EWMH dock/panel window classified as native interface",
+          bool(info and "dock" in info.get("window_types", set())), str(info))
+    from linuxboard import config
+    native_settings = config.validate({})
+    check("native window type excluded by default",
+          app_excluded(native_settings, ids_active,
+                       {"native_reason": "window_type", "ids": ids_active}))
+    override = config.validate({"exclusions": {"native_overrides": ["python3"]}})
+    check("non-sensitive native interface override is honoured",
+          not app_excluded(override, ids_active,
+                           {"native_reason": "window_type", "ids": ids_active}))
+    subprocess.run(["xprop", "-id", str(wid), "-f", "_NET_WM_WINDOW_TYPE", "32a", "-set",
+                    "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL"],
+                   capture_output=True, text=True)
 
     # Invalid/stale window ids must return None, never kill the process via Xlib errors.
     check("stale window id handled safely", x11_window_apps(0x7FFFFFF) is None)

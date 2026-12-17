@@ -59,10 +59,10 @@ implemented design. All reproduced results are under `audit/evidence/universal/`
   dictionary index; useful for large word lists, but edit generation over a
   learned grapheme alphabet proved sufficient at our vocabulary sizes.
   https://github.com/wolfgarbe/SymSpell
-- **Google Research, The Machine Intelligence Behind Gboard** — on-device
+- **Google Research, The Machine Intelligence Behind LinuxBoard** — on-device
   statistical/neural suggestion and personalization; privacy motivates our
   fully local, reversible personal ledger instead of cloud learning.
-  https://research.google/blog/the-machine-intelligence-behind-gboard/
+  https://research.google/blog/the-machine-intelligence-behind-linuxboard/
 - **Hunspell** — affix/morphology dictionaries for spelling; a powerful
   language-specific approach that would violate the no-hardcoded-rules
   requirement for arbitrary languages. (https://hunspell.github.io/)
@@ -136,7 +136,7 @@ discounting was not better. K sensitivity is flat (K=1–8).
 
 ### 3.4 Personalization and incremental/reversible learning
 
-- Gboard-style cloud/federated personalization is incompatible with the
+- LinuxBoard-style cloud/federated personalization is incompatible with the
   project's offline/no-transmission/privacy requirement.
 - Chosen: local SQLite personal ledger of reversible deltas (words, n-grams,
   associations, casing stats, correction bias, datasets, style/profile stats).
@@ -196,8 +196,8 @@ avoid artificial repetition, keyword stuffing or word lists.
 ## 5. Reproduce
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 /usr/bin/python3 audit/scripts/prepare_multilingual_data.py /path/to/tatoeba_cache
 /usr/bin/python3 audit/scripts/evaluate_universal.py
 /usr/bin/python3 audit/scripts/compare_smoothing.py

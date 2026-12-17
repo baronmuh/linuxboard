@@ -46,7 +46,7 @@ linguistic intelligence.
 
 ## 3. Learning architecture in detail
 
-### 3.1 Base model (`scripts/build_base_model.py`, `gboard_linux/base.py`)
+### 3.1 Base model (`scripts/build_base_model.py`, `linuxboard/base.py`)
 
 * **Sources:** 10 English Gutenberg books, 6 French Gutenberg books, the
   `hermitdave/FrequencyWords` top-50k lists and an authored conversational seed
@@ -135,7 +135,7 @@ For a word `w` and context `h`:
 
 ## 4. Personalized dataset generation assistant
 
-`gboard_linux/dataset_prompt.py` builds the prompt; `gui.py` exposes it as the
+`linuxboard/dataset_prompt.py` builds the prompt; `gui.py` exposes it as the
 **Personalized dataset assistant** section at the top of **Training data**,
 followed by **How to use the generated file** instructions.
 
@@ -287,8 +287,8 @@ model; they are fully disclosed. All observed key events remain under 2.1 ms
 ## 9. Reproduce
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 
 # unit + adapter
 /usr/bin/python3 -m unittest discover -s tests -v
@@ -302,7 +302,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functiona
 
 # real desktop E2E (Xvfb + openbox + D-Bus + IBus + GTK4 client)
 bash tests/e2e/run_e2e.sh
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 
 # independent intelligence evaluation (baseline → after)
 /usr/bin/python3 audit/scripts/evaluate_intelligence.py \

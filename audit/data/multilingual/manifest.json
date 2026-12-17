@@ -1,7 +1,7 @@
 {
   "source": "Tatoeba per-language sentence exports",
   "license": "CC BY 2.0 FR (https://tatoeba.org/en/terms_of_use)",
-  "seed": "gboard-universal-eval-v1",
+  "seed": "linuxboard-universal-eval-v1",
   "languages": {
     "en": {
       "tatoeba_code": "eng",

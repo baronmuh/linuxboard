@@ -4,12 +4,12 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
 # Container development sysroot (ignored on a normal desktop installation).
-if [ -z "${GBOARD_SYSROOT:-}" ] && [ -f /workspace/gboard/build/env.sh ]; then
+if [ -z "${LINUXBOARD_SYSROOT:-}" ] && [ -f /workspace/linuxboard_env.sh ]; then
     # shellcheck disable=SC1091
-    source /workspace/gboard/build/env.sh
+    source /workspace/linuxboard_env.sh
 fi
 PY=/usr/bin/python3
 if [ ! -x "$PY" ] || ! "$PY" -c 'import gi, IBus' >/dev/null 2>&1; then
     PY=python3
 fi
-exec "$PY" -m gboard_linux.ibus_engine "$@"
+exec "$PY" -m linuxboard.ibus_engine "$@"

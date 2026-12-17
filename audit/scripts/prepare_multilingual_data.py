@@ -40,7 +40,7 @@ LANGS = {
     "ru": ("rus", "Russian", "Cyrillic", "ltr", True, True),
     "vi": ("vie", "Vietnamese", "Latin", "ltr", True, True),
 }
-SEED = "gboard-universal-eval-v1"
+SEED = "linuxboard-universal-eval-v1"
 
 
 def download(code: str, cache: Path) -> Path:

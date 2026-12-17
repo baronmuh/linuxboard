@@ -1,6 +1,6 @@
 {
-  "prog": "gboard",
-  "description": "Gboard for Linux typing assistant",
+  "prog": "linuxboard",
+  "description": "LinuxBoard typing assistant",
   "options": [
     {
       "option_strings": [

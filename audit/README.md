@@ -1,6 +1,6 @@
 # Engineering audit — evidence and reproduction
 
-Baseline commit: `6d6dfd0` ("baseline: initial Gboard for Linux implementation").
+Baseline commit: `6d6dfd0` ("baseline: initial LinuxBoard implementation").
 Latest architecture phase: commits `65e6e21`, `0116cbb`, `a3c5512`, `d37b181`,
 `b03e77b`, `c0dd68e` — see **`ARCHITECTURE_REPORT.md`** for the data-driven
 learning architecture, personalized dataset assistant, held-out before/after
@@ -20,8 +20,8 @@ bundled/default language; the legacy French base dictionary lives only in
 ## Reproduce everything
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh      # private user sysroot (no root needed)
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh      # private user sysroot (no root needed)
 
 # 133 unit + adapter tests (current architecture phase; 125 historical UX phase)
 /usr/bin/python3 -m unittest discover -s tests -v
@@ -34,12 +34,12 @@ xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/tray_functional
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functional.py  # 9 checks
 
 # Self-contained real desktop E2E: Xvfb + openbox + D-Bus + IBus daemon with
-# real GTK panel + Gboard engine + real GTK4 IBus client + xdotool typing.
+# real GTK panel + LinuxBoard engine + real GTK4 IBus client + xdotool typing.
 bash tests/e2e/run_e2e.sh                                                             # 40 checks
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh                                      # 40 checks at 1 ms key delay
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh                                      # 40 checks at 1 ms key delay
 
 # Installer lifecycle in a throwaway prefix
-bash scripts/install.sh --prefix /tmp/gb_install_final && /tmp/gb_install_final/bin/gboard doctor
+bash scripts/install.sh --prefix /tmp/gb_install_final && /tmp/gb_install_final/bin/linuxboard doctor
 bash scripts/uninstall.sh --prefix /tmp/gb_install_final
 
 # Benchmarks / stress / probes
@@ -53,8 +53,8 @@ bash scripts/uninstall.sh --prefix /tmp/gb_install_final
 # Baseline probes (kept for before/after comparison)
 # - config fuzz, feature toggles, key release, X11 no-WM, apps frame:
 #   logs in audit/evidence/baseline/; probe feature toggles via CLI in a temp
-#   GBOARD_HOME (the baseline commit 6d6dfd0 reproduces the crashes).
-git worktree add /tmp/gboard-baseline 6d6dfd0
+#   LINUXBOARD_HOME (the baseline commit 6d6dfd0 reproduces the crashes).
+git worktree add /tmp/linuxboard-baseline 6d6dfd0
 ```
 
 ## Files
@@ -120,6 +120,6 @@ b337d81 fix(ibus): swallow only releases of consumed keys; ignore post-key reset
 ## Environment note
 
 This container has no root and no system GTK/IBus; dependencies are unpacked
-into `/workspace/gboard/build/sysroot` by `fetch_sysroot.py` and selected via
+into `/workspace/linuxboard_sysroot` by `fetch_sysroot.py` and selected via
 `env.sh` (GTK 4.18.6, libadwaita 1.7.6, IBus 1.5.32, PyGObject 3.50.0). On a
 normal desktop the distribution packages listed in `README.md` are enough.

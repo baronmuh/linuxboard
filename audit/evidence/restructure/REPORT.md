@@ -16,15 +16,15 @@
 5. **Stockage** (`2bc388a`, correctif `61ee025`) : `store.py` devient façade ; `storage/` contient `common.py` (schéma v5 + codec payload), `queries.py`, `ledger.py`, `languages.py`, `datasets.py`, `core.py` ; 74 méthodes conservées, schéma et payload identiques. Le correctif `61ee025` répare un import relatif local qui privait `vocabulary_chars` du tokenizer racine (détecté par évaluation rapide, corrigé avant validation finale).
 6. **Prédiction** (`6ba4a03`) : `prediction.py` devient façade ; `model/` contient `common.py`, `language.py`, `statistics.py`, `completion.py`, `correction.py`, `core.py` ; 49 méthodes conservées. Scripts d'expérimentation (`ablation_components.py`, `compare_smoothing.py`) adaptés au patch des poids dans les mixins.
 7. **Script de construction** : `scripts/build_base_model.py` nettoyé (docstrings/commentaires non essentiels), shebang conservé.
-8. **Cycle CLI/GUI** (`54bc114`) : `autostart_apply` extrait dans `gboard_linux/autostart.py` ; `cli.autostart_apply` conservé (wrapper, signature inchangée) et `ui/gui/common.py` importe désormais `autostart` ; cycle `cli ↔ gui` supprimé. CLI 30/30 et GUI 133/133 revalidés (`cli_functional_p6a.log`, `gui_functional_p6a.log`).
+8. **Cycle CLI/GUI** (`54bc114`) : `autostart_apply` extrait dans `linuxboard/autostart.py` ; `cli.autostart_apply` conservé (wrapper, signature inchangée) et `ui/gui/common.py` importe désormais `autostart` ; cycle `cli ↔ gui` supprimé. CLI 30/30 et GUI 133/133 revalidés (`cli_functional_p6a.log`, `gui_functional_p6a.log`).
 
 **Non fait / en attente :** `AGENTS.md` a finalement été écrit après autorisation explicite de l'utilisateur (voir commit dédié). Décisions P6b en attente (éventuel `pyproject.toml`/entrée console, tri de `data/raw` 13 Mo et `tests/fixtures/base_fr.db` 4,6 Mo).
 
 ## Commandes exactes de reproduction
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 
 /usr/bin/python3 -m unittest discover -s tests
 /usr/bin/python3 tests/e2e/cli_functional.py
@@ -33,7 +33,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/panel_function
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/tray_functional.py
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functional.py
 bash tests/e2e/run_e2e.sh
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 
 /usr/bin/python3 audit/scripts/capture_baseline_snapshot.py \
   --out /tmp/gbo-current --compare audit/evidence/restructure/baseline

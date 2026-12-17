@@ -751,191 +751,191 @@
       "bytes": 109907,
       "sha256": "5bdd4565c25b3e6932e99e3b9f02ba9143460ff8a7d4f97de7b64cf905d7d4b8"
     },
-    "gboard_linux/__init__.py": {
+    "linuxboard/__init__.py": {
       "bytes": 127,
       "sha256": "f758dc077c857830194aaafcc509bf9683f12a374ed76b604193d998d76e19cb"
     },
-    "gboard_linux/__main__.py": {
+    "linuxboard/__main__.py": {
       "bytes": 82,
       "sha256": "d3f82f6c81f4f37f91de43eee2834f771a95e76d88f2d52a943da34f5dc0a793"
     },
-    "gboard_linux/apps.py": {
+    "linuxboard/apps.py": {
       "bytes": 9036,
       "sha256": "4c40eb473e083199ae2ba1ee9812b1c7c1f45a808ad46395ef684b31648f0945"
     },
-    "gboard_linux/base.py": {
+    "linuxboard/base.py": {
       "bytes": 8655,
       "sha256": "84b360f235d9ae28980e640e073a7c7c02764111bd89a87a61638261bb41c8e7"
     },
-    "gboard_linux/cli.py": {
+    "linuxboard/cli.py": {
       "bytes": 23092,
       "sha256": "912354a275bd5a23ca28aa12131c676baefaba5b3069c3bafc4ee6e1e736cfa8"
     },
-    "gboard_linux/config.py": {
+    "linuxboard/config.py": {
       "bytes": 10915,
       "sha256": "25df0e0e45efe8e5fe47f3dc68834729bbc254e6064a508d38d34bff9222dcab"
     },
-    "gboard_linux/data/base_en.db": {
+    "linuxboard/data/base_en.db": {
       "bytes": 4734976,
       "sha256": "646fa47eef2d8d9ed21b94d9423e52e3f1e02b4f3c4b0566bae720660a4311c7"
     },
-    "gboard_linux/dataset_prompt.py": {
+    "linuxboard/dataset_prompt.py": {
       "bytes": 15460,
       "sha256": "1cf5f8ed04edc11f61de65a41cd62a32f6e7b0a1dac1fa8ed0ac2c3fc6b1b801"
     },
-    "gboard_linux/engine.py": {
+    "linuxboard/engine.py": {
       "bytes": 45637,
       "sha256": "a6d3c389af1c27501d13a95498e2127c886fc7268be01bfeb22f4886888db8fc"
     },
-    "gboard_linux/gui.py": {
+    "linuxboard/gui.py": {
       "bytes": 117,
       "sha256": "82bf858fdaed4e0ce3798318bdda9b549c79217ed7b061ae263af01d27302bbe"
     },
-    "gboard_linux/hotkeys.py": {
+    "linuxboard/hotkeys.py": {
       "bytes": 2205,
       "sha256": "d8c914dcfe112e1e45e227c9160f24324f023516161f44a537b6d7a4d70f887e"
     },
-    "gboard_linux/ibus_engine.py": {
+    "linuxboard/ibus_engine.py": {
       "bytes": 25378,
       "sha256": "e0ed580cf1f9c1bd0a4057f169cfa9528f88d352aa9b156ee27c5224032db1d5"
     },
-    "gboard_linux/importer.py": {
+    "linuxboard/importer.py": {
       "bytes": 11692,
       "sha256": "7abd0ff10d2ddbdeb2382f804aa1ef4f22900afde04ea0ba9522f4bd520ba4d6"
     },
-    "gboard_linux/model/__init__.py": {
+    "linuxboard/model/__init__.py": {
       "bytes": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "gboard_linux/model/common.py": {
+    "linuxboard/model/common.py": {
       "bytes": 1123,
       "sha256": "e0093a9c819b341cd0ad274a40539a713bf5ac8f88a401b675a9a2c58cee39e3"
     },
-    "gboard_linux/model/completion.py": {
+    "linuxboard/model/completion.py": {
       "bytes": 8834,
       "sha256": "82f7fb9fef095366fb108012818053f9fb10c97250ad94573c8c76426f807fdc"
     },
-    "gboard_linux/model/core.py": {
+    "linuxboard/model/core.py": {
       "bytes": 7254,
       "sha256": "0d3c06b0d46283a63373184578f3d67031a5eb7b85bf3a867056333f0b1c8917"
     },
-    "gboard_linux/model/correction.py": {
+    "linuxboard/model/correction.py": {
       "bytes": 19165,
       "sha256": "8e4f908f445da566b8180ff46ca6b40debf62a4a01fc8c9a13f01e19ff56ae69"
     },
-    "gboard_linux/model/language.py": {
+    "linuxboard/model/language.py": {
       "bytes": 4508,
       "sha256": "419bc4f97baef3d430fb9ddb2e517fc344ee73f3b1698959eb34cd88c2b2b3fa"
     },
-    "gboard_linux/model/statistics.py": {
+    "linuxboard/model/statistics.py": {
       "bytes": 9211,
       "sha256": "86c5bdf2285d2928204a33f682562d414afb3cd11f2c5d8070f403a4bedc3995"
     },
-    "gboard_linux/panel.py": {
+    "linuxboard/panel.py": {
       "bytes": 7354,
       "sha256": "954fedc7f28c21491bc902fd2db56c0deae22a35d1cf2560e35732dcdfd6b2b5"
     },
-    "gboard_linux/paths.py": {
+    "linuxboard/paths.py": {
       "bytes": 2080,
       "sha256": "387d176dbed079353e1e1a558749a6950f57e1d3fc690e404967ae4380cba1c6"
     },
-    "gboard_linux/prediction.py": {
+    "linuxboard/prediction.py": {
       "bytes": 73,
       "sha256": "df7ea00888d9cc2dd16c694885874981c9c8523dd2b2327e104db324854e1a3e"
     },
-    "gboard_linux/storage/__init__.py": {
+    "linuxboard/storage/__init__.py": {
       "bytes": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "gboard_linux/storage/common.py": {
+    "linuxboard/storage/common.py": {
       "bytes": 6449,
       "sha256": "af9556cd7c3c8f8c8e246d437b76924638a469adc0cd8fa1d508de2843eb32d8"
     },
-    "gboard_linux/storage/core.py": {
+    "linuxboard/storage/core.py": {
       "bytes": 3811,
       "sha256": "80a5c9e9e0c3df92635bb0b8afe91a61fc0e3d584b41c2a93d5105f2ebc2cd5b"
     },
-    "gboard_linux/storage/datasets.py": {
+    "linuxboard/storage/datasets.py": {
       "bytes": 4137,
       "sha256": "cca8903b99a3f838ce995db3afbcbee85fc52330024c56edd74ceb03812754cf"
     },
-    "gboard_linux/storage/languages.py": {
+    "linuxboard/storage/languages.py": {
       "bytes": 12336,
       "sha256": "2b02ce85c384f12de8e79dbacfae8ee67fbed0971af40ae230bad3f2a1e959ac"
     },
-    "gboard_linux/storage/ledger.py": {
+    "linuxboard/storage/ledger.py": {
       "bytes": 32481,
       "sha256": "639f1ec8a542ef8b45e6d0f638a486194b858b3397075d0a42a4931c81e32d93"
     },
-    "gboard_linux/storage/queries.py": {
+    "linuxboard/storage/queries.py": {
       "bytes": 7618,
       "sha256": "261c74a3ace470e337e0766b16ec5cd3e54bd8a38d80c31a3b6028c624f3cbc0"
     },
-    "gboard_linux/store.py": {
+    "linuxboard/store.py": {
       "bytes": 310,
       "sha256": "5408123321bfb983939886ec86c40ff9f0f7019623527cfb0682d8c4f6245ea8"
     },
-    "gboard_linux/tokenizer.py": {
+    "linuxboard/tokenizer.py": {
       "bytes": 9228,
       "sha256": "73c8ef60964c072c0fc63786f2fbe37f915c4768047265fca77adb538fb4e8e0"
     },
-    "gboard_linux/tray.py": {
+    "linuxboard/tray.py": {
       "bytes": 5467,
       "sha256": "8f671391dc50b4125723be85ed1a9662e80011f24b5445037a7664972c3552fb"
     },
-    "gboard_linux/ui/__init__.py": {
+    "linuxboard/ui/__init__.py": {
       "bytes": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "gboard_linux/ui/gui/__init__.py": {
+    "linuxboard/ui/gui/__init__.py": {
       "bytes": 136,
       "sha256": "32cde42ae30b8be96057b6ed75bb06550be0d074987f1602fce6ff869b8cab3a"
     },
-    "gboard_linux/ui/gui/appearance.py": {
+    "linuxboard/ui/gui/appearance.py": {
       "bytes": 6912,
       "sha256": "7a7e08dafa7e6888b3d03ec5005327c55fddb422e30d6cb2636fb6c317b2d84f"
     },
-    "gboard_linux/ui/gui/applications.py": {
+    "linuxboard/ui/gui/applications.py": {
       "bytes": 3080,
       "sha256": "c919bd8fda59a4c13811c223ee5b94d30903edb4522b61c93b93ef5aa419122d"
     },
-    "gboard_linux/ui/gui/assistant.py": {
+    "linuxboard/ui/gui/assistant.py": {
       "bytes": 17879,
       "sha256": "4100602c18903ba2fc8cceb585c2f806db7f6b65efff0c819b425a2c6029afa1"
     },
-    "gboard_linux/ui/gui/common.py": {
+    "linuxboard/ui/gui/common.py": {
       "bytes": 2748,
       "sha256": "2e7b0d98bb6c604465e9b268f69cee38b5e202f2b33afa905eed77373aec6e4e"
     },
-    "gboard_linux/ui/gui/dictionary.py": {
+    "linuxboard/ui/gui/dictionary.py": {
       "bytes": 5223,
       "sha256": "c6cafc5143faed7cee90ccc6262f075ae507075e3732ac3a7b0457613e3aa00f"
     },
-    "gboard_linux/ui/gui/learning.py": {
+    "linuxboard/ui/gui/learning.py": {
       "bytes": 4601,
       "sha256": "f59abfd6b47807df49dadd3631b95dafe032db7828112095e72fd26839500431"
     },
-    "gboard_linux/ui/gui/shortcuts_advanced.py": {
+    "linuxboard/ui/gui/shortcuts_advanced.py": {
       "bytes": 8963,
       "sha256": "c652ec8778bdd37cb6c56a45a14cd89657cff7338151ab486b463d44b3a6b8da"
     },
-    "gboard_linux/ui/gui/suggestions.py": {
+    "linuxboard/ui/gui/suggestions.py": {
       "bytes": 2368,
       "sha256": "ecf1181ac84e6ef2a235fa015604a848f5e19d6b66407455e9b1020b8c2cf491"
     },
-    "gboard_linux/ui/gui/training.py": {
+    "linuxboard/ui/gui/training.py": {
       "bytes": 18140,
       "sha256": "ebd7ad02208366c850c4b40c474ce126e49f3be8162f603c5c223ff68f1fed82"
     },
-    "gboard_linux/ui/gui/vocabulary.py": {
+    "linuxboard/ui/gui/vocabulary.py": {
       "bytes": 10421,
       "sha256": "37c213af8c481bd64ac82c528f6999f2a2c9a74b29917983e664c610619c7e0b"
     },
-    "gboard_linux/ui/gui/window.py": {
+    "linuxboard/ui/gui/window.py": {
       "bytes": 19465,
       "sha256": "87d4f41d4444c1c03317d903adbc8aa290ffb4a8f8762e3896bbef693ad3dba3"
     },
-    "ibus/org.freedesktop.IBus.Gboard.xml": {
+    "ibus/org.freedesktop.IBus.LinuxBoard.xml": {
       "bytes": 953,
       "sha256": "ddf96859a75568f26e29b04e3dd667667b723e3777fbe5d33587dee09337dbed"
     },
@@ -943,7 +943,7 @@
       "bytes": 10620,
       "sha256": "8d5d935904ff1e7ecca2bfe939794d2052bff8aff78cdc7bd711cc1d5541a2fe"
     },
-    "scripts/gboard-engine-run": {
+    "scripts/linuxboard-engine-run": {
       "bytes": 583,
       "sha256": "606a6880795ea0aec51c2ef51bc50321cb3097a69b385bb66cca54d0a6f623cf"
     },

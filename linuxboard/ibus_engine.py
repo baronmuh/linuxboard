@@ -66,13 +66,13 @@ def purpose_name(purpose: int) -> str:
     return table.get(int(purpose), "FREE_FORM")
 
 
-class GboardEngine(IBus.Engine):
-    __gtype_name__ = "GboardEngine"
+class LinuxBoardEngine(IBus.Engine):
+    __gtype_name__ = "LinuxBoardEngine"
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         try:
-            sys.stderr.write("gboard: engine instance created\n"); sys.stderr.flush()
+            sys.stderr.write("linuxboard: engine instance created\n"); sys.stderr.flush()
         except Exception:
             pass
         self.session: TypingSession | None = None
@@ -98,7 +98,7 @@ class GboardEngine(IBus.Engine):
 
     @staticmethod
     def _log(msg: str) -> None:
-        if os.environ.get("GBOARD_DEBUG"):
+        if os.environ.get("LINUXBOARD_DEBUG"):
             try:
                 with open(paths.run_dir() / "engine.log", "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
@@ -142,7 +142,7 @@ class GboardEngine(IBus.Engine):
             self.panel = None
             self._log(f"custom panel unavailable, using native IBus popup: {exc}")
             try:
-                sys.stderr.write(f"gboard: custom panel unavailable: {exc}\n")
+                sys.stderr.write(f"linuxboard: custom panel unavailable: {exc}\n")
             except Exception:
                 pass
 
@@ -266,7 +266,7 @@ class GboardEngine(IBus.Engine):
             self._log(f"commit_text failed: {exc}")
 
     def _apply(self, r: dict) -> bool:
-        if os.environ.get("GBOARD_DEBUG"):
+        if os.environ.get("LINUXBOARD_DEBUG"):
             self._log(f"apply consume={r.get('consume')} commit={r.get('commit')!r} "
                       f"delete_before={r.get('delete_before', 0)} "
                       f"preedit={r['ui'].get('preedit')!r} edit={r['ui'].get('editing_word')!r} "
@@ -290,7 +290,7 @@ class GboardEngine(IBus.Engine):
             preedit = ui.get("preedit", "")
             visible = bool(ui.get("preedit_visible")) and bool(preedit)
             suffix_len = int(ui.get("suffix_len", 0))
-            if os.environ.get("GBOARD_DEBUG"):
+            if os.environ.get("LINUXBOARD_DEBUG"):
                 self._log(f"render preedit={preedit!r} visible={visible} suffix={suffix_len} candidates={len(ui.get('candidates', []))} lookup={ui.get('lookup_visible')}")
             if visible:
                 text = IBus.Text.new_from_string(preedit)
@@ -492,7 +492,7 @@ class GboardEngine(IBus.Engine):
         self._settings_cache.invalidate()
         self._refresh_settings()
         self._render(self.session.ui())
-        if os.environ.get("GBOARD_DEBUG"):
+        if os.environ.get("LINUXBOARD_DEBUG"):
             self._log(f"shortcut {action}: enabled={new.get('enabled')} private={new.get('private_mode')}")
 
     def do_set_surrounding_text(self, text, cursor, anchor):
@@ -502,7 +502,7 @@ class GboardEngine(IBus.Engine):
             self._refresh_settings()
             raw = text.get_text() if text is not None else ""
             commit = self.session.sync_surrounding(raw, int(cursor), int(anchor))
-            if os.environ.get("GBOARD_DEBUG"):
+            if os.environ.get("LINUXBOARD_DEBUG"):
                 self._log(f"surrounding {raw!r} cursor={cursor} anchor={anchor} -> commit={commit!r} buffer={self.session.buffer!r}")
             if commit:
                 self._commit(commit)
@@ -543,11 +543,11 @@ class GboardEngine(IBus.Engine):
         if self.session is None:
             return
         try:
-            if os.environ.get("GBOARD_DEBUG"):
+            if os.environ.get("LINUXBOARD_DEBUG"):
                 self._log("focus_out enter")
             self._refresh_gate()
             commit = self.session.focus_out()
-            if os.environ.get("GBOARD_DEBUG"):
+            if os.environ.get("LINUXBOARD_DEBUG"):
                 self._log(f"focus_out -> commit={commit!r}")
             if commit:
                 self._commit(commit)
@@ -561,12 +561,12 @@ class GboardEngine(IBus.Engine):
         try:
             sk = getattr(self, "_last_key_result_time", 0.0)
             if sk and (time.monotonic() - sk) < 0.12:
-                if os.environ.get("GBOARD_DEBUG"):
+                if os.environ.get("LINUXBOARD_DEBUG"):
                     self._log("post-key reset ignored")
                 return
             self._refresh_gate()
             commit = self.session.reset()
-            if os.environ.get("GBOARD_DEBUG"):
+            if os.environ.get("LINUXBOARD_DEBUG"):
                 self._log(f"reset -> commit={commit!r}")
             if commit:
                 self._commit(commit)
@@ -621,17 +621,17 @@ class GboardEngine(IBus.Engine):
 
 
 def main(argv=None) -> int:
-    sys.stderr.write("gboard: engine process starting\n"); sys.stderr.flush()
+    sys.stderr.write("linuxboard: engine process starting\n"); sys.stderr.flush()
     IBus.init()
     bus = IBus.Bus()
     if not bus.is_connected():
-        sys.stderr.write("gboard-linux: cannot connect to the IBus bus\n")
+        sys.stderr.write("linuxboard: cannot connect to the IBus bus\n")
         return 1
     loop = GLib.MainLoop()
     bus.connect("disconnected", lambda *a: loop.quit())
     factory = IBus.Factory.new(bus.get_connection())
-    factory.add_engine("gboard", GObject.type_from_name("GboardEngine"))
-    bus.request_name("org.freedesktop.IBus.Gboard", 0)
+    factory.add_engine("linuxboard", GObject.type_from_name("LinuxBoardEngine"))
+    bus.request_name("org.freedesktop.IBus.LinuxBoard", 0)
     _keepalive = (factory, bus)
     try:
         loop.run()

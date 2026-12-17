@@ -55,3 +55,32 @@
 - Status: accepted / implemented baseline.
 - Decision: capture pre-refactor commit, file hashes, AST public API, CLI parser tree, config defaults, SQLite schema, tokenizer/engine golden vectors and error contracts under `audit/evidence/restructure/baseline/`; add contract/characterization tests and a differential comparator before refactoring internals.
 - Consequences: every structural change can be compared objectively; existing test assertions must never be weakened; unavailable/untested behavior is listed in `STATUS.md`.
+
+## ADR-010 — Deliberate rejected autocorrections are explicit statistical feedback
+
+- Status: accepted / implemented.
+- Decision: an automatic correction arms a session-level tracker using the committed correcting word; surrounding-text sync and a backspace fallback detect when the user deletes the corrected token, and a deliberate retyping of the original word records negative correction feedback (`c` rejection + `r` deliberate rejection), positive personal vocabulary/context evidence for the original word and a style counter. Deliberate rejections suppress automatic correction for that word (including other correction targets); manual selection remains possible. Ordinary editing does not trigger feedback. Tracker state is session-local, preferences persist in SQLite, and all feedback flows through the event ledger so `forget_recent`, dataset removal, word deletion, reset and private mode behave consistently.
+- Evidence: `tests/test_engine.py::RejectedCorrectionTests`, schema v6 contract snapshots, `audit/evidence/linuxboard/`.
+
+## ADR-011 — Native OS interfaces are excluded by default using desktop-aware signals
+
+- Status: accepted / implemented.
+- Decision: `apps.py` classifies focused interfaces using X11 EWMH window types (`DOCK/DESKTOP/MENU/POPUP_MENU/DROPDOWN_MENU/TOOLBAR/NOTIFICATION/COMBO/DND`), compositor/desktop-shell process identity (`_NET_SUPPORTING_WM_CHECK` PID vs active PID), XDG desktop-entry `Categories` (`Settings`, `DesktopSettings`, `System`, `Screensaver`, `LockScreen`) indexed from installed `.desktop` files, and logind `LockedHint` for lock/login screens. No hardcoded application-name list is used for this classification. `exclusions.native_interfaces` enables it by default; `exclusions.native_overrides` allows non-sensitive native interfaces per application via the Applications page; lock/login and password fields are never overridable. IBus purpose hints remain the primary gate for terminals/passwords/non-prose fields.
+- Consequences: generic and desktop-entry-driven across GNOME/KDE/XFCE-style desktops on X11; Wayland compositors do not expose focused native window identity to IBus, so automatic native-window classification is X11-only while lock detection works via logind and manual exclusions still apply.
+
+## ADR-012 — Project renamed to LinuxBoard with idempotent migration
+
+- Status: accepted / implemented.
+- Decision: official name/package/command/IBus engine is LinuxBoard/`linuxboard`; new identifiers are `org.linuxboard.Assistant`/`Config`, `org.freedesktop.IBus.LinuxBoard`, `linuxboard.xml`, `linuxboard` app dirs, `LINUXBOARD_*` env vars, config/data paths under XDG `linuxboard`, GitHub `baronmuh/linuxboard`. `linuxboard/migration.py` holds the strictly necessary legacy identifiers and idempotently moves/copies legacy user settings, personal database, imported data and autostart entries, upgrades v5→v6 schema additively, and cleans legacy installed entrypoints during install/uninstall. Git history is not rewritten.
+- Evidence: `tests/test_migration.py`, refreshed contract snapshots `audit/evidence/linuxboard/contracts/`, exhaustive repository search.
+
+## ADR-013 — Built-in GitHub updater with verification, health checks and automatic rollback
+
+- Status: accepted / implemented.
+- Decision: `linuxboard/update.py` (stdlib only, lazy user-initiated network) queries the official repository's latest non-draft/non-prerelease release, requires `linuxboard-<version>.tar.gz` + `SHA256SUMS`, enforces HTTPS GitHub hosts (local HTTP only under explicit test override), rejects unsafe/oversized archive members and version mismatches, validates a staged package with an isolated health probe, journals and backs up the current program + runtime data, swaps program entries atomically while preserving user data, refreshes launcher/IBus component, runs pre/post health checks (real config/store compatibility + prediction smoke + GUI/IBus import), restarts IBus, and restores the previous version + database/settings backup on any failure. Interrupted updates are recovered from the journal on next run. GUI Updates page runs the workflow in a background thread with progress/errors/success confirmation and relaunches itself after validation; CLI exposes `update check|install`.
+- Evidence: `tests/test_update.py` (local HTTP feed: success, checksum failure, unsafe archive, post-health rollback, interrupted journal recovery), `tests/e2e/gui_functional.py`, published GitHub release verification.
+
+## ADR-014 — Current contract baseline refresh
+
+- Status: accepted / implemented.
+- Decision: historical pre-restructure snapshots remain immutable under `audit/evidence/restructure/baseline/`; active contract tests compare against refreshed LinuxBoard snapshots under `audit/evidence/linuxboard/contracts/` generated by `audit/scripts/capture_baseline_snapshot.py` (schema v6, new config keys, CLI update commands, renamed runtime API).

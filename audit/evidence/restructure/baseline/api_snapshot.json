@@ -596,7 +596,7 @@
       "returns": "str",
       "decorators": []
     },
-    "GboardEngine": {
+    "LinuxBoardEngine": {
       "kind": "class",
       "bases": [
         "IBus.Engine"

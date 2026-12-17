@@ -3,7 +3,7 @@
 
 Uses real Gtk.Entry / Gtk.TextView widgets with the IBus GTK4 input module.
 F5..F8 move focus between fields; Ctrl+Q quits.  The current text of every
-field is mirrored to ``$GBOARD_E2E_OUT`` after each change so tests can verify
+field is mirrored to ``$LINUXBOARD_E2E_OUT`` after each change so tests can verify
 what the application actually received (not what the engine intended).
 """
 import json
@@ -14,12 +14,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib, Gdk, Gio  # noqa: E402
 
-OUT = os.environ.get("GBOARD_E2E_OUT", "/tmp/gboard_e2e_state.json")
+OUT = os.environ.get("LINUXBOARD_E2E_OUT", "/tmp/linuxboard_e2e_state.json")
 
 
 class Client(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Gboard E2E Client")
+        super().__init__(application=app, title="LinuxBoard E2E Client")
         self.set_default_size(720, 460)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_margin_top(16)
@@ -167,7 +167,7 @@ class Client(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="com.gboardlinux.E2EClient", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        super().__init__(application_id="org.linuxboard.E2EClient", flags=Gio.ApplicationFlags.NON_UNIQUE)
 
     def do_activate(self):
         win = Client(self)

@@ -32,7 +32,7 @@ PASS  forget recent rolls back new import — moved 1 events; restored 5 words, 
 PASS  forget --minutes alias
 PASS  autostart writes XDG entry
 PASS  autostart --off removes entry
-PASS  doctor returns diagnostics — Gboard for Linux health check
+PASS  doctor returns diagnostics — LinuxBoard health check
   settings: /workspace/hermes/cache/scratch/gbcli-_tbg7al_/config/settings.json (OK)
   personal data: /workspace/hermes/cache/scra
 PASS  import missing file fails cleanly — File not found: /workspace/hermes/cache/scratch/gbcli-_tbg7al_/does-not-exist.txt

@@ -19,7 +19,7 @@ from ...autostart import autostart_apply  # noqa: E402
 from ...dataset_prompt import SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
 from ...store import PersonalStore  # noqa: E402
 
-APP_ID = "com.gboardlinux.Config"
+APP_ID = "org.linuxboard.Config"
 _DICT_WORD_RE = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$", re.UNICODE)
 
 

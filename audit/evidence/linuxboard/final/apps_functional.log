@@ -1,0 +1,14 @@
+PASS  GTK test window mapped
+PASS  active window detected via EWMH — 4194308 vs 4194308
+PASS  client identifiers include WM_CLASS/process — {'python3', 'python3.13'}
+PASS  focused app identifier lookup works — {'python3', 'python3.13'}
+PASS  WM reparenting frame resolves to client app identifiers — frame 0x200065 -> {'python3', 'python3.13'}
+PASS  blacklist excludes detected app
+PASS  whitelist fails closed for detected app
+PASS  EWMH dock/panel window classified as native interface — {'ids': {'python3', 'python3.13'}, 'window_types': {'dock'}, 'shell_process': False}
+PASS  native window type excluded by default
+PASS  non-sensitive native interface override is honoured
+PASS  stale window id handled safely
+PASS  monitor caches and reports identifiers
+
+12/12 focused-app checks passed

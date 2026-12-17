@@ -1,0 +1,17 @@
+/workspace/linuxboard/tests/e2e/tray_functional.py:45: DeprecationWarning: Gtk.StatusIcon.get_visible is deprecated
+  check("tray starts enabled and visible", t.item_enabled.get_active() and t.icon.get_visible())
+PASS  tray starts enabled and visible
+/workspace/linuxboard/tests/e2e/tray_functional.py:46: DeprecationWarning: Gtk.StatusIcon.get_tooltip_text is deprecated
+  check("tray tooltip indicates active state", "on" in (t.icon.get_tooltip_text() or "").lower(), t.icon.get_tooltip_text() or "")
+PASS  tray tooltip indicates active state — LinuxBoard: typing assistant on
+PASS  menu switch disables assistant
+PASS  disabled state changes icon/tooltip — LinuxBoard: typing assistant off
+PASS  icon click toggles assistant back on
+PASS  menu switch enables private mode
+PASS  private-mode tooltip explains predictions on/learning off
+PASS  tray.enabled=false hides icon only
+PASS  tray icon returns when enabled
+PASS  unchanged settings polling does not re-parse JSON — load_settings calls=0
+PASS  external settings change picked up on next poll
+
+11/11 tray checks passed

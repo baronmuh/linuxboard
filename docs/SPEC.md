@@ -4,7 +4,7 @@ This document describes the implemented behavior reconstructed from the runtime 
 
 ## 1. Purpose
 
-Local Linux IBus typing assistant (English only by default) that predicts, completes and autocorrects text, learns from typing and imported `.txt` corpora for any language, keeps statistics privately and reversibly, and offers a GTK4 configuration app plus CLI. No keyboard interception, synthetic keystrokes, clipboard insertion, network transfer or raw-transcript storage.
+LinuxBoard: local Linux IBus typing assistant (English only by default) that predicts, completes and autocorrects text, learns from typing and imported `.txt` corpora for any language, keeps statistics privately and reversibly, and offers a GTK4 configuration app plus CLI. No keyboard interception, synthetic keystrokes, clipboard insertion or raw-transcript storage. Normal typing/learning is fully offline; the only network operations are explicit user-initiated update checks/installs from the official GitHub repository.
 
 ## 2. Typing and suggestions
 
@@ -12,6 +12,8 @@ Local Linux IBus typing assistant (English only by default) that predicts, compl
 - Completion: typing a prefix offers learned-word completions; `Space` accepts a confident inline completion when `accept_completion_on_space` and `inline_completion` are enabled, otherwise commits the typed word with one trailing space.
 - Next-word predictions are offered after a space/boundary from pooled unigram/n-gram/association statistics; `Space` never auto-inserts a next-word prediction. `Tab` enters selection mode; arrows cycle; Enter accepts; Escape cancels; click commits without stealing focus.
 - Autocorrection on Space applies only above `autocorrect_threshold` and only when `autocorrect`/relevant toggle is enabled; no-change hypothesis protects attested words. `typo_correction` and `accent_correction` select the kind of correction; corrections learn accepted/rejected preference bias.
+- Rejected autocorrection: after an automatic correction is committed, if the user removes that corrected word and deliberately retypes the original word, LinuxBoard records an explicit rejection (correction rejected count, deliberate auto-suppression marker, positive vocabulary/context evidence for the typed original, and style counter). The same correction is not applied automatically again (other automatic corrections for that deliberate word are also suppressed); the preference persists across restarts and is reversible by manual deletion, `forget_recent`, dataset/word operations, and respects private mode. Ordinary edits or partial retyping do not count as rejection.
+- Native OS interfaces: assistance is disabled by default in launchers/panels/menus/system settings/desktop search/lock-login screens using EWMH window types, compositor process identity, XDG desktop-entry Categories, and logind LockedHint rather than app-name lists. Lock/login always stay off; non-sensitive native interfaces can be overridden per application in settings.
 - In-place editing of a committed word before the caret offers panel suggestions only and replaces exactly `edit_word` characters via IBus DeleteSurroundingText + CommitText when accepted.
 - Display-only auto-capitalization: learned casing posterior may render a capitalized form/preedit; committed raw text is not rewritten except normal correction rules.
 - Dead keys: composed mark handled locally (`NFC`), spacing fallback on Space. Backspace/Escape/focus-out/reset restore or abandon composition according to adapter tests.
@@ -23,14 +25,14 @@ Local Linux IBus typing assistant (English only by default) that predicts, compl
 - Learning sources: accepted commits/words, n-grams (2–4 tokens), skip-gram associations, casing observations (`caps_count`/`corpus_count`), correction accepted/rejected events, style/profile counters, imported datasets, manual words, blocked words.
 - Settings gate learning (`learning.enabled`, `learn_words`, `learn_context`, `learn_corrections`, `learn_style`) and `private_mode` disables learning globally; disabled assistant also suppresses assistance/learning.
 - Recency weighting uses `advanced.recency_half_life_days`; base/personal/import weights use `advanced.base_weight`, `personal_boost`, `learning.import_weight`.
-- Every learning commit writes materialized counters plus one event-record delta payload; events are reversible.
+- Every learning commit writes materialized counters plus one event-record delta payload (`w/n/a/c/r/s/k`); events are reversible. `r` records deliberate rejected autocorrections in `correction_rejections`; rejected corrections update correction probabilities, context associations and personal vocabulary.
 - `forget_recent(seconds|since_ts)` reverses events in a time window; `remove_dataset(id)` removes that dataset's events and replays remaining events for exact restoration; `reset_learning` clears learned statistics while optionally keeping manual words/blocked entries; `prune_history(days)` trims rollback history while keeping counters.
 - `delete_language(lang)` removes all data/registry entries only for that language; disabling a language preserves its statistics. `delete_words/reset_word_statistics/block_word/unblock_word/manual word` are per-word operations.
 - Private file permissions (`0700` dirs, `0600` sensitive files); export/import model copies/verifies a consistent SQLite database.
 
 ## 4. Languages and imports
 
-- Default settings: `languages=["en"]`, `primary_language="en"`. Only `gboard_linux/data/base_en.db` is bundled; missing base models use `EmptyBaseModel`.
+- Default settings: `languages=["en"]`, `primary_language="en"`. Only `linuxboard/data/base_en.db` is bundled; missing base models use `EmptyBaseModel`.
 - Any BCP-47-like code matching `^[a-z]{2,8}(?:[-_][a-z0-9]{2,8})*$` normalizes to lowercase hyphen form and can be added, configured, enabled, disabled, removed or purged.
 - Language profile metadata: display name, script, direction (`auto|ltr|rtl`), tokenization override (`continuous=-1|0|1`), notes; `language_mode()` derives `word` vs `continuous` from imported style profile (`chunks`, `letters`, `cased_chars`, `spaces`, `long_chunks`) unless overridden; small uncased/space-free samples are continuous.
 - `.txt` import is incremental UTF-8 with replacement, 64 KiB reads, token-carry across chunks, sentence boundaries across Unicode terminators/newlines, 16k-token batches, bounded n-gram/association per batch, progress callback, cancellation and exact rollback on cancel/error.
@@ -46,17 +48,18 @@ Local Linux IBus typing assistant (English only by default) that predicts, compl
 
 ## 6. Configuration and interfaces
 
-- Settings are JSON at `paths.settings_path()`, atomically written; `config.validate` is total and fills defaults/clamps ranges; unknown top-level keys are preserved.
+- Settings are JSON at `paths.settings_path()` (new `linuxboard` app dir; legacy pre-LinuxBoard settings/data/autostart are migrated automatically and idempotently), atomically written; `config.validate` is total and fills defaults/clamps ranges; unknown top-level keys are preserved. New exclusion settings: `exclusions.native_interfaces` (default true) and `exclusions.native_overrides` (app IDs allowed in non-sensitive native interfaces).
 - Default settings and ranges are in `docs/CONTRACTS.md`; `config.load_settings` falls back to defaults on unreadable/invalid JSON.
-- CLI (`gboard`) provides status/enable/disable/toggle/private/forget/import/datasets/word/search/language/export-model/import-model/reset/autostart/settings/set/gui/tray/doctor; exit 0 success, 2 invalid input/usage/not found cases as implemented in `cli.py`.
-- GUI `ConfigWindow` pages: Assistant, Suggestions, Appearance, Learning, Dictionary, Vocabulary, Training data, Applications, Shortcuts, Advanced; sidebar navigation, live preview, toasts, confirmations for destructive actions.
+- CLI (`linuxboard`) provides status/enable/disable/toggle/private/forget/import/datasets/word/search/language/export-model/import-model/reset/autostart/settings/set/gui/tray/doctor/update; exit 0 success, 2 invalid input/usage/not found cases as implemented in `cli.py`. `update check` / `update install` operate only on explicit network access.
+- GUI `ConfigWindow` pages: Assistant, Suggestions, Appearance, Learning, Dictionary, Vocabulary, Training data, Applications, Shortcuts, Updates, Advanced; sidebar navigation, live preview, toasts, confirmations for destructive actions.
+- Updates page shows installed version, latest stable release, release notes, progress and errors; **Update LinuxBoard** checks GitHub, downloads HTTPS release archive, verifies SHA-256, validates archive structure/version, backs up, installs atomically, refreshes launcher/IBus component, runs pre/post health checks, reloads IBus and relaunches the settings app on success. Any failure restores the previous working version; interrupted updates are recovered through an atomic journal. Settings, languages, datasets and learned statistics are preserved; database upgrades are backed up/restored on rollback. Confirmation is shown only after successful validation.
 - IBus adapter: engine active only when enabled/selected; direct pass-through when gate inactive; panel positioning/size/suffix style from settings; X11 overlay default, native IBus lookup on Wayland/`panel.mode`.
-- Hotkeys parsed/normalized/matched by `hotkeys.py`; exclusions evaluated by `apps.app_excluded` (`blacklist`/`whitelist`, optional terminal exclusion).
+- Hotkeys parsed/normalized/matched by `hotkeys.py`; exclusions evaluated by `apps.app_excluded` (`blacklist`/`whitelist`, optional terminal exclusion, native interface detection/overrides).
 - Tray indicator launches config/toggles assistant/private via CLI helpers.
 
 ## 7. Acceptance criteria (verified baseline)
 
-- Unit 143, CLI 30, GUI 133, panel 10, tray 11, focused-app 9, E2E 40 at 2 ms and 40 at 1 ms pass at baseline `b3bbfb3`.
+- Unit/contract/integration tests, CLI functional, GUI functional, panel, tray, focused-app and real E2E pass at the current LinuxBoard baseline; see `STATUS.md` and `audit/evidence/linuxboard/`.
 - Universal evaluation: 14 languages import-only with no base model; predictions, continuous commits, rollback and benchmarks per `audit/UNIVERSAL_REPORT.md` and `audit/evidence/universal/`.
 - Baseline contract snapshots: `audit/evidence/restructure/baseline/`.
 - Non-regression gate and known limitations: `docs/STATUS.md`.

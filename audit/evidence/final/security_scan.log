@@ -2,11 +2,11 @@
 none
 
 == synthetic input / clipboard APIs referenced in runtime package (**/*.py) ==
-gboard_linux/ibus_engine.py:5:synthetic keystrokes and no clipboard use.  The engine only reacts to key
+linuxboard/ibus_engine.py:5:synthetic keystrokes and no clipboard use.  The engine only reacts to key
 
 == external processes spawned by runtime package (**/*.py) ==
-gboard_linux/tray.py:26:        subprocess.Popen(cmd, start_new_session=True)
-gboard_linux/cli.py:128:        out = subprocess.run([exe, "engine"], capture_output=True, text=True, timeout=2)
+linuxboard/tray.py:26:        subprocess.Popen(cmd, start_new_session=True)
+linuxboard/cli.py:128:        out = subprocess.run([exe, "engine"], capture_output=True, text=True, timeout=2)
 
 == Notes ==
 tray._open_gui launches the configured launcher/CLI; cli._ibus_engine runs 'ibus engine' read-only.

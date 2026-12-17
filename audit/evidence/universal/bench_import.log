@@ -1,4 +1,4 @@
-corpus: /workspace/hermes/cache/scratch/gboard_bench/corpus.txt — 8.0 MB generated in 0.0 s
+corpus: /workspace/hermes/cache/scratch/linuxboard_bench/corpus.txt — 8.0 MB generated in 0.0 s
 import: 1,033,393 tokens in 3.74 s = 276,468 tokens/s (65 batches, 2.14 MB/s)
 progress callbacks: 65  first batch at 0.11 s
 peak RSS (importer process): 22 MB

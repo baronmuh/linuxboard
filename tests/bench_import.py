@@ -54,10 +54,10 @@ def rss_mb() -> float:
 
 def reader_mode(home: str, out: str, stop: str) -> int:
     """Separate process: behaves like the live engine while the importer runs."""
-    os.environ["GBOARD_HOME"] = home
-    from gboard_linux.prediction import PredictionEngine
-    from gboard_linux.store import PersonalStore
-    from gboard_linux import config
+    os.environ["LINUXBOARD_HOME"] = home
+    from linuxboard.prediction import PredictionEngine
+    from linuxboard.store import PersonalStore
+    from linuxboard import config
 
     rs = PersonalStore()
     pe = PredictionEngine(rs)
@@ -84,15 +84,15 @@ def main() -> int:
         return reader_mode(sys.argv[2], sys.argv[3], sys.argv[4])
     mb = float(sys.argv[1]) if len(sys.argv) > 1 else 8.0
     target = int(mb * 1024 * 1024)
-    scratch = Path(os.environ.get("TMPDIR", "/tmp")) / "gboard_bench"
+    scratch = Path(os.environ.get("TMPDIR", "/tmp")) / "linuxboard_bench"
     scratch.mkdir(parents=True, exist_ok=True)
     corpus = scratch / "corpus.txt"
     home = tempfile.mkdtemp(prefix="gbench-")
-    os.environ["GBOARD_HOME"] = home
-    from gboard_linux.importer import import_text_file
-    from gboard_linux.prediction import PredictionEngine
-    from gboard_linux.store import PersonalStore
-    from gboard_linux import config
+    os.environ["LINUXBOARD_HOME"] = home
+    from linuxboard.importer import import_text_file
+    from linuxboard.prediction import PredictionEngine
+    from linuxboard.store import PersonalStore
+    from linuxboard import config
 
     t0 = time.time()
     make_corpus(corpus, target)
@@ -113,7 +113,7 @@ def main() -> int:
     except FileNotFoundError:
         pass
     env = dict(os.environ)
-    env["GBOARD_HOME"] = home
+    env["LINUXBOARD_HOME"] = home
     reader = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--reader", home, out, stop],
                               env=env)
     time.sleep(0.8)
@@ -145,8 +145,8 @@ def main() -> int:
     print(f"live-engine process overall: n={len(lat_all):,}; median {pct(lat_all, 0.5):.2f} ms, "
           f"p95 {pct(lat_all, 0.95):.2f} ms")
     # verify the personalisation actually took effect
-    from gboard_linux.engine import TypingSession
-    from gboard_linux import config as _config
+    from linuxboard.engine import TypingSession
+    from linuxboard import config as _config
     settings = _config.load_settings()
     engine_store = PersonalStore()
     sess = TypingSession(engine_store, settings, PredictionEngine(engine_store))

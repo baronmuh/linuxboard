@@ -1,4 +1,4 @@
-"""Characterization/contract tests derived from the pre-restructure baseline."""
+"""Contract snapshot tests for the current LinuxBoard interfaces."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "audit" / "scripts"))
-BASELINE = ROOT / "audit" / "evidence" / "restructure" / "baseline"
+BASELINE = ROOT / "audit" / "evidence" / "linuxboard" / "contracts"
 
 import capture_baseline_snapshot as snap  # noqa: E402
 
@@ -18,7 +18,7 @@ _SAVED_ENV = {}
 
 
 def setUpModule():
-    _SAVED_ENV.update({k: os.environ.get(k) for k in ("GBOARD_HOME", "GBOARD_BASE_DIR")})
+    _SAVED_ENV.update({k: os.environ.get(k) for k in ("LINUXBOARD_HOME", "LINUXBOARD_BASE_DIR")})
 
 
 def tearDownModule():
@@ -39,11 +39,11 @@ def _jsonable(value):
 
 class ContractSnapshotTests(unittest.TestCase):
     def test_config_defaults_match_baseline(self):
-        from gboard_linux import config
+        from linuxboard import config
         self.assertEqual(_jsonable(config.DEFAULTS), _baseline("config_defaults.json"))
 
     def test_cli_parser_tree_matches_baseline(self):
-        from gboard_linux import cli
+        from linuxboard import cli
         self.assertEqual(_jsonable(snap.parser_snapshot(cli.build_parser())), _baseline("cli_parser.json"))
 
     def test_runtime_public_api_matches_baseline(self):

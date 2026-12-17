@@ -13,7 +13,7 @@
   },
   "import_missing_file": {
     "type": "FileNotFoundError",
-    "message": "/nonexistent/gboard-missing.txt"
+    "message": "/nonexistent/linuxboard-missing.txt"
   },
   "normalize_lang_code": {
     "EN": "en",

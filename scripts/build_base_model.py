@@ -13,10 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gboard_linux.tokenizer import tokenize, deaccent_key, normalize_apostrophes, fold_key, compact_key, char_ngrams  # noqa: E402
+from linuxboard.tokenizer import tokenize, deaccent_key, normalize_apostrophes, fold_key, compact_key, char_ngrams  # noqa: E402
 
 RAW = ROOT / "data" / "raw"
-OUT = ROOT / "gboard_linux" / "data"
+OUT = ROOT / "linuxboard" / "data"
 
 BOOKS = {
     "en": ["pg1342.txt", "pg11.txt", "pg1661.txt", "pg2701.txt", "pg84.txt", "pg98.txt", "pg46.txt", "pg345.txt", "pg1260.txt", "pg158.txt"],

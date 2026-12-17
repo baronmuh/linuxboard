@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, paths
+from . import __version__, config, paths
 from .autostart import autostart_apply as _autostart_apply
 
 
@@ -63,7 +63,7 @@ def cmd_status(args) -> int:
         "private_mode": s["private_mode"],
         "languages": s["languages"],
         "primary_language": s["primary_language"],
-        "engine": "gboard" if _ibus_engine() == "gboard" else "not selected",
+        "engine": "linuxboard" if _ibus_engine() == "linuxboard" else "not selected",
         "settings_file": str(paths.settings_path()),
         "data_file": str(paths.db_path()),
         "learned": {k: summary.get(k) for k in ("words", "ngrams", "typing_events", "import_events",
@@ -286,7 +286,7 @@ def cmd_language(args) -> int:
             active = set(s.get("languages", []))
             rows = st.list_languages()
             if not rows:
-                print("No languages registered. Add one with: gboard language add CODE --name NAME")
+                print("No languages registered. Add one with: linuxboard language add CODE --name NAME")
             for r in rows:
                 prof = r.get("profile", {})
                 summ = r.get("summary", {})
@@ -311,7 +311,7 @@ def cmd_language(args) -> int:
                 cfg.__setitem__("languages", cfg["languages"] if code in cfg["languages"]
                                 else cfg["languages"] + [code]),
                 cfg.__setitem__("primary_language", cfg.get("primary_language") or code)))
-            print(f"Language {code} is ready. Import a .txt dataset with: gboard import FILE.txt --lang {code}")
+            print(f"Language {code} is ready. Import a .txt dataset with: linuxboard import FILE.txt --lang {code}")
             return 0
         if action == "set":
             st.update_language(code, name=getattr(args, "name", None),
@@ -436,9 +436,58 @@ def cmd_tray(args) -> int:
     return tray_main([])
 
 
+def cmd_update(args) -> int:
+    from . import update
+    if args.action == "check":
+        try:
+            info = update.check_for_update(feed_url=getattr(args, "feed_url", None))
+        except update.UpdateError as exc:
+            if os.environ.get("LINUXBOARD_DEBUG"):
+                raise
+            print(f"Update check failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+        else:
+            print(f"Installed: {info['current']}")
+            print(f"Latest stable release: {info['latest']}")
+            print("Update available" if info["update_available"] else "LinuxBoard is up to date")
+            if info.get("release_url"):
+                print(f"Release: {info['release_url']}")
+        return 0
+    if args.action == "install":
+        verbose = not getattr(args, "json", False)
+
+        def progress(phase, fraction, message):
+            if verbose and phase != "done":
+                print(f"[{int(fraction * 100):3d}%] {message}", file=sys.stderr)
+
+        try:
+            res = update.update_from_feed(feed_url=getattr(args, "feed_url", None),
+                                          force=bool(getattr(args, "force", False)),
+                                          root=getattr(args, "root", None),
+                                          progress=progress,
+                                          restart=not bool(getattr(args, "no_restart", False)))
+        except update.UpdateError as exc:
+            if os.environ.get("LINUXBOARD_DEBUG"):
+                raise
+            print(f"Update failed: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif res.get("up_to_date"):
+            print(f"LinuxBoard {res['installed']} is up to date")
+        else:
+            print(f"LinuxBoard updated from {res['previous']} to {res['installed']} and validated")
+        return 0
+    print("Unknown update action", file=sys.stderr)
+    return 2
+
+
 def cmd_doctor(args) -> int:
     s = config.load_settings()
-    print("Gboard for Linux health check")
+    print("LinuxBoard health check")
+    print(f"  version: {__version__}")
     print(f"  settings: {paths.settings_path()} ({'OK' if paths.settings_path().exists() else 'defaults'})")
     print(f"  personal data: {paths.db_path()} ({'OK' if paths.db_path().exists() else 'not created yet'})")
     model_paths = {}
@@ -457,7 +506,7 @@ def cmd_doctor(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="gboard", description="Gboard for Linux typing assistant")
+    p = argparse.ArgumentParser(prog="linuxboard", description="LinuxBoard typing assistant")
     sub = p.add_subparsers(dest="command", required=True)
     sp = sub.add_parser("status", help="show state and learned statistics"); sp.add_argument("--json", action="store_true"); sp.set_defaults(func=cmd_status)
     sp = sub.add_parser("enable", help="enable assistance"); sp.set_defaults(func=cmd_enable)
@@ -485,9 +534,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("reset", help="reset all learned statistics"); sp.add_argument("--drop-manual", action="store_true"); sp.add_argument("--drop-blocked", action="store_true"); sp.set_defaults(func=cmd_reset)
     sp = sub.add_parser("autostart", help="enable/disable start at login"); sp.add_argument("--off", action="store_true"); sp.set_defaults(func=cmd_autostart)
     sp = sub.add_parser("settings", help="dump settings JSON"); sp.set_defaults(func=cmd_settings)
-    sp = sub.add_parser("set", help="change one setting, e.g. gboard set autocorrect false"); sp.add_argument("key"); sp.add_argument("value"); sp.set_defaults(func=cmd_set)
+    sp = sub.add_parser("set", help="change one setting, e.g. linuxboard set autocorrect false"); sp.add_argument("key"); sp.add_argument("value"); sp.set_defaults(func=cmd_set)
     sp = sub.add_parser("gui", help="open the configuration application"); sp.add_argument("--page", help="open a specific page (assistant, suggestions, appearance, learning, dictionary, vocabulary, training, applications, shortcuts, advanced)"); sp.set_defaults(func=cmd_gui)
     sp = sub.add_parser("tray", help="run the system tray indicator"); sp.set_defaults(func=cmd_tray)
+    sp = sub.add_parser("update", help="check for or install LinuxBoard updates from GitHub")
+    usub = sp.add_subparsers(dest="action", required=True)
+    uc = usub.add_parser("check", help="check the latest stable release")
+    uc.add_argument("--json", action="store_true")
+    uc.add_argument("--feed-url", help=argparse.SUPPRESS)
+    uc.set_defaults(func=cmd_update)
+    ui = usub.add_parser("install", help="download, verify, install and validate the update")
+    ui.add_argument("--force", action="store_true", help="reinstall the latest stable release")
+    ui.add_argument("--json", action="store_true")
+    ui.add_argument("--feed-url", help=argparse.SUPPRESS)
+    ui.add_argument("--root", help=argparse.SUPPRESS)
+    ui.add_argument("--no-restart", action="store_true", help=argparse.SUPPRESS)
+    ui.set_defaults(func=cmd_update)
     sp = sub.add_parser("doctor", help="diagnostics"); sp.set_defaults(func=cmd_doctor)
     return p
 
@@ -501,7 +563,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
-        if os.environ.get("GBOARD_DEBUG"):
+        if os.environ.get("LINUXBOARD_DEBUG"):
             raise
         print(f"error: {exc}", file=sys.stderr)
         return 1

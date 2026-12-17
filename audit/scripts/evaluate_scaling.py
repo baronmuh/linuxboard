@@ -22,9 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "audit" / "scripts"))
 import evaluate_universal as eu  # noqa: E402
 from prepare_multilingual_data import LANGS, download, read_sentences  # noqa: E402
-from gboard_linux.importer import import_text_file  # noqa: E402
-from gboard_linux.prediction import PredictionEngine  # noqa: E402
-from gboard_linux.store import PersonalStore  # noqa: E402
+from linuxboard.importer import import_text_file  # noqa: E402
+from linuxboard.prediction import PredictionEngine  # noqa: E402
+from linuxboard.store import PersonalStore  # noqa: E402
 
 CACHE = Path("/workspace/hermes/cache/scratch/tatoeba")
 
@@ -56,8 +56,8 @@ def main():
         row = {}
         for frac in (0.125, 0.5, 1.0):
             tmp = Path(tempfile.mkdtemp(prefix=f"gscale-{lang}-"))
-            os.environ["GBOARD_HOME"] = str(tmp)
-            os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
+            os.environ["LINUXBOARD_HOME"] = str(tmp)
+            os.environ["LINUXBOARD_BASE_DIR"] = str(tmp / "empty"); (tmp / "empty").mkdir()
             st = PersonalStore()
             p = tmp / "train.txt"
             p.write_text(base_text[: max(2000, int(len(base_text) * frac))], encoding="utf-8")

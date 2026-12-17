@@ -1,14 +1,14 @@
 # Pre-restructure baseline
 
 - Repository state: `b3bbfb38e0fed383cc9a7c898b1b2569882e68a7` (`b3bbfb3`), clean working tree before baseline creation.
-- Runtime/test/script code is byte-identical to code commit `13d2665` (`git diff --stat 13d2665..b3bbfb3 -- gboard_linux tests scripts data` is empty; commits between are documentation/evidence only).
+- Runtime/test/script code is byte-identical to code commit `13d2665` (`git diff --stat 13d2665..b3bbfb3 -- linuxboard tests scripts data` is empty; commits between are documentation/evidence only).
 - Full tracked-file hashes at capture time: `manifest.json` (200 files).
 
 ## Characterization snapshots (`capture_baseline_snapshot.py`)
 
 | Artifact | Contents |
 |---|---|
-| `api_snapshot.json` | AST-extracted public functions/classes/methods and signatures for every `gboard_linux` module |
+| `api_snapshot.json` | AST-extracted public functions/classes/methods and signatures for every `linuxboard` module |
 | `cli_parser.json` | Complete argparse command/option/default/choices tree |
 | `config_defaults.json` | Canonical `config.DEFAULTS` |
 | `schema_snapshot.json` | SQLite schema version, tables/columns/constraints, indexes, pragmas |
@@ -19,8 +19,8 @@
 ## Tests run on the baseline (fresh logs)
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 /usr/bin/python3 -m unittest discover -s tests
 /usr/bin/python3 tests/e2e/cli_functional.py
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
@@ -28,7 +28,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/panel_function
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/tray_functional.py
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functional.py
 bash tests/e2e/run_e2e.sh
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 /usr/bin/python3 audit/scripts/bench_prediction.py --profile
 /usr/bin/python3 tests/bench_import.py
 /usr/bin/python3 audit/scripts/bench_forget.py

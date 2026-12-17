@@ -1,4 +1,4 @@
-# Final audit report — Gboard for Linux
+# Final audit report — LinuxBoard
 
 > **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
 
@@ -278,11 +278,11 @@ is in `audit/evidence/architecture/`; baseline evaluation is in
 ## 6. Independent verification
 
 ```bash
-cd /workspace/gboard-linux
-source /workspace/gboard/build/env.sh
+cd /workspace/linuxboard
+source /workspace/linuxboard_env.sh
 /usr/bin/python3 -m unittest discover -s tests -v
 bash tests/e2e/run_e2e.sh
-GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
+LINUXBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
 /usr/bin/python3 tests/e2e/cli_functional.py
 /usr/bin/python3 audit/scripts/evaluate_intelligence.py --out /tmp/eval.txt --json /tmp/eval.json

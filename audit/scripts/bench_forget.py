@@ -41,10 +41,10 @@ def make_corpus(path: Path, target_bytes: int) -> None:
 def main() -> int:
     mb = float(sys.argv[1]) if len(sys.argv) > 1 else 20.0
     tmp = tempfile.mkdtemp(prefix="gb-forget-")
-    os.environ["GBOARD_HOME"] = tmp
+    os.environ["LINUXBOARD_HOME"] = tmp
     try:
-        from gboard_linux.importer import import_text_file
-        from gboard_linux.store import PersonalStore
+        from linuxboard.importer import import_text_file
+        from linuxboard.store import PersonalStore
 
         corpus = Path(tmp) / "corpus.txt"
         make_corpus(corpus, int(mb * 1024 * 1024))
