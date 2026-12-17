@@ -55,8 +55,13 @@ def runtime_api() -> dict:
     for name in names:
         mod = importlib.import_module(f"gboard_linux.{name}")
         api = {}
+        exported = set(getattr(mod, "__all__", ()))
         for attr, obj in sorted(vars(mod).items()):
-            if attr.startswith("_") or not getattr(obj, "__module__", "").startswith("gboard_linux"):
+            if attr.startswith("_"):
+                continue
+            if getattr(obj, "__module__", "") != mod.__name__ and attr not in exported:
+                continue
+            if getattr(obj, "__module__", "") != mod.__name__ and not getattr(obj, "__module__", "").startswith("gboard_linux"):
                 continue
             if inspect.isfunction(obj):
                 api[attr] = {"kind": "function", "signature": str(inspect.signature(obj))}
