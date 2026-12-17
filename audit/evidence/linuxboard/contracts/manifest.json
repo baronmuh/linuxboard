@@ -1,7 +1,7 @@
 {
-  "commit": "3c6310750a77f5b8ef2d6381a1c59a427dffff43",
-  "status": "",
-  "captured_at": 1797548719,
+  "commit": "b0930ae51930c77aae5d33e0ab8389357dddee3a",
+  "status": " M audit/evidence/linuxboard/final/cli_functional.log\n M audit/evidence/linuxboard/final/gui_functional.log\n M audit/evidence/linuxboard/final/unittest.log\n",
+  "captured_at": 1797549204,
   "files": {
     ".gitignore": {
       "bytes": 51,
@@ -432,8 +432,8 @@
       "sha256": "a542003e549392534ad3c80f4440a024ae9961cead830bd10b5c7e69ecc54258"
     },
     "audit/evidence/linuxboard/contracts/manifest.json": {
-      "bytes": 50051,
-      "sha256": "36881eff6680a668911cc482e7f3b022abdb3541b045101545f3397d89f68b5d"
+      "bytes": 50002,
+      "sha256": "04d6a318a72de92704a2233ee0ac2bed2bc622e5f6acc4905e233827f07b5a02"
     },
     "audit/evidence/linuxboard/contracts/runtime_api.json": {
       "bytes": 20303,
@@ -461,7 +461,7 @@
     },
     "audit/evidence/linuxboard/final/cli_functional.log": {
       "bytes": 1894,
-      "sha256": "f71f48b76752d48d2063c9bab20be4a083561e0a3e8f49ac018fc09480e944e4"
+      "sha256": "4cdc038b186c329345006ab80c392e1992e68588c89415c90dbf5feb74354b15"
     },
     "audit/evidence/linuxboard/final/e2e.log": {
       "bytes": 3028,
@@ -473,7 +473,7 @@
     },
     "audit/evidence/linuxboard/final/gui_functional.log": {
       "bytes": 7842,
-      "sha256": "4af1a83784be40d8743bde8e62efe847ee971a1e87e665408d133df2d14e5e99"
+      "sha256": "4cc2e1088c2f4162bbb5cb0755636cb9ff512e4c68200990142b1cec6bc0de8e"
     },
     "audit/evidence/linuxboard/final/panel_functional.log": {
       "bytes": 756,
@@ -485,7 +485,7 @@
     },
     "audit/evidence/linuxboard/final/unittest.log": {
       "bytes": 276,
-      "sha256": "40dd5b53aa6493b252f283dcaa102d083d4e26d854a43be8e1f1891ec62cb984"
+      "sha256": "49bea21a2764663ee3fa590113e693be2a67d6663d3a52f43aed510233f0e08e"
     },
     "audit/evidence/restructure/REPORT.md": {
       "bytes": 8588,
@@ -961,11 +961,11 @@
     },
     "ibus/org.freedesktop.IBus.LinuxBoard.xml": {
       "bytes": 962,
-      "sha256": "a7cd48ff1c736e8e7ce47ce6d56c5ad34d58266aacb04ff240d371497311fe97"
+      "sha256": "9ca8a26b4335052aea43d7ded4410401b7d1201be75c462e19dbd75d7067d268"
     },
     "linuxboard/__init__.py": {
       "bytes": 123,
-      "sha256": "4c161e421d65b0485defa84bd0e84514e31346f8e1cf5f4442cdf9930b785395"
+      "sha256": "2432e255b941a800447644ebbaa67fbf990a01aaf1345ac536fa3187b9226d90"
     },
     "linuxboard/__main__.py": {
       "bytes": 82,
@@ -1160,8 +1160,8 @@
       "sha256": "848fde6a4836272328135c018f0391e0aad60102ed3b7819bc50abe1aca588ac"
     },
     "linuxboard/update.py": {
-      "bytes": 26688,
-      "sha256": "cef4c23e82f2a22a8691ee2d8fdd2dde85f420b0537d436e836eee5a7d05b215"
+      "bytes": 26812,
+      "sha256": "749f452b8fac65e7eb22b2aad0cf3493f7cac8c3d60d30d4ff55d71c39422853"
     },
     "scripts/build_base_model.py": {
       "bytes": 9006,
@@ -1172,12 +1172,12 @@
       "sha256": "7984e2c0695ca19e117b6c4d759634bc8e924cb985f13cafc200511a08ab57e5"
     },
     "scripts/install.sh": {
-      "bytes": 3474,
-      "sha256": "e95ea9d99acd1b942b649e80786151cddf968b21c713750f5d7a2da377d7d22b"
+      "bytes": 3597,
+      "sha256": "5af641b4b5acf54c083b825f462f42d42318bbd221331aeda911966bca02af71"
     },
     "scripts/linuxboard-engine-run": {
-      "bytes": 581,
-      "sha256": "a50a32976b49b48ae7120ed05ce8700ff402534cb0bd9214bcea19f695bfef78"
+      "bytes": 703,
+      "sha256": "1b1d81008652457f3ada9e5b5c3e0618f3bfab0767c789b0f5efbe41cdc079aa"
     },
     "scripts/uninstall.sh": {
       "bytes": 893,
@@ -1252,8 +1252,8 @@
       "sha256": "bdba4c8bdd7ebe19c032ae0fba7b2c3ed93f14c5f40ce09cb34106da82265125"
     },
     "tests/test_migration.py": {
-      "bytes": 7038,
-      "sha256": "6524cfaac8650c3564d882804fe289434d83b746c0288d0bc9f9bb7554fccd46"
+      "bytes": 7525,
+      "sha256": "9fba34a35a9e594e219d809595b5a9151bdc729bb388c3fca05718d002c867a6"
     },
     "tests/test_support.py": {
       "bytes": 38613,

@@ -1,12 +1,12 @@
 
-(process:18286): Gtk-WARNING **: 23:04:55.922: Unable to acquire session bus: Cannot spawn a message bus without a machine-id: Unable to load /var/lib/dbus/machine-id or /etc/machine-id: Failed to open file “/var/lib/dbus/machine-id”: No such file or directory
+(process:22538): Gtk-WARNING **: 23:11:55.928: Unable to acquire session bus: Cannot spawn a message bus without a machine-id: Unable to load /var/lib/dbus/machine-id or /etc/machine-id: Failed to open file “/var/lib/dbus/machine-id”: No such file or directory
 PASS private switch writes setting
 PASS enabled switch writes setting
 PASS default language installation is English only — ['en']
 PASS new language can be added through the form — ['en', 'fr']
 PASS primary combo lists both languages
 PASS arbitrary language code accepted from GUI — ['en', 'fr', 'ar']
-PASS language profile saved by GUI — {'lang': 'ar', 'name': 'العربية', 'script': 'Arabic', 'direction': 'rtl', 'continuous': 0, 'notes': '', 'created_at': 1797548697, 'updated_at': 1797548697}
+PASS language profile saved by GUI — {'lang': 'ar', 'name': 'العربية', 'script': 'Arabic', 'direction': 'rtl', 'continuous': 0, 'notes': '', 'created_at': 1797549117, 'updated_at': 1797549117}
 PASS dataset assistant adapts prompt to RTL Arabic profile — 9645
 PASS language can be removed from active list without deleting profile — ['en', 'fr']
 PASS placement combo updates setting
@@ -90,9 +90,9 @@ PASS primary language writes and reorders languages — ['fr', 'en']
 PASS disabling English leaves French primary — ['fr']
 PASS back to English-only setup — ['en']
 
-(process:18286): Gtk-WARNING **: 23:05:05.480: Trying to measure GtkLabel 0x30506f60 for width of 268, but it needs at least 302
+(process:22538): Gtk-WARNING **: 23:12:05.426: Trying to measure GtkLabel 0x2b672880 for width of 268, but it needs at least 302
 
-(process:18286): Gtk-WARNING **: 23:05:05.484: Trying to measure GtkLabel 0x30506f60 for width of 268, but it needs at least 302
+(process:22538): Gtk-WARNING **: 23:12:05.430: Trying to measure GtkLabel 0x2b672880 for width of 268, but it needs at least 302
 PASS language data deletion removes registry — {'lang': 'ar', 'name': '', 'script': '', 'direction': 'auto', 'continuous': -1, 'notes': '', 'created_at': 0, 'updated_at': 0}
 PASS invalid dictionary entries rejected
 PASS dictionary add
