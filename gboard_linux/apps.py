@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import os
+import subprocess
 import time
 from pathlib import Path
 from typing import Iterable
@@ -53,6 +54,8 @@ def _load_x11():
         ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p)]
     x.XFree.argtypes = [ctypes.c_void_p]
     x.XFree.restype = ctypes.c_int
+    x.XGetAtomName.restype = ctypes.c_char_p
+    x.XGetAtomName.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XGetInputFocus.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int)]
     x.XGetInputFocus.restype = ctypes.c_int
     x.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_XClassHint)]
@@ -212,21 +215,235 @@ def x11_window_apps(window: int | None = None) -> set[str] | None:
         x.XCloseDisplay(display)
 
 
-def app_excluded(settings: dict, app_ids: Iterable[str] | None) -> bool:
+NATIVE_WINDOW_TYPES = {
+    "desktop", "dock", "menu", "popup_menu", "dropdown_menu", "toolbar",
+    "notification", "combo", "dnd",
+}
+NATIVE_DESKTOP_CATEGORIES = {
+    "settings", "desktopsettings", "system", "screensaver", "lockscreen",
+}
+_LOCK_CACHE = [0.0, False]
+_DESKTOP_INDEX: dict[str, set[str]] = {}
+_DESKTOP_INDEX_TS = 0.0
+
+
+def _atom_name(x, display, atom_id: int) -> str:
+    try:
+        name = x.XGetAtomName(display, int(atom_id))
+        return name.decode("utf-8", "replace") if name else ""
+    except Exception:
+        return ""
+
+
+def _window_prop_values(x, display, window: int, prop: str, prop_type: str) -> list[int]:
+    atom_prop = x.XInternAtom(display, prop.encode("ascii"), 0)
+    atom_type = x.XInternAtom(display, prop_type.encode("ascii"), 0)
+    vals = _get_prop(x, display, window, atom_prop, atom_type)
+    return [int(v) for v in vals] if vals else []
+
+
+def _window_pid(x, display, window: int) -> int | None:
+    vals = _window_prop_values(x, display, window, "_NET_WM_PID", "CARDINAL")
+    return vals[0] if vals else None
+
+
+def _window_types(x, display, window: int) -> set[str]:
+    atom_prop = x.XInternAtom(display, b"_NET_WM_WINDOW_TYPE", 0)
+    atom_atom = x.XInternAtom(display, b"ATOM", 0)
+    vals = _get_prop(x, display, window, atom_prop, atom_atom)
+    if not vals:
+        return set()
+    out = set()
+    for atom_id in vals:
+        name = _atom_name(x, display, int(atom_id))
+        if name.startswith("_NET_WM_WINDOW_TYPE_"):
+            out.add(name[len("_NET_WM_WINDOW_TYPE_"):].lower())
+    return out
+
+
+def _wm_process_pid(x, display) -> int | None:
+    root = x.XDefaultRootWindow(display)
+    vals = _window_prop_values(x, display, root, "_NET_SUPPORTING_WM_CHECK", "WINDOW")
+    if not vals:
+        return None
+    return _window_pid(x, display, vals[0])
+
+
+def x11_interface_info(window: int | None = None) -> dict | None:
+    if os.environ.get("WAYLAND_DISPLAY"):
+        return None
+    x = _load_x11()
+    if not x:
+        return None
+    display = x.XOpenDisplay(None)
+    if not display:
+        return None
+    try:
+        if window is None:
+            root = x.XDefaultRootWindow(display)
+            vals = _window_prop_values(x, display, root, "_NET_ACTIVE_WINDOW", "WINDOW")
+            if vals and vals[0] > 1:
+                window = int(vals[0])
+            else:
+                focus = ctypes.c_ulong()
+                revert = ctypes.c_int()
+                x.XGetInputFocus(display, ctypes.byref(focus), ctypes.byref(revert))
+                window = int(focus.value) if int(focus.value) > 1 else None
+        if not window:
+            return {"ids": None, "window_types": set(), "shell_process": False}
+        names, has_class = _window_app_identifiers(x, display, int(window))
+        if not has_class or not names:
+            queue = [(int(window), 0)]
+            seen = set()
+            while queue:
+                win, depth = queue.pop(0)
+                if win in seen or depth > 3:
+                    continue
+                seen.add(win)
+                for child in _child_windows(x, display, win):
+                    if child in seen or child <= 1:
+                        continue
+                    c_names, c_has = _window_app_identifiers(x, display, child)
+                    if c_has and c_names:
+                        names = c_names
+                        queue = []
+                        break
+                    if depth + 1 <= 3:
+                        queue.append((child, depth + 1))
+        types_set = _window_types(x, display, int(window))
+        pid = _window_pid(x, display, int(window))
+        wm_pid = _wm_process_pid(x, display)
+        shell_process = bool(pid is not None and wm_pid is not None and pid == wm_pid)
+        return {"ids": ({n.lower() for n in names if n} or None),
+                "window_types": types_set, "shell_process": shell_process}
+    finally:
+        x.XCloseDisplay(display)
+
+
+def _desktop_categories_index() -> dict[str, set[str]]:
+    global _DESKTOP_INDEX, _DESKTOP_INDEX_TS
+    now = time.monotonic()
+    if _DESKTOP_INDEX and now - _DESKTOP_INDEX_TS < 30.0:
+        return _DESKTOP_INDEX
+    dirs = []
+    home_data = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
+    dirs.append(Path(home_data) / "applications")
+    data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    for d in data_dirs:
+        if d:
+            dirs.append(Path(d) / "applications")
+    index: dict[str, set[str]] = {}
+    for base in dirs:
+        if not base.is_dir():
+            continue
+        for f in base.glob("*.desktop"):
+            try:
+                in_entry = False
+                cats: set[str] = set()
+                keys: set[str] = set()
+                stem = f.name[:-8].lower()
+                keys.add(stem)
+                for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                    line = line.strip()
+                    if line.startswith("["):
+                        in_entry = line == "[Desktop Entry]"
+                        continue
+                    if not in_entry or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k == "Categories":
+                        cats.update(c.strip().lower() for c in v.split(";") if c.strip())
+                    elif k in ("StartupWMClass", "X-GNOME-WMClass"):
+                        if v.strip():
+                            keys.add(v.strip().lower())
+                if cats:
+                    for k in keys:
+                        index.setdefault(k, set()).update(cats)
+            except Exception:
+                continue
+    _DESKTOP_INDEX = index
+    _DESKTOP_INDEX_TS = now
+    return index
+
+
+def _desktop_native_categories(ids: Iterable[str] | None) -> set[str]:
+    if not ids:
+        return set()
+    index = _desktop_categories_index()
+    cats: set[str] = set()
+    for raw in ids:
+        ident = str(raw).strip().lower()
+        if not ident:
+            continue
+        cats.update(index.get(ident, set()))
+        if ident.endswith(".desktop"):
+            cats.update(index.get(ident[:-8], set()))
+        cats.update(index.get(ident.replace("_", "-"), set()))
+    return cats & NATIVE_DESKTOP_CATEGORIES
+
+
+def session_is_locked() -> bool:
+    now = time.monotonic()
+    if now - _LOCK_CACHE[0] < 1.0:
+        return bool(_LOCK_CACHE[1])
+    locked = False
+    try:
+        args = ["loginctl", "show-session"]
+        args.append(os.environ.get("XDG_SESSION_ID") or "self")
+        args.extend(["-p", "LockedHint", "--value"])
+        cp = subprocess.run(args, capture_output=True, text=True, timeout=0.8)
+        locked = cp.returncode == 0 and cp.stdout.strip().lower() == "yes"
+    except Exception:
+        locked = False
+    _LOCK_CACHE[0] = now
+    _LOCK_CACHE[1] = locked
+    return locked
+
+
+def _matches_entries(app_ids: Iterable[str] | None, entries: Iterable[str]) -> bool:
+    if app_ids is None:
+        return False
+    ids = {str(a).lower() for a in app_ids if a}
+    for entry in entries:
+        entry = str(entry).strip().lower()
+        if not entry:
+            continue
+        for aid in ids:
+            if aid == entry or aid.startswith(entry + "-") or aid.startswith(entry + "."):
+                return True
+    return False
+
+
+def native_interface_reason(settings: dict, app_ids: Iterable[str] | None,
+                            interface: dict | None) -> str | None:
+    if not interface:
+        return None
+    ex = settings.get("exclusions", {})
+    reason = interface.get("native_reason")
+    if reason == "lock_screen":
+        return "lock_screen"
+    if not ex.get("native_interfaces", True) or not reason:
+        return None
+    overrides = ex.get("native_overrides", [])
+    if _matches_entries(app_ids, overrides):
+        return None
+    return reason
+
+
+def app_excluded(settings: dict, app_ids: Iterable[str] | None,
+                 interface: dict | None = None) -> bool:
+    if interface:
+        if interface.get("locked"):
+            return True
+        if native_interface_reason(settings, app_ids, interface):
+            return True
     ex = settings.get("exclusions", {})
     mode = ex.get("mode", "blacklist")
     configured = [a.strip().lower() for a in ex.get("apps", []) if a and a.strip()]
     if app_ids is None:
         return mode == "whitelist"
     ids = {a.lower() for a in app_ids if a}
-    matched = False
-    for entry in configured:
-        for aid in ids:
-            if aid == entry or aid.startswith(entry + "-") or aid.startswith(entry + "."):
-                matched = True
-                break
-        if matched:
-            break
+    matched = _matches_entries(ids, configured)
     if mode == "whitelist":
         return not matched
     return matched
@@ -238,18 +455,40 @@ class FocusedAppMonitor:
         self.ttl = ttl
         self._t = 0.0
         self._ids: set[str] | None = None
+        self._context: dict = {"ids": None, "locked": False, "native_reason": None}
         self._initialised = False
         self.last_error: str | None = None
 
-    def get(self, force: bool = False) -> set[str] | None:
+    def context(self, force: bool = False) -> dict:
         now = time.monotonic()
         if not force and self._initialised and (now - self._t) < self.ttl:
-            return self._ids
+            return dict(self._context)
         self._t = now
         self._initialised = True
+        locked = False
         try:
-            self._ids = x11_window_apps()
+            locked = session_is_locked()
+        except Exception:
+            locked = False
+        info = None
+        try:
+            info = x11_interface_info()
         except Exception as exc:
-            self._ids = None
             self.last_error = str(exc)
-        return self._ids
+        ids = info.get("ids") if info else None
+        reason = None
+        if locked:
+            reason = "lock_screen"
+        elif info:
+            if info.get("shell_process"):
+                reason = "desktop_shell"
+            elif set(info.get("window_types") or ()) & NATIVE_WINDOW_TYPES:
+                reason = "window_type"
+            elif _desktop_native_categories(ids):
+                reason = "system_interface"
+        self._ids = ids
+        self._context = {"ids": ids, "locked": bool(locked), "native_reason": reason}
+        return dict(self._context)
+
+    def get(self, force: bool = False) -> set[str] | None:
+        return self.context(force=force).get("ids")

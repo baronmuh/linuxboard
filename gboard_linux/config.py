@@ -57,6 +57,8 @@ DEFAULTS: dict[str, Any] = {
             "emacs", "org.gnome.TextEditor", "gedit", "kate", "sublime_text",
         ],
         "exclude_terminals": True,
+        "native_interfaces": True,
+        "native_overrides": [],
     },
     "shortcuts": {
         "toggle": "<Control><Alt>g",
@@ -211,6 +213,17 @@ def validate(raw: Any) -> dict:
             apps.append(a.strip())
     e["apps"] = apps
     e["exclude_terminals"] = _as_bool(e.get("exclude_terminals", True), True)
+    e["native_interfaces"] = _as_bool(e.get("native_interfaces", True), True)
+    raw_native = e.get("native_overrides", DEFAULTS["exclusions"]["native_overrides"])
+    if isinstance(raw_native, str):
+        raw_native = [raw_native]
+    if not isinstance(raw_native, (list, tuple)):
+        raw_native = []
+    native_overrides: list[str] = []
+    for a in raw_native:
+        if isinstance(a, str) and a.strip() and a.strip() not in native_overrides:
+            native_overrides.append(a.strip())
+    e["native_overrides"] = native_overrides
     s["exclusions"] = e
 
     sc = _section(raw, "shortcuts")

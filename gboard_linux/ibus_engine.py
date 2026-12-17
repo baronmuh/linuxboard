@@ -237,8 +237,8 @@ class GboardEngine(IBus.Engine):
         if not force and now - self._last_exclusion_check < 0.2:
             return
         self._last_exclusion_check = now
-        ids = self._monitor.get(force=force)
-        ex = app_excluded(self._settings, ids)
+        ctx = self._monitor.context(force=force)
+        ex = app_excluded(self._settings, ctx.get("ids"), ctx)
         if ex != self._last_excluded or force:
             self._last_excluded = ex
             old_active = self.session.active

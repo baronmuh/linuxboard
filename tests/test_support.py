@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
 from gboard_linux import cli, config, hotkeys, paths  # noqa: E402
-from gboard_linux.apps import app_excluded  # noqa: E402
+from gboard_linux.apps import app_excluded, native_interface_reason, session_is_locked  # noqa: E402
 from gboard_linux.importer import ImportCancelled, NGRAM_BATCH_LIMITS, import_text_file  # noqa: E402
 from gboard_linux.store import PersonalStore  # noqa: E402
 
@@ -73,6 +73,73 @@ class ExclusionRuleTests(unittest.TestCase):
         self.assertTrue(app_excluded(s, {"org.gnome.nautilus"}))
         self.assertTrue(app_excluded(s, {"org.gnome.nautilus-desktop"}))
         self.assertFalse(app_excluded(s, {"org.gnome.nautilusx"}))
+
+    def test_native_os_interfaces_are_excluded_by_default(self):
+        s = config.validate({})
+        for reason in ("desktop_shell", "window_type", "system_interface"):
+            self.assertTrue(app_excluded(s, {"firefox"}, {"native_reason": reason}), reason)
+            self.assertTrue(native_interface_reason(s, {"firefox"}, {"native_reason": reason}))
+        self.assertFalse(app_excluded(s, {"firefox"}, {"native_reason": None}))
+        s["exclusions"]["native_interfaces"] = False
+        self.assertFalse(app_excluded(s, {"firefox"}, {"native_reason": "system_interface"}))
+
+    def test_native_interface_override_and_lock_screen_protection(self):
+        s = config.validate({})
+        s["exclusions"]["native_overrides"] = ["org.gnome.Settings"]
+        self.assertFalse(app_excluded(s, {"org.gnome.Settings"}, {"native_reason": "system_interface"}))
+        self.assertTrue(app_excluded(s, {"firefox"}, {"native_reason": "system_interface"}))
+        self.assertTrue(app_excluded(s, {"org.gnome.Settings"}, {"native_reason": "lock_screen"}))
+        self.assertTrue(app_excluded(s, {"org.gnome.Settings"}, {"locked": True}))
+        self.assertTrue(app_excluded(s, None, {"native_reason": "desktop_shell"}))
+
+    def test_desktop_entry_categories_detect_system_interfaces(self):
+        import gboard_linux.apps as apps_mod
+        tmp = tempfile.mkdtemp()
+        try:
+            apps_dir = Path(tmp) / "applications"
+            apps_dir.mkdir(parents=True)
+            (apps_dir / "org.example.Settings.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Example Settings\n"
+                "Categories=GTK;Settings;DesktopSettings;\n", encoding="utf-8")
+            (apps_dir / "org.example.Editor.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Example Editor\n"
+                "Categories=Utility;TextEditor;\n", encoding="utf-8")
+            old = {k: os.environ.get(k) for k in ("XDG_DATA_HOME", "XDG_DATA_DIRS")}
+            os.environ["XDG_DATA_HOME"] = tmp
+            os.environ["XDG_DATA_DIRS"] = str(Path(tmp) / "none")
+            apps_mod._DESKTOP_INDEX.clear()
+            apps_mod._DESKTOP_INDEX_TS = 0.0
+            self.assertIn("settings", apps_mod._desktop_native_categories(["org.example.Settings"]))
+            self.assertFalse(apps_mod._desktop_native_categories(["org.example.Editor"]))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            apps_mod._DESKTOP_INDEX.clear()
+            apps_mod._DESKTOP_INDEX_TS = 0.0
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_focused_monitor_reports_lock_screen_context(self):
+        from unittest import mock
+        import gboard_linux.apps as apps_mod
+        with mock.patch.object(apps_mod, "session_is_locked", return_value=True), \
+                mock.patch.object(apps_mod, "x11_interface_info",
+                                  return_value={"ids": {"firefox"}, "window_types": set(),
+                                                "shell_process": False}):
+            mon = apps_mod.FocusedAppMonitor(ttl=0.0)
+            ctx = mon.context(force=True)
+        self.assertTrue(ctx["locked"])
+        self.assertEqual(ctx["native_reason"], "lock_screen")
+        self.assertTrue(app_excluded(config.validate({}), ctx["ids"], ctx))
+
+    def test_native_interface_config_validation(self):
+        s = config.validate({"exclusions": {"native_interfaces": False,
+                                            "native_overrides": [" org.gnome.Settings ", "", 3]}})
+        self.assertFalse(s["exclusions"]["native_interfaces"])
+        self.assertEqual(s["exclusions"]["native_overrides"], ["org.gnome.Settings"])
+        self.assertTrue(config.validate({})["exclusions"]["native_interfaces"])
 
 
 class ConfigTests(unittest.TestCase):
