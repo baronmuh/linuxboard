@@ -60,7 +60,7 @@ Xvfb 1280×800 container, same benchmark scripts; baseline logs in
 | Unit/adapter tests | 67 | **125** (historical UX phase); **133** current architecture phase | +58 / +66 |
 | GUI functional checks | 25 | **119** (historical UX phase); **127** current | +94 / +102 |
 | Real E2E checks | E2E baseline pass | **40** (also 40 at 1 ms key delay) | +new UX/edit coverage |
-| Held-out intelligence evaluation | baseline `evidence/intelligence_baseline/eval.txt` | **see `ARCHITECTURE_REPORT.md` §5.1** | completion keys +7–33%, EN imported top-5 .233→.257, FR base top-5 .253→.262, false corrections EN .013→.008/FR 0 |
+| Held-out intelligence evaluation | baseline `evidence/intelligence_baseline/eval.txt` | **see `ARCHITECTURE_REPORT.md` §5.1** | completion keys +7–34%, EN imported top-5 .233→.257, FR base top-5 .253→.262, false corrections EN .013→.008/FR 0 |
 | Typing latency / RSS current phase | historical final 0.139 ms / 80.2 MB | 0.245 ms median, 1.979 ms p99 / 97.4 MB | trade-off disclosed in `ARCHITECTURE_REPORT.md` §5–6 |
 
 Memory stress (`final/stress_typing_memory.log`): 12,000 words / 97,119 key

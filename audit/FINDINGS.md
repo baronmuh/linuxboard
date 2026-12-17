@@ -75,7 +75,7 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
 * Functional suites: GUI **127**, CLI 30, X11 panel 10, tray 11,
   focused-app 9.
 * Data-driven intelligence (held-out evaluation, `evidence/architecture/`):
-  EN completion/keystroke savings +7–33% relative, EN imported next-word top-5
+  EN completion/keystroke savings +7–34% relative, EN imported next-word top-5
   .233 → .257, FR base next-word top-5 .253 → .262, false corrections EN
   .013 → .008 and FR 0; 20 MB import ~369k tok/s and live-engine probes median
   0.02 ms; `forget_recent` 0.06 s with exact rollback. Full before/after table,

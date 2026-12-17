@@ -207,10 +207,10 @@ files for import/typing phases). Metrics:
 
 ### 5.2 Interpretation (honest)
 
-* **Large, broad gains** in completion/keystroke savings (+7–33%), EN imported
+* **Large, broad gains** in completion/keystroke savings (+7–34%), EN imported
   next-word (+11–12% top1/top5), English base top-5 (+7%), false corrections
   (EN .013 → .008, FR 0), typo precision (.958 → .978 EN origin; FR accent
-  precision .952–.958 → .969), and European French base next-word (+10% top5
+  precision .952–.958 → .969), and European French base next-word (+3.6% top5
   vs .253). English `key_acc` reaches .997 everywhere.
 * **Small trade-offs:** typo recall is 1–3 points lower on EN because the
   no-change/OOV model is deliberately conservative; French accent *clear-form*
