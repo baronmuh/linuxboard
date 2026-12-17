@@ -30,6 +30,7 @@ NON_PROSE_PURPOSES = {"NUMBER", "DIGITS", "PHONE", "URL", "EMAIL"}
 # already committed word.
 _TRAILING_WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*$", re.UNICODE)
 _EMPTY_SUGGESTION = {"candidates": [], "active_completion": None, "active_correction": None}
+_OPENING_PUNCT = set("\"'([{\u2018\u201c\u00ab")
 
 
 class TypingSession:
@@ -294,6 +295,11 @@ class TypingSession:
         before = text[:cursor]
         words, _ends = split_words_prefix(before, 4)
         stripped = before.rstrip(" \t")
+        # Opening quotes/brackets just before the caret do not start content;
+        # `"` or `Hello. "` is still the start of a sentence for suggestion
+        # capitalization.
+        while stripped and stripped[-1] in _OPENING_PUNCT:
+            stripped = stripped[:-1].rstrip(" \t")
         if not stripped or stripped.endswith("\n") or stripped[-1] in SENTENCE_END:
             sstart = True
         else:

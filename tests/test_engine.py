@@ -92,6 +92,22 @@ class CompletionAndSpaceTests(Base):
         self.assertEqual(r["commit"], "dev ")
         self.assertTrue(r["consume"])
 
+    def test_sentence_start_ignores_opening_quotes_and_brackets(self):
+        s = config.validate({**self.settings, "auto_capitalize": True})
+        for prefix in ('"', 'Hello. "', "(", "Hello. ("):
+            ts = self.session(s)
+            ts.sync_surrounding(prefix, len(prefix), len(prefix))
+            for ch in "dev":
+                ts.handle_char(ch)
+            self.assertEqual(ts.ui()["preedit"], "Development", repr(prefix))
+            self.assertEqual(ts.handle_space()["commit"], "Development ", repr(prefix))
+        ts = self.session(s)
+        ts.sync_surrounding("Hello ", 6, 6)
+        for ch in "dev":
+            ts.handle_char(ch)
+        self.assertEqual(ts.ui()["preedit"], "development")
+        self.assertEqual(ts.handle_space()["commit"], "development ")
+
     def test_english_pronoun_i_is_capitalized(self):
         ts = self.session()
         ts.handle_char("i")

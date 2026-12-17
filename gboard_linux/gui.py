@@ -622,7 +622,8 @@ class ConfigWindow(Adw.ApplicationWindow):
                           "panel.size", [("Compact", "compact"), ("Normal", "normal"), ("Large", "large")]))
         g.add(self._combo("Inline completion style", "How the uncommitted suffix is shown in the application",
                           "panel.suffix_style", [("Underline", "underline"), ("Double underline", "double"),
-                                                 ("Low underline", "low"), ("Grey text", "color")]))
+                                                 ("Low underline", "low"), ("Grey text", "color")],
+                          on_change=self._on_suffix_style_changed))
 
         self.color_row = Adw.ActionRow()
         self.color_row.set_title("Suffix colour")
@@ -635,6 +636,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.color_btn.connect("notify::rgba", self._on_color_changed)
         self.color_row.add_suffix(self.color_btn)
         g.add(self.color_row)
+        self._on_suffix_style_changed(self.settings["panel"].get("suffix_style", "underline"))
         g.add(self._sw("Show next-word predictions after Space",
                       "Keep the panel open with predictions after a word or space", "panel.show_predictions_after_space"))
         page.add(g)
@@ -659,6 +661,15 @@ class ConfigWindow(Adw.ApplicationWindow):
             rgba = Gdk.RGBA()
             rgba.parse("#7a7a7a")
             return rgba
+
+    def _on_suffix_style_changed(self, val):
+        """The colour picker only applies to the 'Grey text' suffix style."""
+        try:
+            active = val == "color"
+            self.color_row.set_sensitive(active)
+            self.color_btn.set_sensitive(active)
+        except Exception:
+            pass
 
     def _on_color_changed(self, btn, ps):
         if self._loading:
@@ -1682,6 +1693,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         try:
             rgba = self._hex_to_rgba(str(self.settings["panel"].get("suffix_color", "#7a7a7a")))
             self.color_btn.set_rgba(rgba)
+            self._on_suffix_style_changed(self.settings["panel"].get("suffix_style", "underline"))
         except Exception:
             pass
         try:

@@ -143,7 +143,12 @@ for row, key, getter, setter in list(win._spins):
     back = float(getter(config.load_settings()) if getter else dget(config.load_settings(), key))
     check(f"spin {key} restores", abs(back - cur) < 1e-6, f"{back} != {cur}")
 
-# 3d. Colour button updates suffix colour.
+# 3d. Colour button only enabled for "Grey text" style and updates suffix colour.
+style_row = next(r for r, key, vals in win._combos if key == "panel.suffix_style")
+check("colour picker disabled for underline suffix style", not win.color_row.get_sensitive())
+style_row.set_selected(3)  # Grey text
+pump(3)
+check("colour picker enabled for Grey text suffix style", win.color_row.get_sensitive())
 old_color = win.settings["panel"]["suffix_color"]
 rgba = Gdk.RGBA()
 rgba.parse("#3366aa")
@@ -157,6 +162,9 @@ win.color_btn.set_rgba(restore_rgba)
 pump(3)
 check("colour button restores suffix colour", config.load_settings()["panel"]["suffix_color"] == old_color,
       config.load_settings()["panel"]["suffix_color"])
+style_row.set_selected(0)  # back to Underline
+pump(3)
+check("colour picker disables again after leaving Grey text", not win.color_row.get_sensitive())
 
 # 3e. Primary language follows the combo and language toggles stay consistent.
 win.primary_combo.set_selected(1)  # French first while both enabled
