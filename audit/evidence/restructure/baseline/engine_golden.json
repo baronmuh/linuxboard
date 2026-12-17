@@ -1,0 +1,106 @@
+{
+  "settings_languages": [
+    "en",
+    "ar",
+    "zh"
+  ],
+  "language_modes": {
+    "en": "word",
+    "ar": "word",
+    "zh": "continuous"
+  },
+  "summary": {
+    "words": 31,
+    "ngrams": 129,
+    "typing_events": 0,
+    "import_events": 3,
+    "manual_words": 0,
+    "blocked_words": 0
+  },
+  "completions_dev": [
+    "develop",
+    "development",
+    "device",
+    "devices"
+  ],
+  "next_words_we_develop": [
+    "development"
+  ],
+  "corrections_recieve": [
+    [
+      "receive",
+      "correction"
+    ]
+  ],
+  "guess_lang_ar": "ar",
+  "guess_lang_zh": "zh",
+  "typing_en": {
+    "keys": [
+      {
+        "ch": "d",
+        "consume": true,
+        "commit": null,
+        "preedit": "d",
+        "active_completion": null
+      },
+      {
+        "ch": "e",
+        "consume": true,
+        "commit": null,
+        "preedit": "develop",
+        "active_completion": null
+      },
+      {
+        "ch": "v",
+        "consume": true,
+        "commit": null,
+        "preedit": "develop",
+        "active_completion": null
+      }
+    ],
+    "space_commit": "develop "
+  },
+  "typing_zh": {
+    "consume": true,
+    "commit": "你",
+    "candidates": [
+      "好",
+      "الجميل",
+      "هذا",
+      "في",
+      "بالعالم"
+    ]
+  },
+  "rollback": {
+    "events": 1,
+    "before": {
+      "development": [
+        8,
+        0
+      ],
+      "receive": [
+        4,
+        0
+      ],
+      "photobioreactor": [
+        0,
+        0
+      ]
+    },
+    "after": {
+      "development": [
+        0,
+        0
+      ],
+      "receive": [
+        0,
+        0
+      ],
+      "photobioreactor": [
+        0,
+        0
+      ]
+    },
+    "datasets_left": 2
+  }
+}

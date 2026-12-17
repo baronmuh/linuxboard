@@ -1,0 +1,49 @@
+{
+  "prog": "gboard",
+  "description": "Gboard for Linux typing assistant",
+  "options": [
+    {
+      "option_strings": [
+        "-h",
+        "--help"
+      ],
+      "dest": "help",
+      "default": "==SUPPRESS==",
+      "choices": null,
+      "nargs": 0,
+      "required": false,
+      "help": "show this help message and exit"
+    },
+    {
+      "option_strings": [],
+      "dest": "command",
+      "default": null,
+      "choices": [
+        "status",
+        "enable",
+        "disable",
+        "toggle",
+        "private",
+        "forget",
+        "import",
+        "datasets",
+        "word",
+        "search",
+        "language",
+        "export-model",
+        "import-model",
+        "reset",
+        "autostart",
+        "settings",
+        "set",
+        "gui",
+        "tray",
+        "doctor"
+      ],
+      "nargs": "A...",
+      "required": true,
+      "help": null
+    }
+  ],
+  "subcommands": {}
+}
