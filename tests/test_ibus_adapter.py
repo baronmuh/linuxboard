@@ -273,5 +273,45 @@ class NativeRenderTests(unittest.TestCase):
         self.assertFalse(eng.lookups)
 
 
+class ApplyWithReplacementTests(unittest.TestCase):
+    class Sess:
+        def __init__(self):
+            self.notes = []
+
+        def note_commit(self, text, delete_before=0):
+            self.notes.append((text, delete_before))
+
+    class Eng:
+        def __init__(self):
+            self.calls = []
+            self.session = ApplyWithReplacementTests.Sess()
+            self._last_key_result_time = 0.0
+
+        def delete_surrounding_text(self, offset, n):
+            self.calls.append(("delete", offset, n))
+
+        def _commit(self, text):
+            self.calls.append(("commit", text))
+
+        def _render(self, ui):
+            self.calls.append(("render", ui.get("editing_word", "")))
+
+        def _log(self, msg):
+            pass
+
+    def test_apply_deletes_before_commit_and_notifies_session(self):
+        eng = self.Eng()
+        r = {"consume": True, "commit": "maman ", "delete_before": 3,
+             "ui": {"preedit": "", "editing_word": ""}}
+        self.assertTrue(GboardEngine._apply(eng, r))
+        self.assertEqual(eng.calls[:2], [("delete", -3, 3), ("commit", "maman ")])
+
+    def test_apply_without_delete_skips_delete_surrounding(self):
+        eng = self.Eng()
+        r = {"consume": True, "commit": "hello ", "ui": {"preedit": "", "editing_word": ""}}
+        self.assertTrue(GboardEngine._apply(eng, r))
+        self.assertEqual(eng.calls[0], ("commit", "hello "))
+
+
 if __name__ == "__main__":
     unittest.main()

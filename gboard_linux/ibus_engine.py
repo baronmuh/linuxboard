@@ -298,10 +298,20 @@ class GboardEngine(IBus.Engine):
     def _apply(self, r: dict) -> bool:
         if os.environ.get("GBOARD_DEBUG"):
             self._log(f"apply consume={r.get('consume')} commit={r.get('commit')!r} "
-                      f"preedit={r['ui'].get('preedit')!r} sel={r['ui'].get('selected')} "
-                      f"cands={[c.get('text') for c in r['ui'].get('candidates', [])]}")
+                      f"delete_before={r.get('delete_before', 0)} "
+                      f"preedit={r['ui'].get('preedit')!r} edit={r['ui'].get('editing_word')!r} "
+                      f"sel={r['ui'].get('selected')} cands={[c.get('text') for c in r['ui'].get('candidates', [])]}")
+        delete_before = int(r.get("delete_before") or 0)
+        if delete_before:
+            # In-place editing: remove the committed word before the caret so
+            # the chosen replacement is inserted exactly once.
+            self.delete_surrounding_text(-delete_before, delete_before)
         if r.get("commit"):
             self._commit(r["commit"])
+        try:
+            self.session.note_commit(r.get("commit") or "", delete_before)
+        except Exception:
+            pass
         self._render(r["ui"])
         self._last_key_result_time = time.monotonic()
         return bool(r.get("consume"))

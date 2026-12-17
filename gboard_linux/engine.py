@@ -8,6 +8,7 @@ integration harness.
 """
 from __future__ import annotations
 
+import re
 import time
 import unicodedata
 from typing import Any
@@ -24,6 +25,11 @@ WORD_EXTRA = set("'’-")
 # these through InputPurpose; passing keys straight through also avoids adding
 # trailing spaces or capitalising domain/filename fragments.
 NON_PROSE_PURPOSES = {"NUMBER", "DIGITS", "PHONE", "URL", "EMAIL"}
+# Trailing word immediately before the caret (letters/digits joined by
+# apostrophes or hyphens). Used for in-place suggestions while editing an
+# already committed word.
+_TRAILING_WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*$", re.UNICODE)
+_EMPTY_SUGGESTION = {"candidates": [], "active_completion": None, "active_correction": None}
 
 
 class TypingSession:
@@ -53,12 +59,19 @@ class TypingSession:
         self.selection_mode = False
         self.selected_index = -1
         self.candidates: list[dict] = []
-        self._suggestion: dict = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._suggestion: dict = dict(_EMPTY_SUGGESTION)
         self.preedit = ""
         self.preedit_visible = False
         self.suffix_len = 0
         self.lookup_visible = False
         self._last_surrounding: tuple[str, int, int] | None = None
+        # In-place editing of an already committed word at the caret (e.g.
+        # "maman" -> Backspace twice -> suggestions for "mam").  The word stays
+        # in the application; suggestions are rendered only in the panel and an
+        # accepted choice replaces exactly len(edit_word) characters before the
+        # caret via IBus DeleteSurroundingText + CommitText.
+        self.edit_word: str = ""
+        self._edit_pending = False
 
     # ------------------------------------------------------------------- gate
     def _update_gate(self) -> None:
@@ -131,6 +144,8 @@ class TypingSession:
         self.preedit = ""
         self.preedit_visible = False
         self.suffix_len = 0
+        self.edit_word = ""
+        self._edit_pending = False
         self._last_commit_hint = commit
 
     def take_abandon_commit(self) -> str | None:
@@ -153,10 +168,126 @@ class TypingSession:
             "buffer": self.buffer,
             "context": list(self.context_words),
             "sentence_start": self.sentence_start,
+            "editing_word": self.edit_word,
         }
 
     def _result(self, consume: bool, commit: str | None = None) -> dict:
         return {"consume": bool(consume), "commit": commit, "ui": self.ui()}
+
+    # ------------------------------------------------------- in-place editing
+    @staticmethod
+    def _caret_word_context(text: str, cursor: int, anchor: int | None = None):
+        """Classify the caret relative to a committed word before it.
+
+        Returns (kind, word, prefix) where kind is:
+          selection — there is a non-empty selection,
+          boundary  — start of text / after whitespace or punctuation,
+          mid       — inside a word (characters exist after the caret),
+          end       — at the end of a word (safe to edit/complete in place).
+        """
+        if anchor is not None and cursor != anchor:
+            return "selection", "", text[:cursor]
+        before = text[:cursor]
+        after = text[cursor:]
+        m = _TRAILING_WORD_RE.search(before)
+        if not m:
+            return "boundary", "", before
+        word = m.group(0)
+        prefix = before[:m.start()]
+        nxt = after[:1]
+        if nxt and (nxt.isalnum() or nxt in WORD_EXTRA):
+            return "mid", word, prefix
+        return "end", word, prefix
+
+    def _set_context_from_prefix(self, prefix: str) -> None:
+        words, sstart = self._derive_context(prefix, len(prefix))
+        self.context_words = words
+        self.sentence_len = len(words)
+        self.sentence_start = sstart
+
+    def _hide_suggestions(self) -> None:
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = []
+        self.lookup_visible = False
+        self.preedit = ""
+        self.preedit_visible = False
+        self.suffix_len = 0
+        self._suggestion = dict(_EMPTY_SUGGESTION)
+
+    def _leave_edit_mode(self) -> None:
+        self.edit_word = ""
+        self._edit_pending = False
+        self._hide_suggestions()
+
+    def _refresh_edit_suggestions(self) -> None:
+        if not self.active or not self.edit_word:
+            self._hide_suggestions()
+            return
+        sug = self.predict.suggest(self.edit_word, list(self.context_words),
+                                   self.sentence_start, self.settings, self.primary)
+        if not self.settings.get("show_suggestions", True):
+            # Edit-mode suggestions are only visible in the panel (no inline
+            # preedit can be shown without duplicating the committed word), so
+            # hiding the panel also disables automatic acceptance.
+            sug = dict(_EMPTY_SUGGESTION)
+        self._suggestion = sug
+        self.selection_mode = False
+        self.selected_index = -1
+        self.candidates = list(sug.get("candidates", []))
+        self.lookup_visible = bool(self.candidates) and bool(self.settings.get("show_suggestions", True))
+        self._compute_preedit()
+
+    def _begin_edit_context(self, word: str, prefix: str) -> None:
+        self.edit_word = word
+        self._edit_pending = False
+        self._set_context_from_prefix(prefix)
+        self._refresh_edit_suggestions()
+
+    def _note_local_insert(self, text: str) -> None:
+        """Apply our expected insertion to the cached surrounding snapshot.
+
+        Used only for keys we pass through while editing in place, so a rapid
+        next key sees the same context the application has even if its
+        surrounding-text signal has not arrived yet.
+        """
+        if not text or self._last_surrounding is None:
+            return
+        t, c, a = self._last_surrounding
+        if c != a:
+            return
+        self._last_surrounding = (t[:c] + text + t[c:], c + len(text), c + len(text))
+
+    def _note_local_backspace(self) -> None:
+        if self._last_surrounding is None:
+            return
+        t, c, a = self._last_surrounding
+        if c != a or c <= 0:
+            return
+        self._last_surrounding = (t[:c - 1] + t[c:], c - 1, c - 1)
+
+    def note_commit(self, text: str, delete_before: int = 0) -> None:
+        """Adapter callback: we deleted ``delete_before`` chars and committed ``text``."""
+        if self._last_surrounding is None:
+            return
+        t, c, a = self._last_surrounding
+        if c != a:
+            return
+        start = max(0, c - max(0, int(delete_before)))
+        new_text = text or ""
+        new_cursor = start + len(new_text)
+        self._last_surrounding = (t[:start] + new_text + t[c:], new_cursor, new_cursor)
+
+    def _expect_backspace_context(self):
+        """Predict the caret word after the application deletes one character."""
+        if self._last_surrounding is None:
+            return None
+        text, cursor, anchor = self._last_surrounding
+        if cursor != anchor or cursor <= 0:
+            return None
+        new_text = text[:cursor - 1] + text[cursor:]
+        kind, word, prefix = self._caret_word_context(new_text, cursor - 1, cursor - 1)
+        return kind, word, prefix, new_text, cursor - 1
 
     # -------------------------------------------------------------- context
     def _derive_context(self, text: str, cursor: int) -> tuple[list[str], bool]:
@@ -171,7 +302,14 @@ class TypingSession:
 
     def sync_surrounding(self, text: str, cursor: int, anchor: int) -> str | None:
         """Native surrounding-text update.  Returns text to commit if the user
-        moved the caret while a composition was in progress."""
+        moved the caret while a composition was in progress.
+
+        When no composition is active this also classifies the caret: at a word
+        boundary predictions are shown normally; inside a committed word the
+        panel is suppressed (accepting a prediction there would inject text in
+        the middle of a word); at the end of a word reached by Backspace or
+        continuing to type, in-place suggestions are offered for that word.
+        """
         key = (text, cursor, anchor)
         if self._last_surrounding == key:
             return None
@@ -190,19 +328,72 @@ class TypingSession:
             self.sentence_len += 1
             self.buffer = ""
             self.selection_mode = False
+            self._clear_dead()
+            self.edit_word = ""
+            self._edit_pending = False
             self.candidates = []
             self.lookup_visible = False
             self.preedit = ""
             self.preedit_visible = False
             self.suffix_len = 0
-            self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+            self._suggestion = dict(_EMPTY_SUGGESTION)
+        if self.buffer:
+            words, sstart = self._derive_context(text, cursor)
+            if words != self.context_words:
+                self.context_words = words
+                self.sentence_len = len(words)
+            self.sentence_start = sstart
+            return commit
+
+        # No active composition: classify the caret against committed text.
+        if cursor != anchor:
+            if self.edit_word:
+                self._leave_edit_mode()
+            self._edit_pending = False
+            self._hide_suggestions()
+            words, sstart = self._derive_context(text, cursor)
+            self.context_words = words
+            self.sentence_len = len(words)
+            self.sentence_start = sstart
+            return commit
+
+        kind, word, prefix = self._caret_word_context(text, cursor, anchor)
+        if kind == "mid":
+            if self.edit_word:
+                self._leave_edit_mode()
+            self._edit_pending = False
+            self._set_context_from_prefix(prefix)
+            self._hide_suggestions()
+            return commit
+
+        if kind == "end":
+            if self.edit_word or self._edit_pending:
+                self._edit_pending = False
+                self._begin_edit_context(word, prefix)
+            else:
+                # Caret resting at the end of an existing word (mouse/arrow
+                # navigation): do not offer next-word predictions that would be
+                # inserted directly after the word without a space.
+                self._set_context_from_prefix(prefix)
+                self._hide_suggestions()
+            return commit
+
+        # At a word boundary (start of text, whitespace or punctuation).
+        if self.edit_word:
+            self._leave_edit_mode()
+        self._edit_pending = False
         words, sstart = self._derive_context(text, cursor)
         context_changed = words != self.context_words or sstart != self.sentence_start
         if words != self.context_words:
             self.context_words = words
             self.sentence_len = len(words)
         self.sentence_start = sstart
-        if context_changed and not self.buffer and self.active and not self.selection_mode:
+        if not text:
+            # A cleared/empty field should stay quiet instead of popping up
+            # generic start-of-sentence predictions.
+            self._hide_suggestions()
+            return commit
+        if context_changed and self.active and not self.selection_mode:
             # The application edited committed text (Space/Backspace, a mouse
             # edit, …): refresh next-word predictions for the new context.
             if text[:cursor].endswith(" "):
@@ -230,9 +421,11 @@ class TypingSession:
         self.preedit_visible = False
         self.suffix_len = 0
         self._clear_dead()
-        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._suggestion = dict(_EMPTY_SUGGESTION)
         self._last_surrounding = None
         self._last_commit_hint = None
+        self.edit_word = ""
+        self._edit_pending = False
 
     def reset(self) -> str | None:
         """Reset from the application (caret move inside the field): preserve typed text."""
@@ -248,8 +441,10 @@ class TypingSession:
         self.preedit_visible = False
         self.suffix_len = 0
         self._clear_dead()
-        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._suggestion = dict(_EMPTY_SUGGESTION)
         self._last_surrounding = None
+        self.edit_word = ""
+        self._edit_pending = False
         return commit
 
     def focus_out(self) -> str | None:
@@ -299,7 +494,7 @@ class TypingSession:
         if self.settings.get("panel", {}).get("show_predictions_after_space", True):
             self._refresh()
             return
-        self._suggestion = {"candidates": [], "active_completion": None, "active_correction": None}
+        self._suggestion = dict(_EMPTY_SUGGESTION)
         self.candidates = []
         self.lookup_visible = False
         self.selection_mode = False
@@ -308,6 +503,13 @@ class TypingSession:
 
     def _compute_preedit(self) -> None:
         if not self.active:
+            self.preedit = ""
+            self.preedit_visible = False
+            self.suffix_len = 0
+            return
+        if self.edit_word and not self.buffer:
+            # The word being edited is already committed in the application;
+            # showing a preedit here would duplicate it visually.
             self.preedit = ""
             self.preedit_visible = False
             self.suffix_len = 0
@@ -449,6 +651,9 @@ class TypingSession:
         self.preedit = ""
         self.preedit_visible = False
         self.suffix_len = 0
+        self.edit_word = ""
+        self._edit_pending = False
+        self._suggestion = dict(_EMPTY_SUGGESTION)
         self._clear_dead()
 
     def _clear_dead(self) -> None:
@@ -462,6 +667,8 @@ class TypingSession:
         if not self.active:
             self._update_gate()
             return self._result(False)
+        if self.edit_word:
+            self._leave_edit_mode()
         if self.selection_mode:
             self.selection_mode = False
             self.selected_index = -1
@@ -536,7 +743,40 @@ class TypingSession:
                     self.buffer += spacing
             else:
                 ch = composed
-        if ch.isalpha() or ch.isdigit() or ch in WORD_EXTRA:
+        is_word_ch = ch.isalpha() or ch.isdigit() or ch in WORD_EXTRA
+        if self.edit_word:
+            if is_word_ch:
+                # Continue/edit an existing committed word in place: let the
+                # application insert the character and update suggestions for
+                # the new word without any preedit duplication.
+                self.edit_word += ch
+                self.selection_mode = False
+                self.selected_index = -1
+                self._note_local_insert(ch)
+                self._refresh_edit_suggestions()
+                return self._result(False)
+            # Punctuation/symbol ends the in-place edit and is handled natively.
+            self._leave_edit_mode()
+            return self._handle_punct(ch)
+        if not self.buffer and is_word_ch and self._last_surrounding is not None:
+            t, cur, anc = self._last_surrounding
+            if cur == anc:
+                kind, word, prefix = self._caret_word_context(t, cur, anc)
+                if kind == "end" and word:
+                    # Typing at the end of an existing word extends that word;
+                    # pass the key through and suggest for the combined word.
+                    self.edit_word = word + ch
+                    self._edit_pending = False
+                    self._set_context_from_prefix(prefix)
+                    self._note_local_insert(ch)
+                    self._refresh_edit_suggestions()
+                    return self._result(False)
+                if kind == "mid":
+                    # Editing inside a word: literal pass-through, no
+                    # suggestions that could be injected mid-word.
+                    self._hide_suggestions()
+                    return self._result(False)
+        if is_word_ch:
             if self.selection_mode:
                 self.selection_mode = False
                 self.selected_index = -1
@@ -605,9 +845,45 @@ class TypingSession:
             if self.pending_dead_spacing:
                 self.buffer += self.pending_dead_spacing
             self._clear_dead()
+        if self.edit_word:
+            sug = self._suggestion
+            active_comp = sug.get("active_completion") if self.settings.get("autocomplete", True) \
+                and self.settings.get("accept_completion_on_space", True) \
+                and self.settings.get("inline_completion", True) else None
+            active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
+                if self.settings.get("autocorrect", True) else None
+            if active_comp is not None:
+                return self._commit_edit_choice(active_comp, add_space=True)
+            if active_corr is not None:
+                return self._commit_edit_choice(active_corr, add_space=True)
+            # No automatic choice: leave the committed word alone and let the
+            # application insert a normal Space.  Update predictions as if the
+            # word had just been committed.
+            word = self.edit_word
+            context_before = list(self.context_words)
+            lang = self.predict.guess_lang(word, context_before,
+                                           list(self.settings.get("languages", ["en"])), self.primary)
+            self._learn_commit(word, typed=word, context=context_before, lang=lang)
+            self.edit_word = ""
+            self._edit_pending = False
+            self._simple_reset_ui()
+            self.context_words = (context_before + [word.lower()])[-4:]
+            self.sentence_len += 1
+            self.sentence_start = False
+            self._note_local_insert(" ")
+            self._refresh_after_space()
+            return self._result(False)
         if not self.buffer:
             # Normal space: refresh predictions for the context (the application
-            # inserts the space itself).
+            # inserts the space itself).  If the caret is not at a word boundary,
+            # wait for the application's surrounding update instead of showing
+            # predictions for a context that is about to change.
+            if self._last_surrounding is not None:
+                t, cur, anc = self._last_surrounding
+                kind, _, _ = self._caret_word_context(t, cur, anc)
+                if kind != "boundary":
+                    self._hide_suggestions()
+                    return self._result(False)
             self._refresh_after_space()
             return self._result(False)
         sug = self._suggestion
@@ -648,6 +924,51 @@ class TypingSession:
             self.buffer = self.buffer[:-1]
             self._refresh()
             return self._result(True)
+        # No active composition: editing committed text.
+        if self.edit_word:
+            self._edit_pending = False
+            self.edit_word = self.edit_word[:-1]
+            self._note_local_backspace()
+            if self.edit_word:
+                self._refresh_edit_suggestions()
+            else:
+                self._leave_edit_mode()
+                if self._last_surrounding is not None:
+                    t, c, _a = self._last_surrounding
+                    words, sstart = self._derive_context(t, c)
+                    self.context_words = words
+                    self.sentence_len = len(words)
+                    self.sentence_start = sstart
+                    if not t:
+                        self._hide_suggestions()
+                    elif t[:c].endswith(" "):
+                        self._refresh_after_space()
+                    else:
+                        self._hide_suggestions()
+            return self._result(False)
+        self._edit_pending = False
+        ctx = self._expect_backspace_context()
+        if ctx is not None:
+            kind, word, prefix, new_text, new_cursor = ctx
+            if kind == "end" and word:
+                # Backspace moved the caret into an existing word: keep the
+                # word in the application, offer in-place suggestions for the
+                # shortened form and let the application delete the character.
+                self._last_surrounding = (new_text, new_cursor, new_cursor)
+                self._begin_edit_context(word, prefix)
+                return self._result(False)
+            if kind == "mid":
+                self._set_context_from_prefix(prefix)
+                self._hide_suggestions()
+                self._last_surrounding = (new_text, new_cursor, new_cursor)
+                return self._result(False)
+            if kind == "selection":
+                self._hide_suggestions()
+                return self._result(False)
+            # Deleting at a boundary (space/start): let the surrounding update
+            # reconcile; keep the cached text current for the next key.
+            self._edit_pending = False
+            self._last_surrounding = (new_text, new_cursor, new_cursor)
         # Let the application delete committed text, then keep context-aware
         # predictions up to date (for example after removing an extra space).
         self.selection_mode = False
@@ -659,8 +980,10 @@ class TypingSession:
             after_space = text[:cursor].endswith(" ")
         if after_space:
             self._refresh_after_space()
-        else:
+        elif ctx is None:
             self._refresh()
+        else:
+            self._hide_suggestions()
         return self._result(False)
 
     def handle_tab(self) -> dict:
@@ -787,23 +1110,18 @@ class TypingSession:
             self._simple_reset_ui()
             self.sentence_start = False
             return self._result(False, raw)
-        if self.selection_mode or self.candidates:
-            self.selection_mode = False
-            self.selected_index = -1
+        if self.edit_word or self.selection_mode or self.candidates:
             self._simple_reset_ui()
         return self._result(False)
 
     # ------------------------------------------------------------ selection
-    def _accept_selected(self, add_space: bool) -> dict:
-        if not (0 <= self.selected_index < len(self.candidates)):
-            self.selection_mode = False
-            self.selected_index = -1
-            return self._result(True)
-        c = self.candidates[self.selected_index]
+    def _finish_choice(self, c: dict, add_space: bool, typed: str, delete_before: int = 0) -> dict:
+        """Commit a chosen suggestion/prediction, optionally replacing a
+        committed in-place edit word (``delete_before`` characters before the
+        caret are removed by the adapter via DeleteSurroundingText)."""
         kind = c.get("kind")
         word = c.get("word", "")
         text = c.get("text") or word
-        typed = self.buffer
         context_before = list(self.context_words)
         langs = self._langs()
         lang = c.get("lang") or self.predict.guess_lang(word, context_before, langs, self.primary)
@@ -816,23 +1134,39 @@ class TypingSession:
             style_extra["corrections_accepted"] = 1
         elif kind == "prediction":
             style_extra["predictions_accepted"] = 1
-        # If the buffer still has text, commit it as accepted output. If empty
-        # (prediction chosen after a space), commit prediction text directly.
         self._learn_commit(word, typed=typed or word, context=context_before, lang=lang,
                            correction=correction, style=style_extra)
         self.buffer = ""
+        self.edit_word = ""
+        self._edit_pending = False
         self.selected_index = -1
         self.selection_mode = False
         self._clear_dead()
         self.sentence_start = False
-        if kind == "prediction" or kind == "completion":
-            self.context_words = (context_before + [word.lower()])[-4:]
-        elif kind == "correction" or typed:
-            self.context_words = (context_before + [word.lower()])[-4:]
+        self.context_words = (context_before + [word.lower()])[-4:]
         self.sentence_len += 1
         commit = text + (" " if add_space else "")
         if add_space:
             self._refresh_after_space()  # next-word predictions after the inserted space
         else:
             self._simple_reset_ui()
-        return self._result(True, commit)
+        res = self._result(True, commit)
+        if delete_before:
+            res["delete_before"] = int(delete_before)
+        return res
+
+    def _accept_selected(self, add_space: bool) -> dict:
+        if not (0 <= self.selected_index < len(self.candidates)):
+            self.selection_mode = False
+            self.selected_index = -1
+            return self._result(True)
+        c = self.candidates[self.selected_index]
+        if self.edit_word and not self.buffer:
+            return self._finish_choice(c, add_space, self.edit_word, len(self.edit_word))
+        return self._finish_choice(c, add_space, self.buffer)
+
+    def _commit_edit_choice(self, active: dict, add_space: bool) -> dict:
+        c = dict(active)
+        if not c.get("kind"):
+            c["kind"] = "correction"
+        return self._finish_choice(c, add_space, self.edit_word, len(self.edit_word))

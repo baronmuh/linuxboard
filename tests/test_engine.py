@@ -417,6 +417,127 @@ class AutocorrectTests(Base):
         self.assertEqual(r["commit"], "recieve ")
 
 
+class InPlaceEditingTests(Base):
+    def _fr_session(self):
+        s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})
+        return self.session(s)
+
+    def test_backspace_from_committed_word_adapts_suggestions_and_space_replaces(self):
+        ts = self._fr_session()
+        ts.sync_surrounding("maman", 5, 5)
+        # Resting at the end of an existing word must not show next-word noise.
+        self.assertEqual(ts.ui()["candidates"], [])
+        r = ts.handle_backspace()
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "mama")
+        self.assertIn("maman", [c["text"] for c in ts.ui()["candidates"]])
+        self.assertEqual(ts.ui()["preedit"], "")  # no duplicated preedit over committed text
+        ts.sync_surrounding("mama", 4, 4)
+        r = ts.handle_backspace()
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "mam")
+        self.assertIn("maman", [c["text"] for c in ts.ui()["candidates"]])
+        self.assertIn("mamie", [c["text"] for c in ts.ui()["candidates"]])
+        self.assertEqual(ts._suggestion["active_completion"]["word"], "maman")
+        r = ts.handle_space()
+        self.assertTrue(r["consume"])
+        self.assertEqual(r["commit"], "maman ")
+        self.assertEqual(r.get("delete_before"), 3)
+        self.assertEqual(ts.edit_word, "")
+        self.assertEqual(self.store.word_counts("fr", "maman"), (0, 1))
+
+    def test_inplace_selection_enter_replaces_without_space(self):
+        ts = self._fr_session()
+        ts.sync_surrounding("mam", 3, 3)
+        ts.handle_backspace()  # now editing "ma" in place, suggestions available
+        ts.sync_surrounding("ma", 2, 2)
+        ts.handle_char("m")  # edit "mam" in place, passes through
+        self.assertEqual(ts.edit_word, "mam")
+        r = ts.handle_tab()
+        self.assertTrue(r["consume"])
+        self.assertTrue(ts.selection_mode)
+        self.assertEqual(ts.ui()["preedit"], "")  # selection highlight only, no duplicate text
+        first = ts.candidates[0]["word"]
+        ts.handle_arrow("down")
+        second = ts.candidates[1]["word"]
+        r = ts.handle_enter()
+        self.assertTrue(r["consume"])
+        self.assertEqual(r["commit"], second)
+        self.assertEqual(r.get("delete_before"), 3)
+        self.assertNotEqual(first, second)
+        self.assertEqual(ts.edit_word, "")
+
+    def test_typing_at_end_of_existing_word_extends_in_place(self):
+        ts = self._fr_session()
+        ts.sync_surrounding("mam", 3, 3)
+        r = ts.handle_char("a")
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "mama")
+        self.assertEqual(ts.ui()["preedit"], "")
+        self.assertEqual(ts.ui()["editing_word"], "mama")
+        self.assertIn("maman", [c["text"] for c in ts.ui()["candidates"]])
+        r = ts.handle_char("n")
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "maman")
+        # "maman" is a complete word: Space is left native and learns it once.
+        r = ts.handle_space()
+        self.assertFalse(r["consume"])
+        self.assertIsNone(r["commit"])
+        self.assertEqual(ts.edit_word, "")
+        self.assertEqual(self.store.word_counts("fr", "maman"), (0, 1))
+
+    def test_mid_word_typing_is_literal_without_suggestions(self):
+        ts = self.session()
+        ts.sync_surrounding("hello", 2, 2)  # he|llo
+        self.assertEqual(ts.ui()["candidates"], [])
+        self.assertEqual(ts.ui()["preedit"], "")
+        r = ts.handle_char("x")
+        self.assertFalse(r["consume"])
+        self.assertIsNone(r["commit"])
+        self.assertEqual(ts.buffer, "")
+        self.assertEqual(ts.ui()["preedit"], "")
+        self.assertEqual(ts.ui()["candidates"], [])
+
+    def test_cursor_inside_existing_word_does_not_offer_insertable_predictions(self):
+        ts = self.session()
+        ts.sync_surrounding("hello world", 8, 8)  # wo|rld
+        self.assertEqual(ts.ui()["candidates"], [])
+        self.assertEqual(ts.ui()["lookup_visible"], False)
+        ts.sync_surrounding("I would like to know", 19, 19)
+        self.assertEqual(ts.ui()["candidates"], [])
+
+    def test_clearing_field_hides_predictions(self):
+        ts = self.session()
+        ts.sync_surrounding("I would like to ", 16, 16)
+        self.assertTrue(ts.ui()["candidates"])
+        ts.sync_surrounding("", 0, 0)
+        self.assertEqual(ts.ui()["candidates"], [])
+        self.assertFalse(ts.ui()["lookup_visible"])
+
+    def test_inplace_edit_without_visible_suggestions_never_changes_word(self):
+        for overrides in ({"inline_completion": False}, {"show_suggestions": False}):
+            s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr", **overrides})
+            ts = self.session(s)
+            ts.sync_surrounding("mam", 3, 3)
+            ts.handle_backspace()  # edit "ma"
+            ts.sync_surrounding("ma", 2, 2)
+            ts.handle_char("m")   # edit "mam"
+            self.assertEqual(ts.edit_word, "mam")
+            r = ts.handle_space()
+            self.assertFalse(r["consume"], overrides)
+            self.assertIsNone(r["commit"], overrides)
+            self.assertEqual(ts.edit_word, "")
+
+    def test_punctuation_after_inplace_edit_passes_through(self):
+        ts = self.session()
+        ts.sync_surrounding("hello", 5, 5)
+        r = ts.handle_char(".")  # starts in-place edit "hello."? Actually word "hello" + "."
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "")
+        self.assertEqual(ts.buffer, "")
+        self.assertEqual(ts.ui()["preedit"], "")
+
+
 class LanguageTests(Base):
     def test_french_accent_autocorrection(self):
         s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})

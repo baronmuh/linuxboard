@@ -473,6 +473,33 @@ def main() -> int:
         wait_for(lambda: settings()["enabled"] is True, what="re-enable after mid-composition disable")
         clear_main()
 
+        # 8c --------------------------------- in-place editing of a committed word
+        config.update_settings(lambda st: (st.__setitem__("languages", ["fr"]),
+                                           st.__setitem__("primary_language", "fr")))
+        time.sleep(0.35)
+        clear_main()
+        keys(["m", "a", "m", "a", "n"], pause=0.12)
+        wait_state(lambda s: s.get("main") == "" and s.get("preedit") == "maman",
+                   what="French word composed before committing raw")
+        key("Escape", pause=0.35)
+        s = wait_state(lambda s: s.get("main") == "maman" and s.get("preedit") == "",
+                       what="raw committed word ready for editing")
+        key("BackSpace", pause=0.25)
+        wait_state(lambda s: s.get("main") == "mama", what="first backspace into committed word")
+        key("BackSpace", pause=0.3)
+        s = wait_state(lambda s: s.get("main") == "mam", what="second backspace to mam")
+        check("backspacing into a committed word offers in-place suggestions",
+              s.get("main") == "mam" and s.get("preedit") == "" and panel_mapped(),
+              f"main={s.get('main')!r} preedit={s.get('preedit')!r}")
+        key("space", pause=0.45)
+        s = wait_state(lambda s: s.get("main") == "maman ", what="Space accepts in-place completion")
+        check("Space replaces the edited committed word with its completion once",
+              s.get("main") == "maman " and s.get("preedit") == "", repr(s.get("main")))
+        config.update_settings(lambda st: (st.__setitem__("languages", ["en"]),
+                                           st.__setitem__("primary_language", "en")))
+        time.sleep(0.35)
+        clear_main()
+
         # 9 ---------------------------------------------------------- rapid typing stress
         # High-speed synthetic key input: reset(30ms) callbacks from GTK interleave
         # with the next press; the final text must contain every character once.
