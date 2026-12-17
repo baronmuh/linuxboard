@@ -224,6 +224,12 @@ def cmd_import(args) -> int:
     try:
         res = import_text_file(path, args.lang, st, progress=None if args.quiet else progress,
                                dataset_name=args.name)
+        # Make a newly imported language available to the engine immediately
+        # while keeping all existing languages and personal data untouched.
+        config.update_settings(lambda cfg: (
+            cfg.__setitem__("languages", cfg["languages"] if args.lang in cfg["languages"]
+                            else cfg["languages"] + [args.lang]),
+            cfg.setdefault("primary_language", args.lang)))
     finally:
         st.close()
     print(f"\nImported {path.name} ({args.lang}) as “{res.get('name', path.name)}”: "
@@ -299,6 +305,82 @@ def cmd_search(args) -> int:
             print(f"{r['word']}\t{r['lang']}\ttotal {r.get('total', 0)} "
                   f"(typing {r.get('learn_count', 0)}, imported {r.get('import_count', 0)})\t"
                   f"last {_fmt_time(r.get('last_used', 0))}" + ("\t" + ",".join(flags) if flags else ""))
+    finally:
+        st.close()
+    return 0
+
+
+def cmd_language(args) -> int:
+    """Create, configure, switch and remove languages (any language code)."""
+    from .store import PersonalStore
+    st = PersonalStore()
+    action = getattr(args, "action", None) or "list"
+    try:
+        if action == "list":
+            s = config.load_settings()
+            active = set(s.get("languages", []))
+            rows = st.list_languages()
+            if not rows:
+                print("No languages registered. Add one with: gboard language add CODE --name NAME")
+            for r in rows:
+                prof = r.get("profile", {})
+                summ = r.get("summary", {})
+                flags = []
+                if r["lang"] in active:
+                    flags.append("active" + (" primary" if s.get("primary_language") == r["lang"] else ""))
+                print(f"{r['lang']}\t{r.get('name') or '-'}\tmode={prof.get('mode', 'word')}\t"
+                      f"words={summ.get('words', 0)}\tdatasets={r.get('datasets', 0)}\t"
+                      f"{','.join(flags) or 'inactive'}")
+            return 0
+        code = config.normalize_lang_code(getattr(args, "code", ""))
+        if not code:
+            print("Invalid language code. Use a BCP-47-like tag such as zh, ar, pt-BR.", file=sys.stderr)
+            return 2
+        if action == "add":
+            cont = -1 if getattr(args, "mode", "auto") == "auto" else (1 if args.mode == "continuous" else 0)
+            st.ensure_language(code, name=getattr(args, "name", "") or "",
+                               script=getattr(args, "script", "") or "",
+                               direction=getattr(args, "direction", "auto") or "auto",
+                               continuous=cont)
+            config.update_settings(lambda cfg: (
+                cfg.__setitem__("languages", cfg["languages"] if code in cfg["languages"]
+                                else cfg["languages"] + [code]),
+                cfg.__setitem__("primary_language", cfg.get("primary_language") or code)))
+            print(f"Language {code} is ready. Import a .txt dataset with: gboard import FILE.txt --lang {code}")
+            return 0
+        if action == "set":
+            st.update_language(code, name=getattr(args, "name", None),
+                               script=getattr(args, "script", None),
+                               direction=getattr(args, "direction", None),
+                               continuous=(None if getattr(args, "mode", "auto") == "auto"
+                                           else (1 if args.mode == "continuous" else 0)))
+            if getattr(args, "enable", False) or getattr(args, "disable", False):
+                def mut(cfg):
+                    langs = list(cfg.get("languages", []))
+                    if args.enable and code not in langs:
+                        langs.append(code)
+                    if args.disable and code in langs and len(langs) > 1:
+                        langs.remove(code)
+                    cfg["languages"] = langs
+                    if args.primary or cfg.get("primary_language") not in langs:
+                        cfg["primary_language"] = langs[0]
+                config.update_settings(mut)
+            print(f"Updated language {code}")
+            return 0
+        if action == "remove":
+            if getattr(args, "purge", False):
+                res = st.delete_language(code)
+                print(f"Deleted all learned data for {code}: {res}")
+            def mut(cfg):
+                langs = [l for l in cfg.get("languages", []) if l != code]
+                if not langs:
+                    langs = ["en"]
+                cfg["languages"] = langs
+                if cfg.get("primary_language") not in langs:
+                    cfg["primary_language"] = langs[0]
+            config.update_settings(mut)
+            print(f"Removed {code} from active languages" + (" and deleted its data" if getattr(args, "purge", False) else "; learned data was preserved"))
+            return 0
     finally:
         st.close()
     return 0
@@ -391,8 +473,15 @@ def cmd_doctor(args) -> int:
     print("Gboard for Linux health check")
     print(f"  settings: {paths.settings_path()} ({'OK' if paths.settings_path().exists() else 'defaults'})")
     print(f"  personal data: {paths.db_path()} ({'OK' if paths.db_path().exists() else 'not created yet'})")
-    print(f"  base models: {paths.base_model_dir()} -> " + ", ".join(
-        f"{p.name} ({p.stat().st_size / 1e6:.1f} MB)" for p in sorted(paths.base_model_dir().glob("base_*.db"))))
+    model_paths = {}
+    for d in (paths.base_model_dir(), Path(__file__).resolve().parent / "data"):
+        try:
+            for p in sorted(d.glob("base_*.db")):
+                model_paths.setdefault(p.name, p)
+        except Exception:
+            pass
+    print(f"  base models: {paths.base_model_dir()} -> " + (", ".join(
+        f"{name} ({p.stat().st_size / 1e6:.1f} MB)" for name, p in sorted(model_paths.items())) or "none"))
     print(f"  IBus engine selected: {_ibus_engine() or 'none'}")
     print(f"  enabled={s['enabled']} private={s['private_mode']} languages={s['languages']}")
     print(f"  autostart file: {paths.autostart_path()} ({'present' if paths.autostart_path().exists() else 'absent'})")
@@ -412,11 +501,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--custom", help="custom duration, e.g. 7m or 90s")
     sp.add_argument("--minutes", type=float, help="custom duration in minutes")
     sp.set_defaults(func=cmd_forget)
-    sp = sub.add_parser("import", help="import a .txt training file"); sp.add_argument("file"); sp.add_argument("--lang", choices=["en", "fr"], default="en"); sp.add_argument("--name"); sp.add_argument("--quiet", action="store_true"); sp.set_defaults(func=cmd_import)
+    sp = sub.add_parser("import", help="import a .txt training file for any language"); sp.add_argument("file"); sp.add_argument("--lang", default="en", help="language code, e.g. en, fr, ar, zh, th, sw"); sp.add_argument("--name"); sp.add_argument("--quiet", action="store_true"); sp.set_defaults(func=cmd_import)
     sp = sub.add_parser("datasets", help="manage imported datasets"); dsub = sp.add_subparsers(dest="action")
     dsub.add_parser("list"); rm = dsub.add_parser("remove"); rm.add_argument("id", type=int); sp.set_defaults(func=cmd_datasets)
-    sp = sub.add_parser("word", help="personal dictionary / learned vocabulary"); sp.add_argument("action", choices=["add", "remove", "block", "unblock", "reset", "delete"]); sp.add_argument("word"); sp.add_argument("--lang", choices=["en", "fr"], default="en"); sp.add_argument("--block", action="store_true"); sp.set_defaults(func=cmd_word)
-    sp = sub.add_parser("search", help="search learned vocabulary"); sp.add_argument("query", nargs="?", default=""); sp.add_argument("--lang", choices=["en", "fr", ""], default=""); sp.add_argument("--sort", choices=["recent", "freq", "alpha", "learned"], default="recent"); sp.add_argument("--limit", type=int, default=50); sp.set_defaults(func=cmd_search)
+    sp = sub.add_parser("word", help="personal dictionary / learned vocabulary"); sp.add_argument("action", choices=["add", "remove", "block", "unblock", "reset", "delete"]); sp.add_argument("word"); sp.add_argument("--lang", default="en"); sp.add_argument("--block", action="store_true"); sp.set_defaults(func=cmd_word)
+    sp = sub.add_parser("search", help="search learned vocabulary"); sp.add_argument("query", nargs="?", default=""); sp.add_argument("--lang", default=""); sp.add_argument("--sort", choices=["recent", "freq", "alpha", "learned"], default="recent"); sp.add_argument("--limit", type=int, default=50); sp.set_defaults(func=cmd_search)
+    lp = sub.add_parser("language", help="create, configure, switch and remove languages")
+    lsub = lp.add_subparsers(dest="action")
+    lsub.add_parser("list"); la = lsub.add_parser("add"); la.add_argument("code"); la.add_argument("--name", default=""); la.add_argument("--script", default=""); la.add_argument("--direction", choices=["auto", "ltr", "rtl"], default="auto"); la.add_argument("--mode", choices=["auto", "word", "continuous"], default="auto")
+    ls = lsub.add_parser("set"); ls.add_argument("code"); ls.add_argument("--name"); ls.add_argument("--script"); ls.add_argument("--direction", choices=["auto", "ltr", "rtl"]); ls.add_argument("--mode", choices=["auto", "word", "continuous"], default="auto"); ls.add_argument("--enable", action="store_true"); ls.add_argument("--disable", action="store_true"); ls.add_argument("--primary", action="store_true")
+    lr = lsub.add_parser("remove"); lr.add_argument("code"); lr.add_argument("--purge", action="store_true")
+    lp.set_defaults(func=cmd_language)
     sp = sub.add_parser("export-model", help="export the personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_export_model)
     sp = sub.add_parser("import-model", help="import a personal language model"); sp.add_argument("path"); sp.set_defaults(func=cmd_import_model)
     sp = sub.add_parser("reset", help="reset all learned statistics"); sp.add_argument("--drop-manual", action="store_true"); sp.add_argument("--drop-blocked", action="store_true"); sp.set_defaults(func=cmd_reset)

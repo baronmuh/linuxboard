@@ -28,7 +28,7 @@ from typing import Any, Callable, Iterable
 
 from . import paths
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(
@@ -104,6 +104,16 @@ CREATE TABLE IF NOT EXISTS style(
     PRIMARY KEY(lang, key)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS style_lang ON style(lang);
+CREATE TABLE IF NOT EXISTS languages(
+    lang TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    script TEXT NOT NULL DEFAULT '',
+    direction TEXT NOT NULL DEFAULT 'auto',
+    continuous INTEGER NOT NULL DEFAULT -1,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
 """
 
 
@@ -1097,6 +1107,136 @@ class PersonalStore:
         self.invalidate_caches()
 
     # ----------------------------------------------------------- style / stats
+    # ------------------------------------------------------ language registry
+    def ensure_language(self, lang: str, name: str = "", script: str = "",
+                        direction: str = "auto", continuous: int = -1) -> None:
+        """Register a language profile without touching any learned data."""
+        if not lang:
+            return
+        now = int(time.time())
+        with self.transaction():
+            self.con.execute(
+                "INSERT INTO languages(lang,name,script,direction,continuous,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(lang) DO UPDATE SET "
+                "name=CASE WHEN excluded.name!='' THEN excluded.name ELSE languages.name END, "
+                "script=CASE WHEN excluded.script!='' THEN excluded.script ELSE languages.script END, "
+                "direction=CASE WHEN excluded.direction!='auto' THEN excluded.direction ELSE languages.direction END, "
+                "continuous=CASE WHEN excluded.continuous!=-1 THEN excluded.continuous ELSE languages.continuous END, "
+                "updated_at=excluded.updated_at",
+                (lang, name or "", script or "", direction or "auto", int(continuous), now, now))
+
+    def update_language(self, lang: str, name: str | None = None, script: str | None = None,
+                        direction: str | None = None, continuous: int | None = None,
+                        notes: str | None = None) -> None:
+        cur = self.con.execute("SELECT * FROM languages WHERE lang=?", (lang,)).fetchone()
+        if cur is None:
+            self.ensure_language(lang)
+            cur = self.con.execute("SELECT * FROM languages WHERE lang=?", (lang,)).fetchone()
+        now = int(time.time())
+        with self.transaction():
+            self.con.execute(
+                "UPDATE languages SET name=?, script=?, direction=?, continuous=?, notes=?, updated_at=? WHERE lang=?",
+                (cur["name"] if name is None else name,
+                 cur["script"] if script is None else script,
+                 cur["direction"] if direction is None else direction,
+                 int(cur["continuous"]) if continuous is None else int(continuous),
+                 cur["notes"] if notes is None else notes, now, lang))
+
+    def language_meta(self, lang: str) -> dict:
+        row = self.con.execute("SELECT * FROM languages WHERE lang=?", (lang,)).fetchone()
+        if row is not None:
+            return dict(row)
+        return {"lang": lang, "name": "", "script": "", "direction": "auto", "continuous": -1,
+                "notes": "", "created_at": 0, "updated_at": 0}
+
+    def language_mode(self, lang: str) -> str:
+        """Return the learned/configured tokenization mode: ``word`` or ``continuous``.
+
+        A user override in the language profile wins.  Otherwise the mode is
+        derived from corpus statistics: writing systems that rarely use
+        horizontal spaces and whose whitespace chunks contain long letter runs
+        are tokenized as grapheme clusters.
+        """
+        meta = self.language_meta(lang)
+        if int(meta.get("continuous", -1)) == 1:
+            return "continuous"
+        if int(meta.get("continuous", -1)) == 0:
+            return "word"
+        st = self.style_counts(lang)
+        chunks = st.get("chunks", 0)
+        long_chunks = st.get("long_chunks", 0)
+        spaces = st.get("space_chars", 0)
+        letters = st.get("letter_chars", 0)
+        if chunks >= 15 and letters >= 200:
+            if long_chunks / max(1, chunks) >= 0.45 and spaces / max(1, letters) < 0.08:
+                return "continuous"
+        return "word"
+
+    def is_continuous(self, lang: str) -> bool:
+        return self.language_mode(lang) == "continuous"
+
+    def language_profile(self, lang: str) -> dict:
+        meta = self.language_meta(lang)
+        st = self.style_counts(lang)
+        meta = dict(meta)
+        meta["mode"] = self.language_mode(lang)
+        meta["stats"] = st
+        return meta
+
+    def list_languages(self) -> list[dict]:
+        """All languages with metadata or learned data (no hardcoded language list)."""
+        found: dict[str, dict] = {}
+        for row in self.con.execute("SELECT * FROM languages"):
+            found[row["lang"]] = dict(row)
+        for table in ("words", "ngrams", "datasets", "events", "style", "manual_words", "blocked"):
+            try:
+                for row in self.con.execute(f"SELECT DISTINCT lang FROM {table} WHERE lang IS NOT NULL AND lang!=''"):
+                    l = row["lang"]
+                    if l not in found:
+                        found[l] = {"lang": l, "name": "", "script": "", "direction": "auto",
+                                    "continuous": -1, "notes": "", "created_at": 0, "updated_at": 0}
+            except Exception:
+                pass
+        out = []
+        for lang, meta in found.items():
+            item = dict(meta)
+            try:
+                item["summary"] = self.summary(lang)
+                item["datasets"] = self.con.execute(
+                    "SELECT COUNT(*) FROM datasets WHERE lang=?", (lang,)).fetchone()[0]
+                item["profile"] = self.language_profile(lang)
+            except Exception:
+                item["summary"] = {}
+                item["datasets"] = 0
+            out.append(item)
+        out.sort(key=lambda x: (x["lang"] != "en", x["lang"]))
+        return out
+
+    def vocabulary_chars(self, lang: str, limit: int = 4000) -> list[str]:
+        """Grapheme/character inventory learned from the personal vocabulary."""
+        from .tokenizer import graphemes
+        seen: dict[str, float] = {}
+        rows = self.con.execute(
+            "SELECT word, import_count+learn_count AS c FROM words WHERE lang=? "
+            "AND (import_count+learn_count)>0 ORDER BY c DESC LIMIT ?", (lang, int(limit))).fetchall()
+        for r in rows:
+            c = float(r["c"] or 1)
+            for g in graphemes(r["word"]):
+                if g and g[0].isalpha():
+                    seen[g] = seen.get(g, 0.0) + c
+        return [g for g, _ in sorted(seen.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    def delete_language(self, lang: str) -> dict:
+        """Permanently delete every learned statistic and dataset for a language."""
+        counts = {}
+        with self.transaction():
+            for table in ("words", "ngrams", "assoc", "corrections", "blocked", "manual_words",
+                          "style", "events", "datasets"):
+                counts[table] = self.con.execute(f"DELETE FROM {table} WHERE lang=?", (lang,)).rowcount
+            counts["language"] = self.con.execute("DELETE FROM languages WHERE lang=?", (lang,)).rowcount
+        self.invalidate_caches()
+        return counts
+
     def summary(self, lang: str | None = None) -> dict:
         if lang:
             wc = self.con.execute("SELECT COUNT(*) FROM words WHERE lang=? AND (import_count+learn_count)>0", (lang,)).fetchone()[0]

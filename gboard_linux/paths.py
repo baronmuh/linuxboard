@@ -56,7 +56,17 @@ def base_model_dir() -> Path:
     return Path(__file__).resolve().parent / "data"
 
 def base_model_path(lang: str) -> Path:
-    return base_model_dir() / f"base_{lang}.db"
+    """Path to a bundled/overlay base model, if one exists.
+
+    ``GBOARD_BASE_DIR`` may contain user-installed language models.  Languages
+    without a base model are fully supported: they learn only from imported
+    datasets and typing (see ``EmptyBaseModel``).
+    """
+    p = base_model_dir() / f"base_{lang}.db"
+    if p.exists():
+        return p
+    packaged = Path(__file__).resolve().parent / "data" / f"base_{lang}.db"
+    return packaged if packaged.exists() else p
 
 def run_dir() -> Path:
     override = os.environ.get("GBOARD_HOME")

@@ -10,6 +10,60 @@ from . import paths
 from .tokenizer import deaccent_key
 
 
+class EmptyBaseModel:
+    """Read-only empty base model for user-created languages with no bundled data."""
+
+    def __init__(self, lang: str):
+        self.lang = lang
+        self.words: dict[str, tuple[float, float, int]] = {}
+        self.total_freq = 0.0
+
+    def word_info(self, word: str):
+        return None
+
+    def is_word(self, word: str) -> bool:
+        return False
+
+    def canonical_case(self, word: str) -> bool:
+        return False
+
+    def prepare(self):
+        return None
+
+    def alphabet(self) -> str:
+        return ""
+
+    def alias_variants(self, kind: int, key: str, limit: int = 24):
+        return []
+
+    def top_words(self, limit: int = 80):
+        return []
+
+    def prefix(self, prefix: str, limit: int = 40):
+        return []
+
+    def spelling_logprob(self, word: str) -> float:
+        return 0.0
+
+    def case_stats(self, word: str) -> tuple[float, float]:
+        return 0.0, 0.0
+
+    def ngram_counts(self, ord_: int, ctx: str, limit: int = 40):
+        return []
+
+    def ngram_total(self, ord_: int, ctx: str) -> float:
+        return 0.0
+
+    def ngram_context(self, ord_: int, ctx: str, limit: int = 48):
+        return [], 0.0
+
+    def stats(self) -> dict:
+        return {"words": 0, "ngrams": 0, "lang": self.lang}
+
+    def close(self) -> None:
+        return None
+
+
 class BaseModel:
     def __init__(self, lang: str, path: str | Path | None = None):
         self.lang = lang

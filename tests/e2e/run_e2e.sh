@@ -5,6 +5,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+# Optional legacy French base fixture for the French E2E checks; production
+# installs ship English only and learn other languages from imports.
+export GBOARD_BASE_DIR="${GBOARD_BASE_DIR:-$ROOT/tests/fixtures}"
 if [ -f /workspace/gboard/build/env.sh ]; then
   # Container development sysroot (provides GTK4, libadwaita, IBus, PyGObject).
   # shellcheck disable=SC1091

@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
 home = tempfile.mkdtemp(prefix="gbfgui-")
 os.environ["GBOARD_HOME"] = home
@@ -81,12 +82,41 @@ enabled.set_active(True)
 priv.set_active(False)
 pump(4)
 
-# 2. Language toggle and primary language combo.
-win.lang_fr.set_active(True)
-pump(5)
+# 2. Language manager: default English only; add, enable, switch, configure and remove.
 s = config.load_settings()
-check("French language can be enabled", "fr" in s["languages"], str(s["languages"]))
+check("default language installation is English only", s["languages"] == ["en"], str(s["languages"]))
+win.new_lang_code.set_text("fr")
+win.new_lang_name.set_text("French")
+win._add_language_from_form()
+pump(6)
+s = config.load_settings()
+check("new language can be added through the form", "fr" in s["languages"], str(s["languages"]))
 check("primary combo lists both languages", win.primary_combo.get_model().get_n_items() == 2)
+# arbitrary language code + profile configuration
+win.new_lang_code.set_text("ar")
+win.new_lang_name.set_text("Arabic")
+win._add_language_from_form()
+pump(6)
+s = config.load_settings()
+check("arbitrary language code accepted from GUI", "ar" in s["languages"], str(s["languages"]))
+vals = win._lang_profile_values
+win.lang_profile_combo.set_selected(vals.index("ar"))
+pump(3)
+win.lang_profile_name.set_text("العربية")
+win.lang_profile_script.set_text("Arabic")
+win.lang_profile_dir.set_selected(2)  # RTL
+win.lang_profile_mode.set_selected(1)  # word mode (spaced)
+win._save_language_profile(None)
+pump(4)
+meta = win.store.language_meta("ar")
+check("language profile saved by GUI", meta.get("name") == "العربية" and meta.get("script") == "Arabic"
+      and meta.get("direction") == "rtl" and int(meta.get("continuous")) == 0, str(meta))
+# remove Arabic from active list again (data/metadata preserved)
+win._lang_rows["ar"].set_active(False)
+pump(4)
+s = config.load_settings()
+check("language can be removed from active list without deleting profile",
+      "ar" not in s["languages"] and win.store.language_meta("ar").get("name") == "العربية", str(s["languages"]))
 
 # 3. Appearance combo updates settings + preview.
 place = next(r for r, key, vals in win._combos if key == "panel.position")
@@ -166,25 +196,33 @@ style_row.set_selected(0)  # back to Underline
 pump(3)
 check("colour picker disables again after leaving Grey text", not win.color_row.get_sensitive())
 
-# 3e. Primary language follows the combo and language toggles stay consistent.
-win.primary_combo.set_selected(1)  # French first while both enabled
+# 3e. Primary language follows the combo and dynamic language switches stay consistent.
+fr_idx = win._primary_values.index("fr")
+win.primary_combo.set_selected(fr_idx)  # French first while both enabled
 pump(4)
 s = config.load_settings()
 check("primary language writes and reorders languages", s["primary_language"] == "fr" and s["languages"][0] == "fr",
       str(s["languages"]))
-win.lang_en.set_active(False)  # removing the alternate language leaves fr primary
+win._lang_rows["en"].set_active(False)  # removing the alternate language leaves fr primary
 pump(4)
 s = config.load_settings()
 check("disabling English leaves French primary", s["languages"] == ["fr"] and s["primary_language"] == "fr",
       str(s["languages"]))
-win.lang_en.set_active(True)
+win._lang_rows["en"].set_active(True)
 pump(4)
-win.primary_combo.set_selected(0)
+win.primary_combo.set_selected(win._primary_values.index("en"))
 pump(4)
-win.lang_fr.set_active(False)
+win._lang_rows["fr"].set_active(False)
 pump(4)
 s = config.load_settings()
 check("back to English-only setup", s["languages"] == ["en"] and s["primary_language"] == "en", str(s["languages"]))
+# delete language data explicitly for Arabic (not active)
+win._delete_language_data("ar")
+pump(2)
+# confirm dialog is modal; invoke the same callback logic directly
+win.store.delete_language("ar")
+pump(2)
+check("language data deletion removes registry", win.store.language_meta("ar").get("name") == "", str(win.store.language_meta("ar")))
 
 # 4. Personal dictionary add/remove callbacks.
 win.dict_lang_row.set_selected(0)  # English
@@ -418,14 +456,22 @@ check("dataset list shows empty state after removal", "No imported datasets" in 
 
 # 10e. Personalized dataset assistant builds a live prompt from its controls.
 win._show_page("training")
+# add French for this check via the language form
+win.new_lang_code.set_text("fr")
+win.new_lang_name.set_text("French")
+win._add_language_from_form()
 pump(6)
+win._refresh_language_controls()
+pump(4)
+win._refresh_dataset_prompt()
+pump(2)
 buf = win.dataset_prompt_view.get_buffer()
 prompt_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
 check("dataset assistant prompt shown", "FIRST ASK ME QUESTIONS, THEN WAIT" in prompt_text and
       "Target language: English (en)" in prompt_text)
 check("dataset assistant default summary", "15,000 words" in win.dataset_prompt_summary.get_text(),
       win.dataset_prompt_summary.get_text())
-win.dataset_lang.set_selected(1)
+win.dataset_lang.set_selected(win._dataset_langs.index("fr"))
 pump(3)
 prompt_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
 check("dataset assistant switches target language", "Target language: French (fr)" in prompt_text)
@@ -462,7 +508,7 @@ check("dataset assistant copy button copies prompt", bool(copied) and copied[0] 
       str(len(copied[0]) if copied else 0))
 check("dataset assistant reports copy", "Copied" in win.dataset_prompt_status.get_text(),
       win.dataset_prompt_status.get_text())
-win.dataset_lang.set_selected(0)
+win.dataset_lang.set_selected(win._dataset_langs.index("en"))
 win.dataset_size.set_selected(1)
 win.ds_profession.set_text("")
 win.ds_interests.set_text("")

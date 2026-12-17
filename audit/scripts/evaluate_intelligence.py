@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 DATA = ROOT / "audit" / "data"
 
 from gboard_linux import config  # noqa: E402

@@ -103,6 +103,10 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.set_default_size(1040, 780)
         self.settings = config.load_settings()
         self.store = PersonalStore()
+        try:
+            self.store.ensure_language("en", name="English")
+        except Exception:
+            pass
         self._loading = True
         self._switches: list[tuple[Adw.SwitchRow, str]] = []
         self._combos: list[tuple[Adw.ComboRow, str, list]] = []
@@ -461,25 +465,69 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self.status_row)
         page.add(g)
 
-        g = self._group("Languages", "Choose which languages the assistant understands. At least one must stay enabled.")
-        self.lang_en = Adw.SwitchRow()
-        self.lang_en.set_title("English")
-        self.lang_fr = Adw.SwitchRow()
-        self.lang_fr.set_title("French")
-        self.lang_en.set_active("en" in self.settings["languages"])
-        self.lang_fr.set_active("fr" in self.settings["languages"])
-        self.lang_en.connect("notify::active", lambda *a: self._on_language_toggled("en", self.lang_en))
-        self.lang_fr.connect("notify::active", lambda *a: self._on_language_toggled("fr", self.lang_fr))
-        g.add(self.lang_en)
-        g.add(self.lang_fr)
+        g = self._group("Languages", "Enable, switch and add any language. English is installed by default; every other language is learned from .txt datasets you import. Turning a language off never deletes its learned data.")
+        self.lang_listbox = self._boxed_list()
+        g.add(self.lang_listbox)
 
         self.primary_combo = Adw.ComboRow()
         self.primary_combo.set_title("Primary language")
         self.primary_combo.set_subtitle("Used when the context does not make the language clear")
         self.primary_combo.connect("notify::selected", self._on_primary_changed)
         g.add(self.primary_combo)
-        self._refresh_language_controls()
+
+        self.new_lang_code = Adw.EntryRow()
+        self.new_lang_code.set_title("Add a language: code (e.g. ar, zh, hi, th, sw, tr, pt-BR)")
+        self.new_lang_code.set_show_apply_button(False)
+        add_lang_btn = Gtk.Button.new_from_icon_name("list-add-symbolic")
+        add_lang_btn.set_tooltip_text("Add language")
+        add_lang_btn.add_css_class("flat")
+        add_lang_btn.set_valign(Gtk.Align.CENTER)
+        add_lang_btn.connect("clicked", lambda *a: self._add_language_from_form())
+        self.new_lang_code.connect("entry-activated", lambda *a: self._add_language_from_form())
+        self.new_lang_code.add_suffix(add_lang_btn)
+        g.add(self.new_lang_code)
+        self.new_lang_name = Adw.EntryRow()
+        self.new_lang_name.set_title("Display name (optional, e.g. Arabic, 中文, Türkçe)")
+        self.new_lang_name.set_show_apply_button(False)
+        self.new_lang_name.connect("entry-activated", lambda *a: self._add_language_from_form())
+        g.add(self.new_lang_name)
+        self.new_lang_mode = Adw.ComboRow()
+        self.new_lang_mode.set_title("Word segmentation when adding")
+        self.new_lang_mode.set_model(Gtk.StringList.new(["Automatic — learn from imported text", "Spaces separate words", "Continuous script — grapheme tokens"]))
+        self.new_lang_mode.set_selected(0)
+        g.add(self.new_lang_mode)
         page.add(g)
+
+        g = self._group("Language profile", "Configure how a language is presented and segmented. Mode “Automatic” derives from the imported corpus; word mode groups letters into words, continuous mode predicts one grapheme cluster at a time for scripts without spaces.")
+        self.lang_profile_combo = Adw.ComboRow()
+        self.lang_profile_combo.set_title("Language")
+        self.lang_profile_combo.connect("notify::selected", lambda *a: self._load_language_profile())
+        g.add(self.lang_profile_combo)
+        self.lang_profile_name = Adw.EntryRow()
+        self.lang_profile_name.set_title("Display name")
+        self.lang_profile_name.set_show_apply_button(False)
+        g.add(self.lang_profile_name)
+        self.lang_profile_script = Adw.EntryRow()
+        self.lang_profile_script.set_title("Writing system / script (optional, e.g. Arabic, Devanagari, Han/Kana, Latin)")
+        self.lang_profile_script.set_show_apply_button(False)
+        g.add(self.lang_profile_script)
+        self.lang_profile_mode = Adw.ComboRow()
+        self.lang_profile_mode.set_title("Segmentation mode")
+        self.lang_profile_mode.set_model(Gtk.StringList.new(["Automatic — learn from data", "Spaces separate words", "Continuous script — grapheme tokens"]))
+        g.add(self.lang_profile_mode)
+        self.lang_profile_dir = Adw.ComboRow()
+        self.lang_profile_dir.set_title("Text direction")
+        self.lang_profile_dir.set_model(Gtk.StringList.new(["Automatic / native", "Left-to-right", "Right-to-left"]))
+        g.add(self.lang_profile_dir)
+        self.lang_profile_save = self._action("Save language profile", "Changes apply to the configuration assistant prompt immediately; tokenization changes take effect on new imports and new typing.", "Save", self._save_language_profile)
+        g.add(self.lang_profile_save)
+        page.add(g)
+
+        g = self._group("Installed languages", "Languages with metadata or learned statistics. Deleting a language removes only that language's imported and typed data; other languages and settings are untouched.")
+        self.installed_langs_list = self._boxed_list()
+        g.add(self.installed_langs_list)
+        page.add(g)
+        self._refresh_language_controls()
 
         g = self._group("Startup")
         g.add(self._sw("Start automatically at login",
@@ -487,15 +535,163 @@ class ConfigWindow(Adw.ApplicationWindow):
                       "start_at_login", on_change=self._on_autostart))
         page.add(g)
 
+    # ------------------------------------------------------ language manager
+    def _language_name(self, code: str) -> str:
+        try:
+            name = (self.store.language_meta(code).get("name") or "").strip()
+        except Exception:
+            name = ""
+        if not name:
+            name = "English" if code == "en" else code
+        return name
+
+    def _language_label(self, code: str, with_code: bool = True) -> str:
+        name = self._language_name(code)
+        if with_code and name.lower() != code.lower():
+            return f"{name} ({code})"
+        return name
+
+    def _available_language_codes(self) -> list[str]:
+        active = [c for c in self.settings.get("languages", ["en"]) if isinstance(c, str) and c]
+        codes: list[str] = []
+        for c in active:
+            if c not in codes:
+                codes.append(c)
+        try:
+            for item in self.store.list_languages():
+                c = item.get("lang")
+                if c and c not in codes:
+                    codes.append(c)
+            meta = self.store.language_meta("en")
+            if not meta.get("created_at") and "en" not in codes:
+                codes.append("en")
+        except Exception:
+            pass
+        if "en" not in codes:
+            codes.append("en")
+        return codes
+
+    def _add_language_from_form(self):
+        raw = self.new_lang_code.get_text().strip()
+        code = config.normalize_lang_code(raw)
+        if not code:
+            self.toast("Enter a language code such as ar, zh, hi, th, sw, tr or pt-BR")
+            return
+        name = self.new_lang_name.get_text().strip()
+        mode = int(self.new_lang_mode.get_selected())
+        cont = -1 if mode == 0 else (1 if mode == 2 else 0)
+        try:
+            self.store.ensure_language(code, name=name, continuous=cont)
+        except Exception as exc:
+            self.toast(f"Could not add language: {exc}")
+            return
+        def mut(cfg):
+            langs = list(cfg.get("languages", []))
+            if code not in langs:
+                langs.append(code)
+            cfg["languages"] = langs
+            if not cfg.get("primary_language"):
+                cfg["primary_language"] = langs[0]
+        self._apply(mut)
+        self.new_lang_code.set_text("")
+        self.new_lang_name.set_text("")
+        self.new_lang_mode.set_selected(0)
+        self._refresh_language_controls()
+        self.toast(f"Added {self._language_label(code)} — import a .txt dataset in Training data to teach it")
+
+    def _load_language_profile(self):
+        if self._loading or not hasattr(self, "lang_profile_combo"):
+            return
+        vals = getattr(self, "_lang_profile_values", [])
+        sel = int(self.lang_profile_combo.get_selected())
+        if not (0 <= sel < len(vals)):
+            return
+        code = vals[sel]
+        meta = self.store.language_meta(code)
+        self._loading = True
+        try:
+            self.lang_profile_name.set_text(str(meta.get("name") or ("English" if code == "en" else "")))
+            self.lang_profile_script.set_text(str(meta.get("script") or ""))
+            cont = int(meta.get("continuous", -1))
+            self.lang_profile_mode.set_selected(0 if cont == -1 else (2 if cont == 1 else 1))
+            direction = str(meta.get("direction") or "auto").lower()
+            self.lang_profile_dir.set_selected(0 if direction == "auto" else (2 if direction == "rtl" else 1))
+        finally:
+            self._loading = False
+
+    def _save_language_profile(self, _btn=None):
+        if self._loading:
+            return
+        vals = getattr(self, "_lang_profile_values", [])
+        sel = int(self.lang_profile_combo.get_selected())
+        if not (0 <= sel < len(vals)):
+            return
+        code = vals[sel]
+        name = self.lang_profile_name.get_text().strip()
+        script = self.lang_profile_script.get_text().strip()
+        mode = int(self.lang_profile_mode.get_selected())
+        cont = -1 if mode == 0 else (1 if mode == 2 else 0)
+        direction = {0: "auto", 1: "ltr", 2: "rtl"}.get(int(self.lang_profile_dir.get_selected()), "auto")
+        try:
+            self.store.update_language(code, name=name, script=script, direction=direction, continuous=cont)
+            self.store.invalidate_caches()
+        except Exception as exc:
+            self.toast(f"Could not save profile: {exc}")
+            return
+        self._refresh_language_controls()
+        self._refresh_dataset_prompt()
+        self.toast(f"Saved language profile for {self._language_label(code)}")
+
+    def _delete_language_data(self, code: str):
+        def go():
+            try:
+                self.store.delete_language(code)
+                self.store.invalidate_caches()
+            except Exception as exc:
+                self.toast(f"Could not delete language data: {exc}")
+                return
+            def mut(cfg):
+                langs = [l for l in cfg.get("languages", []) if l != code]
+                if not langs:
+                    langs = ["en"]
+                cfg["languages"] = langs
+                if cfg.get("primary_language") not in langs:
+                    cfg["primary_language"] = langs[0]
+            self._apply(mut)
+            self._refresh_language_controls()
+            self._refresh_after_data_change()
+            self.toast(f"Deleted learned data for {code}")
+        self._confirm(f"Delete learned data for “{code}”?",
+                      "This permanently removes its imported datasets, typed statistics, dictionary entries and correction preferences, and disables the language. Other languages are untouched.",
+                      "Delete data", go)
+
     def _refresh_language_controls(self):
-        langs = list(self.settings.get("languages", ["en"]))
-        items = [("English", "en"), ("French", "fr")]
-        enabled = [(label, code) for label, code in items if code in langs]
-        if not enabled:
-            enabled = [("English", "en")]
-        # Replacing the combo model emits notify::selected immediately with
-        # the old _primary_values; suppress handlers until the new mapping
-        # and selection are both in place.
+        active = [c for c in self.settings.get("languages", ["en"]) if isinstance(c, str) and c]
+        if not active:
+            active = ["en"]
+        codes = self._available_language_codes()
+        # Enabled switches: show active languages and any language with data/meta.
+        if hasattr(self, "lang_listbox"):
+            self._clear_list(self.lang_listbox)
+            self._lang_rows = {}
+            for code in codes:
+                row = Adw.SwitchRow()
+                row.set_title(self._language_label(code))
+                try:
+                    meta = self.store.language_meta(code)
+                    prof = self.store.language_profile(code)
+                    summ = self.store.summary(code)
+                    sub = (f"{prof.get('mode', 'word')} mode · {int(summ.get('words', 0)):,} words · "
+                           f"{int(summ.get('ngrams', 0)):,} phrases")
+                except Exception:
+                    sub = "no data yet"
+                row.set_subtitle(sub)
+                row.set_active(code in active)
+                row.connect("notify::active", lambda r, pspec=None, c=code: self._on_language_toggled(c, r))
+                self.lang_listbox.append(row)
+                self._lang_rows[code] = row
+
+        enabled = [(self._language_label(c), c) for c in active]
         self._loading = True
         try:
             self.primary_combo.set_model(Gtk.StringList.new([e[0] for e in enabled]))
@@ -503,8 +699,64 @@ class ConfigWindow(Adw.ApplicationWindow):
             cur = self.settings.get("primary_language", enabled[0][1])
             idx = next((i for i, v in enumerate(self._primary_values) if v == cur), 0)
             self.primary_combo.set_selected(idx)
-            self.lang_en.set_active("en" in langs)
-            self.lang_fr.set_active("fr" in langs)
+        finally:
+            self._loading = False
+
+        # Installed languages rows + profile selector.
+        if hasattr(self, "installed_langs_list"):
+            self._clear_list(self.installed_langs_list)
+            if not codes:
+                self.installed_langs_list.append(self._empty_row("No languages yet."))
+            for code in codes:
+                try:
+                    prof = self.store.language_profile(code)
+                    summ = self.store.summary(code)
+                    ds = int(self.store.con.execute("SELECT COUNT(*) FROM datasets WHERE lang=?", (code,)).fetchone()[0])
+                except Exception:
+                    prof, summ, ds = {}, {}, 0
+                name = self._language_name(code)
+                sub = (f"{name} · {prof.get('mode', 'word')} mode · {int(summ.get('words', 0)):,} words · "
+                       f"{int(summ.get('ngrams', 0)):,} phrases · {ds} dataset(s)")
+                self.installed_langs_list.append(self._simple_item_row(
+                    code, sub, "Delete data", lambda _b, c=code: self._delete_language_data(c), destructive=True))
+        if hasattr(self, "lang_profile_combo"):
+            self._loading = True
+            try:
+                self._lang_profile_values = codes
+                self.lang_profile_combo.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
+                sel = next((i for i, c in enumerate(codes) if c == self.settings.get("primary_language")), 0)
+                self.lang_profile_combo.set_selected(sel)
+            finally:
+                self._loading = False
+            self._load_language_profile()
+        self._refresh_dynamic_language_combos(codes, active)
+
+    def _refresh_dynamic_language_combos(self, codes: list[str] | None = None, active: list[str] | None = None):
+        codes = codes or self._available_language_codes()
+        active = active or [c for c in self.settings.get("languages", ["en"]) if isinstance(c, str) and c] or ["en"]
+        self._loading = True
+        try:
+            if hasattr(self, "dict_lang_row"):
+                self._dict_langs = codes
+                self.dict_lang_row.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
+                want = self.settings.get("primary_language", codes[0])
+                self.dict_lang_row.set_selected(codes.index(want) if want in codes else 0)
+            if hasattr(self, "vocab_lang"):
+                self._vocab_langs = [""] + codes
+                self.vocab_lang.set_model(Gtk.StringList.new(["All languages"] + [self._language_label(c) for c in codes]))
+                want = getattr(self, "_vocab_lang_current", "")
+                self.vocab_lang.set_selected(self._vocab_langs.index(want) if want in self._vocab_langs else 0)
+            if hasattr(self, "import_lang"):
+                imp_codes = active if active else codes
+                self._import_langs = imp_codes
+                self.import_lang.set_model(Gtk.StringList.new([self._language_label(c) for c in imp_codes]))
+                want = self.settings.get("primary_language", imp_codes[0])
+                self.import_lang.set_selected(imp_codes.index(want) if want in imp_codes else 0)
+            if hasattr(self, "dataset_lang"):
+                self._dataset_langs = codes
+                self.dataset_lang.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
+                want = self.settings.get("primary_language", codes[0])
+                self.dataset_lang.set_selected(codes.index(want) if want in codes else 0)
         finally:
             self._loading = False
 
@@ -514,12 +766,10 @@ class ConfigWindow(Adw.ApplicationWindow):
         want = bool(row.get_active())
         cur = list(self.settings.get("languages", ["en"]))
         if want and code not in cur:
-            # keep primary first; append secondary
-            if not cur:
-                cur = [code]
-            else:
-                cur = cur + [code]
+            cur = cur + [code]
         elif not want:
+            if code not in cur:
+                return
             if len(cur) <= 1:
                 self._loading = True
                 row.set_active(True)
@@ -534,7 +784,7 @@ class ConfigWindow(Adw.ApplicationWindow):
                 s["primary_language"] = cur[0]
         self._apply(mut)
         self._refresh_language_controls()
-        self.toast(f"Languages: {', '.join('English' if c == 'en' else 'French' for c in cur)}")
+        self.toast("Languages: " + ", ".join(self._language_label(c) for c in cur))
 
     def _on_primary_changed(self, row, ps):
         if self._loading:
@@ -587,7 +837,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         g = self._group("Spelling and corrections")
         g.add(self._sw("Intelligent autocorrection", "Correct misspelled words when confidence and your threshold allow it", "autocorrect"))
         g.add(self._sw("Typo detection", "Fix transpositions, omissions and extra letters", "typo_correction"))
-        g.add(self._sw("Accent correction", "Help with French accents and accent-aware spelling", "accent_correction"))
+        g.add(self._sw("Accent and diacritic correction", "Restore accents, diacritics, elisions and spelling variants learned from data for any script", "accent_correction"))
         g.add(self._sw("Capitalize suggestions at sentence start", "Display suggestions capitalized after . ! ? or a new line", "auto_capitalize"))
         page.add(g)
 
@@ -838,8 +1088,8 @@ class ConfigWindow(Adw.ApplicationWindow):
         g = self._group("Language")
         self.dict_lang_row = Adw.ComboRow()
         self.dict_lang_row.set_title("Editing")
-        self.dict_lang_row.set_model(Gtk.StringList.new(["English", "French"]))
-        self.dict_lang_row.set_selected(0 if self.settings.get("primary_language", "en") == "en" else 1)
+        self._dict_langs = ["en"]
+        self.dict_lang_row.set_model(Gtk.StringList.new(["English (en)"]))
         self.dict_lang_row.connect("notify::selected", lambda *a: self._refresh_dictionary())
         g.add(self.dict_lang_row)
         page.add(g)
@@ -880,9 +1130,12 @@ class ConfigWindow(Adw.ApplicationWindow):
         page.add(g)
 
         self._refresh_dictionary()
+        self._refresh_dynamic_language_combos()
 
     def _dict_lang(self) -> str:
-        return "en" if self.dict_lang_row.get_selected() == 0 else "fr"
+        langs = getattr(self, "_dict_langs", ["en"])
+        sel = int(self.dict_lang_row.get_selected())
+        return langs[sel] if 0 <= sel < len(langs) else (langs[0] if langs else "en")
 
     def _clear_list(self, lb: Gtk.ListBox):
         child = lb.get_first_child()
@@ -1015,7 +1268,8 @@ class ConfigWindow(Adw.ApplicationWindow):
 
         self.vocab_lang = Adw.ComboRow()
         self.vocab_lang.set_title("Language")
-        self.vocab_lang.set_model(Gtk.StringList.new(["All languages", "English", "French"]))
+        self._vocab_langs = ["", "en"]
+        self.vocab_lang.set_model(Gtk.StringList.new(["All languages", "English (en)"]))
         self.vocab_lang.connect("notify::selected", lambda *a: self._refresh_vocab())
         g.add(self.vocab_lang)
         self.vocab_sort = Adw.ComboRow()
@@ -1046,8 +1300,9 @@ class ConfigWindow(Adw.ApplicationWindow):
 
     def _vocab_params(self):
         q = self.vocab_search.get_text().strip()
-        li = self.vocab_lang.get_selected()
-        lang = {0: "", 1: "en", 2: "fr"}.get(li, "")
+        li = int(self.vocab_lang.get_selected())
+        vl = getattr(self, "_vocab_langs", ["", "en"])
+        lang = vl[li] if 0 <= li < len(vl) else ""
         sort = {0: "recent", 1: "frequency", 2: "alpha", 3: "learned"}.get(self.vocab_sort.get_selected(), "recent")
         return q, lang, sort
 
@@ -1116,10 +1371,7 @@ class ConfigWindow(Adw.ApplicationWindow):
             badges.append("personal")
         if item.get("blocked"):
             badges.append("blocked")
-        if item.get("lang") == "fr":
-            badges.append("FR")
-        else:
-            badges.append("EN")
+        badges.append(str(item.get("lang", "")).upper() or "?")
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         wlbl = Gtk.Label(label=word, xalign=0)
         wlbl.add_css_class("vocab-word")
@@ -1239,10 +1491,9 @@ class ConfigWindow(Adw.ApplicationWindow):
                         "Create a ready-to-copy prompt for ChatGPT or another AI assistant. It interviews you about your languages, work, interests and writing habits, then asks for natural, varied text that matches how this engine learns: word frequencies, 2–4-word context statistics, spelling patterns and capitalization.")
         self.dataset_lang = Adw.ComboRow()
         self.dataset_lang.set_title("Target language")
-        self.dataset_lang.set_subtitle("Language of the generated training text")
-        self.dataset_lang.set_model(Gtk.StringList.new([LANGUAGE_NAMES[k] for k in ("en", "fr")]))
-        primary = self.settings.get("primary_language", "en")
-        self.dataset_lang.set_selected(0 if primary != "fr" else 1)
+        self.dataset_lang.set_subtitle("Any added language: the prompt adapts to its script, direction, spacing and casing")
+        self._dataset_langs = ["en"]
+        self.dataset_lang.set_model(Gtk.StringList.new(["English (en)"]))
         self.dataset_lang.connect("notify::selected", lambda *a: self._refresh_dataset_prompt())
         g.add(self.dataset_lang)
 
@@ -1271,6 +1522,12 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.ds_style.set_show_apply_button(False)
         self.ds_style.connect("changed", lambda *a: self._refresh_dataset_prompt())
         g.add(self.ds_style)
+
+        self.ds_dialect = Adw.EntryRow()
+        self.ds_dialect.set_title("Dialect or regional variety (optional, e.g. Egyptian Arabic, 繁體中文, Canadian French)")
+        self.ds_dialect.set_show_apply_button(False)
+        self.ds_dialect.connect("changed", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_dialect)
 
         self.ds_conversations = Adw.SwitchRow()
         self.ds_conversations.set_title("Conversations and messages")
@@ -1347,7 +1604,8 @@ class ConfigWindow(Adw.ApplicationWindow):
         g = self._group("Import a text file", "Plain UTF-8 text, any size. A large file is read in small batches; typing stays responsive and partial imports are rolled back if cancelled.")
         self.import_lang = Adw.ComboRow()
         self.import_lang.set_title("Language of the file")
-        self.import_lang.set_model(Gtk.StringList.new(["English", "French"]))
+        self._import_langs = ["en"]
+        self.import_lang.set_model(Gtk.StringList.new(["English (en)"]))
         g.add(self.import_lang)
         self.import_row = self._action("Choose a .txt file…", "No file selected",
                                        "Choose…", self._choose_import_file)
@@ -1376,11 +1634,25 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self.dataset_list)
         page.add(g)
         self._refresh_datasets()
+        self._refresh_dynamic_language_combos()
+        self._refresh_dataset_prompt()
+
+    def _dataset_lang_code(self) -> str:
+        langs = getattr(self, "_dataset_langs", ["en"])
+        sel = int(self.dataset_lang.get_selected())
+        return langs[sel] if 0 <= sel < len(langs) else (langs[0] if langs else "en")
 
     def _dataset_prompt_text(self) -> str:
-        lang = "fr" if self.dataset_lang.get_selected() == 1 else "en"
+        lang = self._dataset_lang_code()
         idx = max(0, min(len(SIZE_PRESETS) - 1, int(self.dataset_size.get_selected())))
         words = int(SIZE_PRESETS[idx][1])
+        try:
+            meta = self.store.language_meta(lang)
+            prof = self.store.language_profile(lang)
+        except Exception:
+            meta, prof = {}, {}
+        mode = prof.get("mode", "word")
+        spaced = False if mode == "continuous" else ("auto" if not prof.get("stats") else True)
         return build_prompt(
             lang=lang,
             target_words=words,
@@ -1390,16 +1662,22 @@ class ConfigWindow(Adw.ApplicationWindow):
             include_conversations=bool(self.ds_conversations.get_active()),
             include_professional=bool(self.ds_professional.get_active()),
             include_everyday=bool(self.ds_everyday.get_active()),
+            name=str(meta.get("name") or self._language_name(lang)),
+            script=str(meta.get("script") or ""),
+            direction=str(meta.get("direction") or "auto"),
+            spaced=spaced,
+            cased="auto",
+            dialect=self.ds_dialect.get_text() or "",
         )
 
     def _refresh_dataset_prompt(self):
         if not hasattr(self, "dataset_prompt_view"):
             return
         try:
-            lang = "fr" if self.dataset_lang.get_selected() == 1 else "en"
+            lang = self._dataset_lang_code()
             idx = max(0, min(len(SIZE_PRESETS) - 1, int(self.dataset_size.get_selected())))
             words = int(SIZE_PRESETS[idx][1])
-            self.dataset_prompt_summary.set_text(prompt_summary(lang, words))
+            self.dataset_prompt_summary.set_text(prompt_summary(lang, words, name=self._language_name(lang)))
             self.dataset_prompt_view.get_buffer().set_text(self._dataset_prompt_text())
             self.dataset_prompt_status.set_text("")
         except Exception:
@@ -1450,7 +1728,9 @@ class ConfigWindow(Adw.ApplicationWindow):
         if not p.is_file():
             self.toast("File not found")
             return
-        lang = "en" if self.import_lang.get_selected() == 0 else "fr"
+        imp_langs = getattr(self, "_import_langs", ["en"])
+        sel = int(self.import_lang.get_selected())
+        lang = imp_langs[sel] if 0 <= sel < len(imp_langs) else (imp_langs[0] if imp_langs else "en")
         self._import_busy = True
         self._import_gen += 1
         gen = self._import_gen
@@ -1539,7 +1819,7 @@ class ConfigWindow(Adw.ApplicationWindow):
                 "No imported datasets yet. Choose a .txt file above to personalize the engine."))
             return
         for d in ds:
-            sub = (f"{'English' if d.get('lang') == 'en' else 'French'} · "
+            sub = (f"{self._language_label(str(d.get('lang', '')))} · "
                    f"{int(d.get('tokens', 0)):,} tokens · {_fmt_bytes(int(d.get('bytes', 0)))} · "
                    f"imported {_fmt_when(int(d.get('imported_at', 0)))}")
             self.dataset_list.append(self._simple_item_row(
@@ -1705,7 +1985,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         g = self._group("About")
         about = Adw.ActionRow()
         about.set_title("Gboard for Linux")
-        about.set_subtitle("Local, private typing assistant for IBus — English and French")
+        about.set_subtitle("Local, private, language-agnostic typing assistant for IBus — English by default, any language from .txt imports")
         g.add(about)
         pathrow = Adw.ActionRow()
         pathrow.set_title("Personal data")
@@ -1828,13 +2108,8 @@ class ConfigWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
         try:
-            self.dict_lang_row.set_selected(0 if self.settings.get("primary_language", "en") == "en" else 1)
-        except Exception:
-            pass
-        try:
             self.sc_toggle.set_text(str(self.settings["shortcuts"].get("toggle", "")))
             self.sc_private.set_text(str(self.settings["shortcuts"].get("private", "")))
-            self.import_lang.set_selected(0 if self.settings.get("primary_language", "en") == "en" else 1)
         except Exception:
             pass
         try:
@@ -1843,13 +2118,7 @@ class ConfigWindow(Adw.ApplicationWindow):
             self._on_suffix_style_changed(self.settings["panel"].get("suffix_style", "underline"))
         except Exception:
             pass
-        try:
-            self.primary_combo.set_selected(max(0, self._primary_values.index(
-                self.settings.get("primary_language", "en"))) if hasattr(self, "_primary_values") else 0)
-        except Exception:
-            pass
-        self.lang_en.set_active("en" in self.settings.get("languages", ["en"]))
-        self.lang_fr.set_active("fr" in self.settings.get("languages", ["en"]))
+        self._refresh_language_controls()
 
     def _poll_external(self):
         try:

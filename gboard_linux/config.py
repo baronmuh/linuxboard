@@ -81,7 +81,7 @@ _BOOL_KEYS = {
     "typo_correction", "accent_correction", "auto_capitalize",
     "next_word_predictions", "show_suggestions",
 }
-_LANG_SET = {"en", "fr"}
+_LANG_CODE_RE = re.compile(r"^[a-z]{2,8}(?:[-_][a-z0-9]{2,8})*$")
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _TRUE_STRINGS = {"true", "1", "yes", "on"}
 _FALSE_STRINGS = {"false", "0", "no", "off", ""}
@@ -144,6 +144,14 @@ def deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def normalize_lang_code(code: Any) -> str | None:
+    """Normalize a BCP-47-like language tag; return None when invalid."""
+    if not isinstance(code, str):
+        return None
+    c = code.strip().lower().replace("_", "-")
+    return c if _LANG_CODE_RE.match(c) else None
+
+
 def validate(raw: Any) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     s = copy.deepcopy(DEFAULTS)
@@ -162,8 +170,11 @@ def validate(raw: Any) -> dict:
         raw_langs = DEFAULTS["languages"]
     seen: list[str] = []
     for item in raw_langs:
-        if isinstance(item, str) and item in _LANG_SET and item not in seen:
-            seen.append(item)
+        if not isinstance(item, str):
+            continue
+        code = item.strip().lower().replace("_", "-")
+        if _LANG_CODE_RE.match(code) and code not in seen:
+            seen.append(code)
     s["languages"] = seen or ["en"]
     primary = raw.get("primary_language", s["languages"][0])
     s["primary_language"] = primary if primary in s["languages"] else s["languages"][0]

@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import math
 import time
+import unicodedata
 from collections import defaultdict
 from typing import Any
 
-from .base import BaseModel
+from .base import BaseModel, EmptyBaseModel
 from .store import PersonalStore
-from .tokenizer import compact_key, fold_key, strip_accents
+from .tokenizer import (compact_key, fold_key, strip_accents, graphemes,
+                        is_letter, is_mark, CONNECTORS)
 
 # Statistical smoothing / decoding hyper-parameters (generic, language-neutral).
 ORDER_PRIOR = 1.0
@@ -61,6 +63,8 @@ class PredictionEngine:
         self._case_cache: dict[tuple, tuple[float, float]] = {}
         self._unigram_models: dict[tuple, tuple] = {}
         self._context_models: dict[tuple, tuple] = {}
+        self._alphabet_cache: dict[tuple, str] = {}
+        self._personal_spell: dict[str, tuple[Any, Any, Any, Any]] = {}
         self._data_version = -1
         self._sig = None
         self._last_settings: dict | None = None
@@ -73,12 +77,30 @@ class PredictionEngine:
         self._external_grace_s = 2.0
 
     # ------------------------------------------------------------- lifecycle
-    def base(self, lang: str) -> BaseModel:
+    def base(self, lang: str) -> BaseModel | EmptyBaseModel:
         b = self.bases.get(lang)
         if b is None:
-            b = BaseModel(lang, self.base_dir / f"base_{lang}.db" if self.base_dir else None)
+            path = self.base_dir / f"base_{lang}.db" if self.base_dir else None
+            try:
+                if path is not None:
+                    b = BaseModel(lang, path)
+                else:
+                    b = BaseModel(lang)
+            except FileNotFoundError:
+                # User-created languages have no bundled dictionary: all
+                # vocabulary and context statistics come from imports/typing.
+                b = EmptyBaseModel(lang)
             self.bases[lang] = b
         return b
+
+    def is_continuous(self, lang: str) -> bool:
+        try:
+            return bool(self.store.is_continuous(lang))
+        except Exception:
+            return False
+
+    def language_mode(self, lang: str) -> str:
+        return "continuous" if self.is_continuous(lang) else "word"
 
     def close(self) -> None:
         self._completion_cache.clear()
@@ -93,6 +115,8 @@ class PredictionEngine:
         self._case_cache.clear()
         self._unigram_models.clear()
         self._context_models.clear()
+        self._alphabet_cache.clear()
+        self._personal_spell.clear()
         for base in self.bases.values():
             try:
                 base.close()
@@ -113,6 +137,7 @@ class PredictionEngine:
         self._case_cache.clear()
         self._unigram_models.clear()
         self._context_models.clear()
+        self._alphabet_cache.clear()
         self._cache_version += 1
 
     def sync(self, settings: dict) -> None:
@@ -730,46 +755,143 @@ class PredictionEngine:
     # ----------------------------------------------------------- corrections
     @staticmethod
     def _correction_word_like(word: str) -> bool:
-        """Letters plus internal apostrophes/hyphens (generic for any language)."""
-        return bool(word) and any(ch.isalpha() for ch in word) and all(
-            ch.isalpha() or ch in "'-’" for ch in word)
+        """Letters/marks plus internal connectors (generic for any script)."""
+        return bool(word) and any(is_letter(ch) for ch in word) and all(
+            is_letter(ch) or is_mark(ch) or ch in CONNECTORS for ch in word)
 
     def _alphabet(self, lang: str) -> str:
+        """Character/grapheme inventory from the base lexicon and personal words."""
+        key = (lang, self._cache_version)
+        cached = self._alphabet_cache.get(key)
+        if cached is not None:
+            return cached
+        seen: list[str] = []
+        chars: set[str] = set()
         try:
-            alpha = self.base(lang).alphabet()
+            for g in graphemes(self.base(lang).alphabet()):
+                if g and g not in chars:
+                    seen.append(g); chars.add(g)
         except Exception:
-            alpha = ""
-        return alpha or "abcdefghijklmnopqrstuvwxyz"
+            pass
+        try:
+            for g in self.store.vocabulary_chars(lang):
+                if g and g not in chars:
+                    seen.append(g); chars.add(g)
+        except Exception:
+            pass
+        # Connectors are technical word-joining symbols, not vocabulary.
+        for c in ("'", "-"):
+            if c not in chars:
+                seen.append(c); chars.add(c)
+        alpha = "".join(seen)
+        self._alphabet_cache[key] = alpha
+        return alpha
+
+    def _personal_spell_model(self, lang: str):
+        """Smoothed character 1-3-gram model built from learned vocabulary.
+
+        Used when no bundled base model exists for a user-created language.
+        Cached by the number of distinct learned words so frequent updates to
+        existing word counts do not rebuild it on every keystroke.
+        """
+        try:
+            row = self.store.con.execute(
+                "SELECT COUNT(*) AS n FROM words WHERE lang=? AND (import_count+learn_count)>0",
+                (lang,)).fetchone()
+            count = int(row["n"]) if row else 0
+        except Exception:
+            count = 0
+        cached = self._personal_spell.get(lang)
+        if cached is not None and cached[0] == count:
+            return cached[1]
+        c1: dict[str, float] = defaultdict(float)
+        c2: dict[str, float] = defaultdict(float)
+        c3: dict[str, float] = defaultdict(float)
+        p2: dict[str, float] = defaultdict(float)
+        p3: dict[str, float] = defaultdict(float)
+        tot = [0.0, 0.0, 0.0]
+        try:
+            rows = self.store.con.execute(
+                "SELECT word, import_count+learn_count AS c FROM words WHERE lang=? "
+                "AND (import_count+learn_count)>0 ORDER BY c DESC LIMIT 3000", (lang,)).fetchall()
+        except Exception:
+            rows = []
+        for r in rows:
+            w = r["word"]
+            wgt = float(max(1, int(r["c"] or 1)))
+            gs = graphemes(w)
+            padded = ["^", "^"] + gs + ["$", "$"]
+            for i, ch in enumerate(padded):
+                c1[ch] += wgt
+                if i >= 1:
+                    g2 = padded[i - 1] + ch; c2[g2] += wgt; p2[padded[i - 1]] += wgt
+                if i >= 2:
+                    g3 = padded[i - 2] + padded[i - 1] + ch; c3[g3] += wgt; p3[padded[i - 2] + padded[i - 1]] += wgt
+            tot[0] += wgt * len(padded); tot[1] += wgt * (len(padded) - 1); tot[2] += wgt * (len(padded) - 2)
+        model = (c1, c2, c3, p2, p3, tuple(tot))
+        self._personal_spell[lang] = (count, model)
+        return model
+
+    def _spell_logprob(self, lang: str, word: str) -> float:
+        base = self.base(lang)
+        if base.total_freq > 0:
+            return base.spelling_logprob(word)
+        c1, c2, c3, p2, p3, tot = self._personal_spell_model(lang)
+        if not c1 or tot[0] <= 0:
+            return 0.0
+        v = max(1, len(c1))
+        a = 0.5
+        lp = 0.0
+        n = 0
+        gs = graphemes(word.lower())
+        padded = ["^", "^"] + gs + ["$", "$"]
+        for i, ch in enumerate(padded):
+            p1 = (c1.get(ch, 0.0) + 0.1) / (tot[0] + 0.1 * v)
+            if i == 0:
+                p = p1
+            else:
+                prev = padded[i - 1]
+                p2v = (c2.get(prev + ch, 0.0) + a * p1) / (p2.get(prev, 0.0) + a)
+                if i >= 2:
+                    pref = padded[i - 2] + padded[i - 1]
+                    p = (c3.get(pref + ch, 0.0) + a * p2v) / (p3.get(pref, 0.0) + a)
+                else:
+                    p = p2v
+            lp += math.log(max(p, 1e-12))
+            n += 1
+        return lp / max(1, n)
 
     def _edits1(self, word: str, lang: str) -> dict[str, float]:
-        """Generate strings within one generic edit of ``word`` using the
-        alphabet learned from the language's lexicon."""
-        alpha = self._alphabet(lang)
+        """Generate strings within one generic grapheme edit of ``word`` using
+        the alphabet learned from base + personal vocabularies."""
+        alpha = list(dict.fromkeys(graphemes(self._alphabet(lang))))
+        units = graphemes(word)
         out: dict[str, float] = {}
 
         def add(cand: str, cost: float):
-            if cand == word or len(cand) > 40:
+            if cand == word or len(cand) > 64:
                 return
             prev = out.get(cand)
             if prev is None or cost < prev:
                 out[cand] = cost
 
-        n = len(word)
+        n = len(units)
         for i in range(n):
-            a, b = word[:i], word[i + 1:]
-            add(a + b, 0.85)  # extra typed char
-            if i + 1 < n:
-                add(word[:i] + word[i + 1] + word[i] + word[i + 2:], 0.7)  # transposition
+            a, b = units[:i], units[i + 1:]
+            add("".join(a + b), 0.85)  # deletion (typed an extra grapheme)
+            if i + 1 < n and units[i] != units[i + 1]:
+                swapped = units[:i] + [units[i + 1], units[i]] + units[i + 2:]
+                add("".join(swapped), 0.7)  # transposition
             for c in alpha:
-                if c == word[i]:
+                if c == units[i]:
                     continue
-                add(a + c + b, 1.0)  # substitution
+                add("".join(a + [c] + b), 1.0)  # substitution
         for i in range(n + 1):
-            a, b = word[:i], word[i:]
+            a, b = units[:i], units[i:]
             for c in alpha:
-                if i < n and c == word[i]:
+                if i < n and c == units[i]:
                     continue
-                add(a + c + b, 0.9)  # insertion (missing char)
+                add("".join(a + [c] + b), 0.9)  # insertion (missing grapheme)
         return out
 
     def _word_base_score(self, lang: str, word: str, settings: dict, now: float,
@@ -899,8 +1021,8 @@ class PredictionEngine:
                     continue
                 bias = 0.25 * min(acc, 8) - 0.22 * min(rej, 8)
                 if typed_spell is None:
-                    typed_spell = base.spelling_logprob(typed)
-                spell_diff = base.spelling_logprob(w) - typed_spell if w != typed else 0.0
+                    typed_spell = self._spell_logprob(lang, typed)
+                spell_diff = self._spell_logprob(lang, w) - typed_spell if w != typed else 0.0
                 base_score = (math.log1p(max(0.0, freq))
                               - EDIT_WEIGHT * meta["cost"]
                               + CHAR_WEIGHT * spell_diff
@@ -931,9 +1053,9 @@ class PredictionEngine:
         typed = buffer.lower()
         if not typed or not self._correction_word_like(typed):
             return []
-        # Single-character buffers are only considered when they are attested
+        # Single-grapheme buffers are only considered when they are attested
         # vocabulary; otherwise one-keystroke input should never be "corrected".
-        if len(typed) < 2 and not any(self.typed_is_real_word(typed, [l]) for l in langs):
+        if len(graphemes(typed)) < 2 and not any(self.typed_is_real_word(typed, [l]) for l in langs):
             return []
         if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
                 or settings.get("typo_correction", True)):

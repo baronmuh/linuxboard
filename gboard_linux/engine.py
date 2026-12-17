@@ -15,11 +15,14 @@ from typing import Any
 
 from .prediction import PredictionEngine
 from .store import PersonalStore
-from .tokenizer import normalize_apostrophes, split_words_prefix
+from .tokenizer import (normalize_apostrophes, split_words_prefix, tokenize, trailing_token_len,
+                        SENTENCE_END as TOKEN_SENTENCE_END, BOUNDARY_PUNCT as TOKEN_BOUNDARY_PUNCT,
+                        OPENING_PUNCT as TOKEN_OPENING_PUNCT, CLOSING_PUNCT as TOKEN_CLOSING_PUNCT,
+                        CONNECTORS, is_letter, is_mark, is_cased)
 
-BOUNDARY_PUNCT = set(",.;:!?)]}\"'…")
-SENTENCE_END = set(".!?…")
-WORD_EXTRA = set("'’-")
+BOUNDARY_PUNCT = set(TOKEN_BOUNDARY_PUNCT)
+SENTENCE_END = set(TOKEN_SENTENCE_END)
+WORD_EXTRA = set(CONNECTORS)
 # Fields where predictive text and autocorrection get in the way: numbers,
 # phone numbers, URLs and e-mail addresses are edited literally.  IBus reports
 # these through InputPurpose; passing keys straight through also avoids adding
@@ -30,8 +33,8 @@ NON_PROSE_PURPOSES = {"NUMBER", "DIGITS", "PHONE", "URL", "EMAIL"}
 # already committed word.
 _TRAILING_WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*$", re.UNICODE)
 _EMPTY_SUGGESTION = {"candidates": [], "active_completion": None, "active_correction": None}
-_OPENING_PUNCT = set("\"'([{\u2018\u201c\u00ab")
-_CLOSING_PUNCT = set("\"')]}\u2019\u201d\u00bb")
+_OPENING_PUNCT = set(TOKEN_OPENING_PUNCT)
+_CLOSING_PUNCT = set(TOKEN_CLOSING_PUNCT)
 
 
 class TypingSession:
@@ -181,27 +184,37 @@ class TypingSession:
         return {"consume": bool(consume), "commit": commit, "ui": self.ui()}
 
     # ------------------------------------------------------- in-place editing
-    @staticmethod
-    def _caret_word_context(text: str, cursor: int, anchor: int | None = None):
-        """Classify the caret relative to a committed word before it.
+    def _token_mode(self) -> str:
+        """Tokenization mode for surrounding context, learned per language."""
+        try:
+            return "continuous" if any(self.predict.is_continuous(l) for l in self._langs()) else "word"
+        except Exception:
+            return "word"
 
-        Returns (kind, word, prefix) where kind is:
-          selection — there is a non-empty selection,
-          boundary  — start of text / after whitespace or punctuation,
-          mid       — inside a word (characters exist after the caret),
-          end       — at the end of a word (safe to edit/complete in place).
+    def _use_continuous_mode(self) -> bool:
+        try:
+            return bool(self.predict.is_continuous(self.primary or "en"))
+        except Exception:
+            return False
+
+    def _caret_word_context(self, text: str, cursor: int, anchor: int | None = None):
+        """Classify the caret relative to a committed word/token before it.
+
+        Returns (kind, word, prefix) where kind is selection, boundary, mid or
+        end.  Uses Unicode grapheme/token rules rather than ASCII letters.
         """
         if anchor is not None and cursor != anchor:
             return "selection", "", text[:cursor]
         before = text[:cursor]
         after = text[cursor:]
-        m = _TRAILING_WORD_RE.search(before)
-        if not m:
+        mode = self._token_mode()
+        n = trailing_token_len(before, mode=mode)
+        if not n:
             return "boundary", "", before
-        word = m.group(0)
-        prefix = before[:m.start()]
+        word = before[len(before) - n:]
+        prefix = before[:len(before) - n]
         nxt = after[:1]
-        if nxt and (nxt.isalnum() or nxt in WORD_EXTRA):
+        if nxt and (is_letter(nxt) or is_mark(nxt) or nxt.isdigit() or nxt in WORD_EXTRA):
             return "mid", word, prefix
         return "end", word, prefix
 
@@ -295,7 +308,8 @@ class TypingSession:
             return None
         new_text = text[:cursor - 1] + text[cursor:]
         kind, word, prefix = self._caret_word_context(new_text, cursor - 1, cursor - 1)
-        deleted_word_char = text[cursor - 1].isalnum() or text[cursor - 1] in WORD_EXTRA
+        deleted_word_char = (is_letter(text[cursor - 1]) or is_mark(text[cursor - 1])
+                             or text[cursor - 1].isdigit() or text[cursor - 1] in WORD_EXTRA)
         return kind, word, prefix, new_text, cursor - 1, deleted_word_char
 
     # -------------------------------------------------------------- context
@@ -311,7 +325,7 @@ class TypingSession:
                 boundary = i
                 break
         segment = before[boundary + 1:] if boundary >= 0 else before
-        words, _ends = split_words_prefix(segment, 4)
+        words, _ends = split_words_prefix(segment, 4, mode=self._token_mode())
         stripped = before.rstrip(" \t")
         # Opening/closing quotes and brackets around the end do not change
         # whether the previous sentence ended: `"`, `(Hello.)` and `Hello. "`
@@ -489,7 +503,7 @@ class TypingSession:
 
     # -------------------------------------------------------------- refresh
     def _langs(self) -> list[str]:
-        langs = [l for l in self.settings.get("languages", ["en"]) if l in ("en", "fr")]
+        langs = [str(l) for l in self.settings.get("languages", ["en"]) if isinstance(l, str) and l]
         return langs or ["en"]
 
     def _refresh(self, keep_selection: bool = False) -> None:
@@ -794,7 +808,8 @@ class TypingSession:
                     self.buffer += spacing
             else:
                 ch = composed
-        is_word_ch = ch.isalpha() or ch.isdigit() or ch in WORD_EXTRA
+        is_word_ch = (is_letter(ch) or ch.isdigit() or ch in WORD_EXTRA
+                      or (is_mark(ch) and bool(self.buffer or self.edit_word)))
         if self.edit_word:
             if is_word_ch:
                 # Continue/edit an existing committed word in place: let the
@@ -829,6 +844,21 @@ class TypingSession:
                     # suggestions that could be injected mid-word.
                     self._hide_suggestions()
                     return self._result(False)
+        if is_word_ch and not self.buffer and not self.edit_word and is_letter(ch) \
+                and not is_cased(ch) and self.predict.is_continuous(self.primary):
+            # Continuous-script token (Han/Kana/Thai/...): commit the grapheme
+            # immediately without a separating space, learn it, and show
+            # learned next-grapheme predictions from the new context.
+            tok = ch.lower()
+            context_before = list(self.context_words)
+            langs = self._langs()
+            lang = self.predict.guess_lang(tok, context_before, langs, self.primary)
+            self._learn_commit(tok, typed=tok, context=context_before, lang=lang, surface=ch)
+            self._finish_word_state(tok, tok, lang)
+            self._simple_reset_ui()
+            self._note_local_insert(ch)
+            self._refresh_after_space()
+            return self._result(True, ch)
         if is_word_ch:
             if self.selection_mode:
                 self.selection_mode = False
@@ -1211,9 +1241,14 @@ class TypingSession:
         tok = self._context_token(word)
         self.context_words = (context_before + ([tok] if tok else []))[-4:]
         self.sentence_len += 1
+        continuous_token = bool(self.predict.is_continuous(lang) and kind in ("prediction", "completion"))
+        if continuous_token:
+            add_space = False
         commit = text + (" " if add_space else "")
         if add_space:
             self._refresh_after_space()  # next-word predictions after the inserted space
+        elif continuous_token:
+            self._refresh_after_space()  # next-grapheme predictions without a space
         else:
             self._simple_reset_ui()
         res = self._result(True, commit)

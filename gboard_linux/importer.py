@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Callable
 
 from .store import PersonalStore, finalize_payload
-from .tokenizer import SENTENCE_END, normalize_apostrophes, WORD_RE
+from .tokenizer import (SENTENCE_END, normalize_text, tokenize, detect_continuous,
+                        graphemes, is_letter, trailing_token_len)
 
 CHUNK_BYTES = 64 * 1024  # 64 KiB decoded incrementally, keeping memory bounded
-SENT_END_RE = re.compile(r"[.!?…]")
-PARTIAL_WORD_RE = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]*)?$")
+SENT_SPLIT_RE = re.compile(r"([.!?…؟۔।॥。！？]+|\n+)")
 # High-diversity text can contain one unique n-gram per token.  Persisting every
 # rare one-off context explodes the database and makes rollback slow, so each
 # batch keeps the most frequent n-grams per order plus the strongest skip-gram
@@ -27,6 +27,22 @@ PARTIAL_WORD_RE = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]*)?$")
 # retained; rare singletons are discarded.  Values are per 16k-token batch.
 NGRAM_BATCH_LIMITS = {2: 1024, 3: 512, 4: 384}
 ASSOC_BATCH_LIMIT = 512
+_HORIZONTAL_SPACE = set(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
+
+
+def _profile_sample(text: str) -> dict[str, int]:
+    """Count whitespace/chunk statistics that determine tokenization mode."""
+    gs = graphemes(text)
+    letters = sum(1 for g in gs if g and is_letter(g[0]))
+    spaces = sum(1 for ch in text if ch in _HORIZONTAL_SPACE)
+    chunks = [c for c in re.split(r"\s+", text) if any(ch.isalpha() for ch in c)]
+    long_chunks = 0
+    for c in chunks:
+        cg = graphemes(c)
+        if sum(1 for g in cg if g and is_letter(g[0])) >= 8:
+            long_chunks += 1
+    return {"letter_chars": letters, "space_chars": spaces, "chunks": len(chunks),
+            "long_chunks": long_chunks}
 
 
 class ImportCancelled(Exception):
@@ -34,8 +50,9 @@ class ImportCancelled(Exception):
 
 
 class _ImportBuilder:
-    def __init__(self, batch_tokens: int = 20000):
+    def __init__(self, batch_tokens: int = 20000, mode: str | None = None):
         self.batch_tokens = batch_tokens
+        self.mode = mode
         self.payload: dict = {"w": {}, "n": {}, "a": {}, "s": {}, "k": {}}
         self.tokens_in_batch = 0
         self.total_tokens = 0
@@ -90,7 +107,7 @@ class _ImportBuilder:
 
     def feed_token(self, raw_word: str, capitalized: bool) -> None:
         w = raw_word.lower()
-        if len(w) > 40:
+        if len(w) > 64:
             return
         if not self.in_sentence:
             self.in_sentence = True
@@ -134,19 +151,26 @@ class _ImportBuilder:
 
     def feed_text(self, text: str) -> None:
         """Process a complete chunk of text (may split at arbitrary character)."""
-        text = normalize_apostrophes(text)
-        last = 0
-        for m in WORD_RE.finditer(text):
-            gap = self.pending_gap + text[last:m.start()]
-            if self.in_sentence and SENT_END_RE.search(gap):
-                ending = gap
-                self._end_sentence(ending)
-            self.pending_gap = ""
-            last = m.end()
-            raw = m.group(0)
-            if len(raw) <= 40:
-                self.feed_token(raw, raw[0].isupper())
-        self.pending_gap += text[last:]
+        text = normalize_text(text)
+        if not text:
+            return
+        if self.mode is None:
+            self.mode = "continuous" if detect_continuous(text) else "word"
+        prof = _profile_sample(text)
+        sd = self.payload["s"]
+        for k, v in prof.items():
+            sd[k] = sd.get(k, 0) + v
+        # Split on sentence terminators / newlines without depending on
+        # language-specific punctuation or whitespace assumptions.
+        for part in SENT_SPLIT_RE.split(text):
+            if not part:
+                continue
+            if SENT_SPLIT_RE.fullmatch(part):
+                if self.in_sentence:
+                    self._end_sentence(part)
+                continue
+            for tok, cap in tokenize(part, mode=self.mode):
+                self.feed_token(tok, cap)
 
     def finish(self) -> None:
         if self.in_sentence:
@@ -190,7 +214,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                      cancel_event=None, batch_tokens: int = 16000,
                      dataset_name: str | None = None,
                      timestamp: int | None = None) -> dict:
-    """Import ``path`` into the personal model for ``lang``.
+    """Import ``path`` into the personal model for ``lang`` (any language code).
 
     Returns a summary dict.  Progress callback receives
     {bytes, total, tokens, batch, stage}.  Raises ImportCancelled if
@@ -199,14 +223,23 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(str(path))
-    if lang not in ("en", "fr"):
-        raise ValueError(f"unsupported language: {lang}")
+    lang = (lang or "").strip().lower()
+    if not lang or len(lang) > 32 or not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", lang):
+        raise ValueError(f"invalid language code: {lang!r}")
     own_store = store is None
     store = store or PersonalStore()
+    store.ensure_language(lang)
     total_bytes = path.stat().st_size
     name = dataset_name or path.name
+    # Tokenization mode is learned from existing corpus statistics (or a user
+    # override); for a brand-new language it is detected from the first chunk.
+    st_existing = store.style_counts(lang)
+    meta = store.language_meta(lang)
+    initial_mode = None
+    if int(meta.get("continuous", -1)) in (0, 1) or st_existing.get("chunks", 0) >= 15:
+        initial_mode = store.language_mode(lang)
     dataset_id = store.create_dataset(name, str(path.resolve()), lang)
-    builder = _ImportBuilder(batch_tokens=batch_tokens)
+    builder = _ImportBuilder(batch_tokens=batch_tokens, mode=initial_mode)
     ts0 = int(timestamp or time.time())
     # A larger page cache for the bulk writer cuts random B-tree spills without
     # affecting the engine's own connections; restored to the previous value.
@@ -235,11 +268,12 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                 bytes_read += len(raw)
                 text = carry + decoder.decode(raw)
                 carry = ""
-                # Never tokenise a word that straddles two chunks.
-                m = PARTIAL_WORD_RE.search(text)
-                if m and m.start() > 0:
-                    carry = text[m.start():]
-                    text = text[:m.start()]
+                # Never split a token (or a base+combining-mark grapheme)
+                # across two chunks: carry the trailing token into the next read.
+                tail_len = trailing_token_len(text, builder.mode or "word")
+                if tail_len and tail_len < len(text) and tail_len <= 64:
+                    carry = text[-tail_len:]
+                    text = text[:-tail_len]
                 if text:
                     builder.feed_text(text)
                 if builder.tokens_in_batch >= batch_tokens:

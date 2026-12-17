@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("GBOARD_BASE_DIR", str(ROOT / "tests" / "fixtures"))
 
 from gboard_linux import cli, config, hotkeys, paths  # noqa: E402
 from gboard_linux.apps import app_excluded  # noqa: E402
@@ -94,8 +95,12 @@ class ConfigTests(unittest.TestCase):
                              "learning": {"history_days": -1},
                              "exclusions": {"mode": "weird", "apps": [" x ", ""]},
                              "advanced": {"min_word_length_completion": 0}})
-        self.assertEqual(s["languages"], ["fr"])
-        self.assertEqual(s["primary_language"], "fr")
+        # Any valid BCP-47-like code is accepted (no hardcoded en/fr allowlist).
+        self.assertEqual(s["languages"], ["de", "fr"])
+        self.assertEqual(s["primary_language"], "de")
+        s2 = config.validate({"languages": ["zh-Hans", "!!", "fr", "zh-hans"], "primary_language": "zh-Hans"})
+        self.assertEqual(s2["languages"], ["zh-hans", "fr"])
+        self.assertEqual(s2["primary_language"], "zh-hans")
         self.assertEqual(s["max_suggestions"], 5)
         self.assertTrue(0.05 <= s["autocorrect_threshold"] <= 0.99)
         self.assertEqual(s["panel"]["position"], "above")
