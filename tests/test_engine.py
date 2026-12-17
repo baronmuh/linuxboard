@@ -94,7 +94,7 @@ class CompletionAndSpaceTests(Base):
 
     def test_sentence_start_ignores_opening_quotes_and_brackets(self):
         s = config.validate({**self.settings, "auto_capitalize": True})
-        for prefix in ('"', 'Hello. "', "(", "Hello. ("):
+        for prefix in ('"', 'Hello. "', "(", "Hello. (", "(Hello.) ", '"Hello." '):
             ts = self.session(s)
             ts.sync_surrounding(prefix, len(prefix), len(prefix))
             for ch in "dev":
