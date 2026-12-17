@@ -529,9 +529,11 @@ def main() -> int:
         fast_keys = []
         for ch in fast_text:
             fast_keys.append("space" if ch == " " else ch)
-        run([XDOTOOL, "key", "--delay", "2"] + fast_keys, timeout=15)
-        s = wait_state(lambda s: s.get("main") == fast_text, timeout=12, what="rapid typing result")
-        check("rapid typing loses/duplicates nothing", s["main"] == fast_text and s["preedit"] == "", repr(s["main"]))
+        run([XDOTOOL, "key", "--delay", os.environ.get("GBOARD_E2E_KEY_DELAY", "2")] + fast_keys, timeout=15)
+        s = wait_state(lambda s: s.get("main") == fast_text and s.get("preedit") == "",
+                       timeout=12, what="rapid typing result")
+        check("rapid typing loses/duplicates nothing",
+              s["main"] == fast_text and s["preedit"] == "", f"main={s['main']!r} preedit={s['preedit']!r}")
 
         log("\nAll end-to-end checks passed. Real screenshots are in", SHOTS)
         return 0
