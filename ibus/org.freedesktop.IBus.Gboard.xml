@@ -6,7 +6,7 @@
     <version>1.0.0</version>
     <author>Gboard for Linux contributors</author>
     <license>MIT</license>
-    <homepage>https://github.com/gboard-linux/gboard-linux</homepage>
+    <homepage>https://github.com/baronmuh/gboard-linux</homepage>
     <textdomain>gboard</textdomain>
     <engines>
         <engine>

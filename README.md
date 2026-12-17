@@ -59,7 +59,7 @@ sudo pacman -S --needed python-gobject gtk4 libadwaita ibus
 ### 2. Download the project
 
 ```bash
-git clone https://github.com/OWNER/gboard-linux.git
+git clone https://github.com/baronmuh/gboard-linux.git
 cd gboard-linux
 ```
 
