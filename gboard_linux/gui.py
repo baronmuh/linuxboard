@@ -1,9 +1,3 @@
-"""GTK4 / libadwaita configuration application for Gboard for Linux.
-
-A native preferences window, organised like GNOME Settings: sidebar categories,
-grouped settings with plain switches/fields, destructive actions confirmed, and
-everything applied immediately through the atomic settings file.
-"""
 from __future__ import annotations
 
 import os
@@ -22,7 +16,7 @@ from gi.repository import Gtk, Adw, Gio, GLib, Pango, Gdk  # noqa: E402
 
 from . import config, hotkeys, paths  # noqa: E402
 from .cli import autostart_apply  # noqa: E402
-from .dataset_prompt import LANGUAGE_NAMES, SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
+from .dataset_prompt import SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
 from .store import PersonalStore  # noqa: E402
 
 APP_ID = "com.gboardlinux.Config"
@@ -144,7 +138,6 @@ class ConfigWindow(Adw.ApplicationWindow):
             pass
         return False
 
-    # ------------------------------------------------------------------ helpers
     @staticmethod
     def _settings_mtime():
         try:
@@ -180,7 +173,6 @@ class ConfigWindow(Adw.ApplicationWindow):
     def _set_value(self, path: str, value, toast: str | None = None):
         self._apply(lambda s: config.set_dotted(s, path, value), toast)
 
-    # ------------------------------------------------------------ widget makers
     def _sw(self, title: str, subtitle: str, key: str, on_change=None) -> Adw.SwitchRow:
         row = Adw.SwitchRow()
         row.set_title(title)
@@ -322,7 +314,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         row.set_text(val)
         self.toast("Shortcut updated")
 
-    # ---------------------------------------------------------------------- UI
     def _build(self):
         self.toasts = Adw.ToastOverlay()
         self.set_content(self.toasts)
@@ -331,7 +322,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.split.set_max_sidebar_width(235)
         self.toasts.set_child(self.split)
 
-        # Sidebar
         side_tv = Adw.ToolbarView()
         hb = Adw.HeaderBar()
         hb.set_title_widget(Adw.WindowTitle(title="Gboard", subtitle="Typing assistant"))
@@ -349,7 +339,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.sidebar_page = Adw.NavigationPage(child=side_tv, title="Gboard")
         self.split.set_sidebar(self.sidebar_page)
 
-        # Content
         content_tv = Adw.ToolbarView()
         chb = Adw.HeaderBar()
         self.title_widget = Adw.WindowTitle(title="Assistant", subtitle="")
@@ -418,7 +407,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.stack.set_visible_child_name(name)
         self.content_page.set_title(title)
         self.title_widget.set_title(title)
-        # collapse the split view sidebar on narrow windows automatically
         try:
             if self.split.get_collapsed():
                 self.split.set_show_content(True)
@@ -439,7 +427,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.stack.add_named(page, name)
         return page
 
-    # ---------------------------------------------------------------- pages
     def _build_pages(self):
         self._page_assistant()
         self._page_suggestions()
@@ -452,7 +439,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._page_shortcuts()
         self._page_advanced()
 
-    # 1 ------------------------------------------------------------- Assistant
     def _page_assistant(self):
         page = self._make_page("assistant")
         page.set_description("A local typing assistant that works inside any application through IBus. Everything runs offline on this computer.")
@@ -535,7 +521,6 @@ class ConfigWindow(Adw.ApplicationWindow):
                       "start_at_login", on_change=self._on_autostart))
         page.add(g)
 
-    # ------------------------------------------------------ language manager
     def _language_name(self, code: str) -> str:
         try:
             name = (self.store.language_meta(code).get("name") or "").strip()
@@ -670,7 +655,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         if not active:
             active = ["en"]
         codes = self._available_language_codes()
-        # Enabled switches: show active languages and any language with data/meta.
         if hasattr(self, "lang_listbox"):
             self._clear_list(self.lang_listbox)
             self._lang_rows = {}
@@ -702,7 +686,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         finally:
             self._loading = False
 
-        # Installed languages rows + profile selector.
         if hasattr(self, "installed_langs_list"):
             self._clear_list(self.installed_langs_list)
             if not codes:
@@ -793,7 +776,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         if 0 <= sel < len(self._primary_values):
             code = self._primary_values[sel]
             if code != self.settings.get("primary_language"):
-                # primary first in the language list
                 langs = [code] + [c for c in self.settings.get("languages", []) if c != code]
 
                 def mut(s):
@@ -821,7 +803,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         except Exception:
             self.status_row.set_subtitle("On" if self.settings.get("enabled") else "Off")
 
-    # 2 ----------------------------------------------------------- Suggestions
     def _page_suggestions(self):
         page = self._make_page("suggestions")
         page.set_description("Independent switches for every kind of help while typing. Changes take effect immediately, in every application.")
@@ -854,7 +835,6 @@ class ConfigWindow(Adw.ApplicationWindow):
                          "autocorrect_threshold", 50, 99, 1, 0, getter=get_pct, setter=set_pct))
         page.add(g)
 
-    # 3 ------------------------------------------------------------ Appearance
     def _page_appearance(self):
         page = self._make_page("appearance")
         page.set_description("How the floating suggestion panel looks and where it appears. The preview below updates with your choices.")
@@ -909,7 +889,6 @@ class ConfigWindow(Adw.ApplicationWindow):
             return rgba
 
     def _on_suffix_style_changed(self, val):
-        """The colour picker only applies to the 'Grey text' suffix style."""
         try:
             active = val == "color"
             self.color_row.set_sensitive(active)
@@ -1002,7 +981,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         except Exception:
             pass
 
-    # 4 ------------------------------------------------------- Learning and privacy
     def _page_learning(self):
         page = self._make_page("learning")
         page.set_description("You decide what is remembered. Learning never stores raw conversations: only word, phrase and correction statistics with timestamps, so any recent window can be undone.")
@@ -1080,7 +1058,6 @@ class ConfigWindow(Adw.ApplicationWindow):
                       "This removes every learned word, phrase and correction preference, including imported training data. Personal dictionary entries and blocked words stay.",
                       "Reset", go)
 
-    # 5 ------------------------------------------------------ Personal dictionary
     def _page_dictionary(self):
         page = self._make_page("dictionary")
         page.set_description("Words you add here are always part of the vocabulary and are never autocorrected away. Blocked words are never suggested, corrected or learned.")
@@ -1189,7 +1166,6 @@ class ConfigWindow(Adw.ApplicationWindow):
 
     def _refresh_dictionary(self):
         lang = self._dict_lang()
-        # personal words
         self._clear_list(self.dict_list)
         words = sorted(self.store.manual_words(lang), key=str.lower)
         if not words:
@@ -1198,7 +1174,6 @@ class ConfigWindow(Adw.ApplicationWindow):
             self.dict_list.append(self._simple_item_row(
                 w, "", "Remove",
                 lambda _b, word=w, l=lang: self._dict_remove_word(l, word)))
-        # blocked words
         self._clear_list(self.block_list)
         blocked = sorted(self.store.blocked_set(lang))
         if not blocked:
@@ -1250,7 +1225,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._refresh_dictionary()
         self._refresh_after_data_change()
 
-    # 6 --------------------------------------------------------- Learned vocabulary
     def _page_vocabulary(self):
         page = self._make_page("vocabulary")
         page.set_description("Everything the assistant has learned or imported, with usage counts and last-used dates. Delete words, reset their statistics or block them permanently — per language.")
@@ -1482,7 +1456,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._refresh_after_data_change()
         self.toast(f"{'Blocked' if block else 'Deleted'} {len(sel)} word{'s' if len(sel) != 1 else ''}")
 
-    # 7 ------------------------------------------------------------- Training data
     def _page_training(self):
         page = self._make_page("training")
         page.set_description("Personalize the prediction engine with your own writing. Use the dataset assistant to create tailored training text with an AI assistant, then import the resulting .txt files — books, documentation, work notes or generated sample text. Importing is incremental and runs in the background.")
@@ -1854,7 +1827,6 @@ class ConfigWindow(Adw.ApplicationWindow):
             self.toast(f"Removed “{name}” and rolled back its learning")
         return False
 
-    # 8 ------------------------------------------------------------ Applications
     def _page_applications(self):
         page = self._make_page("applications")
         page.set_description("Decide where the assistant may help. Password and PIN fields are always protected and are never learned from, regardless of this list.")
@@ -1913,7 +1885,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._set_value("exclusions.apps", cur)
         self._refresh_app_list()
 
-    # 9 --------------------------------------------------------- Shortcuts
     def _page_shortcuts(self):
         page = self._make_page("shortcuts")
         page.set_description("Global shortcuts are handled by the input engine itself, so they work in every application on X11 and Wayland. They only consume the exact chords below; all other keys pass through unchanged.")
@@ -1948,7 +1919,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(cli_row)
         page.add(g)
 
-    # 10 ----------------------------------------------------------- Advanced
     def _page_advanced(self):
         page = self._make_page("advanced")
         page.set_description("Fine-tuning for power users. The defaults work well for most people.")
@@ -2064,8 +2034,6 @@ class ConfigWindow(Adw.ApplicationWindow):
         self._confirm("Replace your personal language model?",
                       "Importing a personal model replaces the current learned words, phrases, correction preferences, personal dictionary, blocked words and imported datasets.",
                       "Import", go)
-        # Note: choose() opens the file dialog after confirmation without showing
-        # the action until a file is picked; nothing is overwritten before that.
 
     def _reset_settings(self, _btn):
         def go():

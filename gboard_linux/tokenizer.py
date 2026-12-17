@@ -1,21 +1,3 @@
-"""Universal Unicode text normalization, grapheme and token segmentation.
-
-The tokenizer makes no language-specific assumptions:
-
-* text is NFC-normalized and apostrophe/hyphen variants are unified;
-* a *grapheme cluster* follows the extended-cluster behaviour of UAX #29
-  (base + combining/spacing marks, ZWJ sequences, variation selectors,
-  regional-indicator pairs, Indic virama conjuncts);
-* ``mode="word"`` groups runs of letters (Unicode categories L*) with their
-  marks and internal apostrophes/hyphens - suitable for space-delimited
-  orthographies and morphologically rich scripts;
-* ``mode="continuous"`` emits uncased letters (Han, Kana, Thai, Lao, Khmer,
-  Myanmar, ...) one grapheme at a time while still keeping cased-letter runs
-  (Latin, Cyrillic, Greek, ...) together - suitable for writing systems that
-  do not put spaces between words and for mixed-script text;
-* cased/uncased, spacing and sentence punctuation decisions come from Unicode
-  character properties, never from a hardcoded alphabet or vocabulary.
-"""
 from __future__ import annotations
 
 import re
@@ -23,17 +5,15 @@ import unicodedata
 from functools import lru_cache
 
 APOSTROPHES = "'’‘`´ʼ"
-HYPHENS = "-‐‑"  # word-internal hyphens; dashes (en/em/minus) stay punctuation
+HYPHENS = "-‐‑"
 CONNECTORS = APOSTROPHES + HYPHENS
 _PUNCT_MAP = {ord(c): "'" for c in APOSTROPHES if c != "'"}
 _PUNCT_MAP.update({ord(c): "-" for c in HYPHENS if c != "-"})
 SENTENCE_END = ".!?…؟۔।॥。！？"
-# Generic Unicode punctuation that terminates/closes a token or clause.
 BOUNDARY_PUNCT = set(",.;:!?)]}\\\"'…،؛؟۔।॥。！？；：、）】」』》〉”’")
 OPENING_PUNCT = set("\"'([{‘“«¡¿（【「『《〈")
 CLOSING_PUNCT = set("\"')]}’”»）】」』》〉")
 
-# Kept for compatibility with callers/tests that only need a word regex.
 WORD_RE = re.compile(
     r"[^\W\d_](?:[^\W\d_]|[%s])*" % re.escape(CONNECTORS), re.UNICODE)
 _PARTIAL_RE = re.compile(r"[^\W\d_](?:[^\W\d_]|[%s])*$" % re.escape(CONNECTORS), re.UNICODE)
@@ -50,7 +30,6 @@ def normalize_apostrophes(text: str) -> str:
 
 
 def normalize_text(text: str) -> str:
-    """NFC-normalize text and unify apostrophe/hyphen variants."""
     if text.isascii():
         return text
     text = unicodedata.normalize("NFC", text)
@@ -71,19 +50,16 @@ def strip_accents(text: str) -> str:
 
 
 def deaccent_key(word: str) -> str:
-    """Lower-case, accent-free key used for generic variant lookup."""
     return fold_key(word)
 
 
 @lru_cache(maxsize=131072)
 def fold_key(word: str) -> str:
-    """Generic diacritic-insensitive key (Unicode decomposition, any script)."""
     return strip_accents(normalize_word(word))
 
 
 @lru_cache(maxsize=131072)
 def compact_key(word: str) -> str:
-    """Diacritic- and connector-insensitive key for spelling variants."""
     folded = fold_key(word)
     for ch in CONNECTORS:
         if ch in folded:
@@ -109,7 +85,6 @@ def _ends_virama(cluster: str) -> bool:
 
 
 def graphemes(text: str) -> list[str]:
-    """Split text into extended grapheme clusters (UAX #29-style)."""
     if not text:
         return []
     if text.isascii():
@@ -123,13 +98,11 @@ def graphemes(text: str) -> list[str]:
         cat = unicodedata.category(ch)
         prev = out[-1]
         cp = ord(ch)
-        # Marks, joiners, variation selectors and modifiers extend the cluster.
         if cat in ("Mn", "Mc", "Me", "Cf", "Sk") or cp in _VARIATION or ch == _ZWJ or prev.endswith(_ZWJ):
             out[-1] = prev + ch
         elif _is_regional(ch) and len(prev) == 1 and _is_regional(prev):
             out[-1] = prev + ch
         elif _ends_virama(prev) and cat.startswith("L"):
-            # Indic/other virama conjuncts stay one user-perceived character.
             out[-1] = prev + ch
         else:
             out.append(ch)
@@ -211,8 +184,6 @@ def _yield_continuous_mode(gs: list[str]):
             continue
         base = g[0]
         if is_cased(base):
-            # Keep cased-script runs (Latin, Cyrillic, Greek, ...) as words;
-            # this makes mixed-script text such as Chinese + English work.
             buf = g
             cap = base.isupper()
             i += 1
@@ -231,7 +202,6 @@ def _yield_continuous_mode(gs: list[str]):
                     break
             yield normalize_word(buf), cap
         else:
-            # Uncased letter (Han, Kana, Thai, ...): one grapheme per token.
             yield normalize_word(g), base.isupper()
             i += 1
 
@@ -241,15 +211,8 @@ _ASCII_TRAIL_TOKEN_RE = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*$")
 
 
 def tokenize(text: str, mode: str = "word"):
-    """Yield ``(normalised_unit, was_capitalised)`` tuples from arbitrary text.
-
-    ``mode`` is ``"word"`` (default, space-delimited/morphological words) or
-    ``"continuous"`` (grapheme tokens for uncased scripts without spaces).
-    """
     text = normalize_text(text)
     if mode == "word" and text.isascii():
-        # Fast path: ASCII-only word text (the common case for large English
-        # corpora) uses a C-level regex and avoids per-character Unicode work.
         for m in _ASCII_WORD_TOKEN_RE.finditer(text):
             w = m.group(0)
             if len(w) <= 64:
@@ -264,22 +227,14 @@ def tokenize(text: str, mode: str = "word"):
 
 
 def split_words_prefix(text: str, max_words: int = 4, mode: str = "word"):
-    """Return (last tokens before the cursor, ends_with_space).
-
-    The surrounding-text API gives everything before the caret, possibly in the
-    middle of a word.  The trailing partial cased/Latin word (if any) is
-    dropped when the text does not end in whitespace; in continuous mode a
-    final uncased grapheme token is genuine context and is retained.
-    """
     text = normalize_text(text)
     ends_space = bool(text) and text[-1].isspace()
     if not ends_space:
         gs = graphemes(text)
         if gs and is_letter(gs[-1][0]):
             if mode == "continuous" and not is_cased(gs[-1][0]):
-                pass  # a committed uncased grapheme token
+                pass
             else:
-                # Drop the trailing cased word fragment being typed.
                 m = _PARTIAL_RE.search(text)
                 if m and m.group(0):
                     frag = m.group(0)
@@ -293,7 +248,6 @@ def split_words_prefix(text: str, max_words: int = 4, mode: str = "word"):
 
 
 def char_ngrams(word: str):
-    """Yield (n, ngram) grapheme character n-grams of a boundary-padded word."""
     gs = graphemes(normalize_word(word))
     padded = ["^", "^"] + gs + ["$", "$"]
     for i, ch in enumerate(padded):
@@ -305,13 +259,11 @@ def char_ngrams(word: str):
 
 
 def trailing_token_len(text: str, mode: str = "word") -> int:
-    """Number of characters in the trailing letter/connector token."""
     if not text:
         return 0
     if text.isascii() and mode != "continuous":
         m = _ASCII_TRAIL_TOKEN_RE.search(text)
         return len(m.group(0)) if m else 0
-    # Only the trailing token can be in flight; bound the Unicode scan.
     tail = text[-256:]
     gs = graphemes(tail)
     if not gs:
@@ -344,28 +296,15 @@ def last_token(text: str, mode: str = "word") -> str:
 
 
 def detect_continuous(text: str) -> bool:
-    """Heuristically decide whether a text sample lacks spaces between words.
-
-    This is intended for initial corpus profiling only; after import the
-    decision is persisted with the language's learned style statistics and
-    can be overridden by the user.  It uses whitespace/chunk length
-    distributions, not language names.
-    """
     sample = text[:120000]
     if not sample.strip():
         return False
     gs = graphemes(sample)
     letters = sum(1 for g in gs if g and is_letter(g[0]))
-    # Newlines separate sentences/paragraphs, not words inside a writing
-    # system; only horizontal spacing indicates space-delimited words.
     spaces = sum(1 for ch in sample if ch in " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
     chunks = [c for c in re.split(r"\s+", sample) if any(ch.isalpha() for ch in c)]
     cased = sum(1 for g in gs if g and is_letter(g[0]) and is_cased(g[0]))
     if len(chunks) < 15 or letters < 200:
-        # Small corpora: decide from script case + spacing ratios instead of
-        # requiring many chunks.  Uncased scripts with no/low horizontal
-        # spacing are continuous; spaced uncased scripts (Arabic, Devanagari,
-        # Korean, ...) keep word mode via their spacing ratio.
         if letters < 10:
             return False
         if cased == 0 and spaces == 0:

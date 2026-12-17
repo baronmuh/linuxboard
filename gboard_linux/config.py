@@ -1,4 +1,3 @@
-"""User settings: JSON file, atomic writes, defaults and validation."""
 from __future__ import annotations
 
 import copy
@@ -31,10 +30,10 @@ DEFAULTS: dict[str, Any] = {
     "max_suggestions": 5,
     "autocorrect_threshold": 0.72,
     "panel": {
-        "mode": "auto",                # auto (custom overlay on X11, native IBus on Wayland) | custom | native
-        "position": "above",           # above | below (custom panel; native IBus panel decides on Wayland)
-        "size": "normal",              # compact | normal | large
-        "suffix_style": "underline",   # underline | double | low | color
+        "mode": "auto",
+        "position": "above",
+        "size": "normal",
+        "suffix_style": "underline",
         "suffix_color": "#7a7a7a",
         "show_predictions_after_space": True,
         "min_confidence": 0.0,
@@ -45,11 +44,11 @@ DEFAULTS: dict[str, Any] = {
         "learn_context": True,
         "learn_corrections": True,
         "learn_style": True,
-        "history_days": 30,            # 0 = keep rollback history forever
+        "history_days": 30,
         "import_weight": 1.0,
     },
     "exclusions": {
-        "mode": "blacklist",           # blacklist = everything except apps; whitelist = only apps
+        "mode": "blacklist",
         "apps": [
             "gnome-terminal", "org.gnome.Terminal", "konsole", "org.kde.konsole",
             "xterm", "kitty", "alacritty", "wezterm", "org.wezfurlong.wezterm",
@@ -57,7 +56,7 @@ DEFAULTS: dict[str, Any] = {
             "VSCodium", "jetbrains-idea", "jetbrains-pycharm", "nvim", "vim",
             "emacs", "org.gnome.TextEditor", "gedit", "kate", "sublime_text",
         ],
-        "exclude_terminals": True,     # IBus content purpose TERMINAL
+        "exclude_terminals": True,
     },
     "shortcuts": {
         "toggle": "<Control><Alt>g",
@@ -74,7 +73,6 @@ DEFAULTS: dict[str, Any] = {
     "tray": {"enabled": True},
 }
 
-# Keys that must be booleans / numbers / lists for validation
 _BOOL_KEYS = {
     "enabled", "private_mode", "start_at_login", "autocomplete",
     "accept_completion_on_space", "inline_completion", "autocorrect",
@@ -88,7 +86,6 @@ _FALSE_STRINGS = {"false", "0", "no", "off", ""}
 
 
 def _as_bool(value: Any, default: bool) -> bool:
-    """Coerce hand-edited JSON values without treating the string "false" as True."""
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
@@ -127,7 +124,6 @@ def _as_float(value: Any, default: float, lo: float, hi: float) -> float:
 
 
 def _section(raw: dict, key: str) -> dict:
-    """Return a copy of the nested settings dict or the defaults for it."""
     value = raw.get(key)
     if not isinstance(value, dict):
         return copy.deepcopy(DEFAULTS[key])
@@ -145,7 +141,6 @@ def deep_merge(base: dict, override: dict) -> dict:
 
 
 def normalize_lang_code(code: Any) -> str | None:
-    """Normalize a BCP-47-like language tag; return None when invalid."""
     if not isinstance(code, str):
         return None
     c = code.strip().lower().replace("_", "-")
@@ -155,8 +150,6 @@ def normalize_lang_code(code: Any) -> str | None:
 def validate(raw: Any) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     s = copy.deepcopy(DEFAULTS)
-    # Preserve unknown top-level keys for forward compatibility, but only merge
-    # known sections when they are actually dictionaries.
     for key, value in raw.items():
         if key in DEFAULTS:
             continue
@@ -256,8 +249,6 @@ def load_settings(path: Path | None = None) -> dict:
     try:
         return validate(raw)
     except Exception:
-        # Validation is intentionally total, but a malformed file must never
-        # prevent the engine or configuration app from starting.
         return validate({})
 
 
@@ -286,8 +277,6 @@ def save_settings(settings: dict, path: Path | None = None) -> dict:
 
 
 def update_settings(mutator: Callable[[dict], Any], path: Path | None = None) -> dict:
-    """Read-modify-write under an advisory lock so concurrent writers do not
-    lose each other's toggles (config app vs. tray/global shortcut)."""
     p = path or paths.settings_path()
     lock = p.parent / (p.name + ".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -321,7 +310,6 @@ def set_dotted(d: dict, key: str, value: Any) -> None:
 
 
 class SettingsCache:
-    """Cheap mtime-based cache for hot paths such as the IME engine."""
 
     def __init__(self, path: Path | None = None):
         self.path = path or paths.settings_path()

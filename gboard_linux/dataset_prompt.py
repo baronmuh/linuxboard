@@ -1,25 +1,5 @@
-"""Prompt builder for personalized pretraining datasets (any language).
-
-The prompt mirrors how the engine actually learns and adapts to the selected
-language profile:
-
-* word frequencies and pooled 2–4-token context statistics (n-grams);
-* a character/grapheme n-gram spelling model;
-* learned casing/diacritic statistics (when the script has case);
-* skip-gram associations and correction preferences;
-* grapheme-cluster tokens for writing systems that do not separate words by
-  spaces (Han/Kana/Thai/Lao/Khmer/Myanmar/etc.).
-
-The generated interview and writing brief changes with the language's script,
-direction, spacing and casing properties instead of merely replacing a
-language name in an English-oriented template.  For large budgets it asks for
-several coherent, non-repeating batches that can be concatenated into one
-UTF-8 ``.txt`` file.
-"""
 from __future__ import annotations
 
-# Compatibility labels used by old code/tests; arbitrary languages use their
-# configured display name or the language tag itself.
 LANGUAGE_NAMES = {
     "en": "English",
     "fr": "French",
@@ -34,7 +14,6 @@ SIZE_PRESETS = (
 
 
 def size_details(words: int) -> tuple[int, int]:
-    """Return estimated (kilobytes, token-equivalents) for a word budget."""
     words = max(500, int(words))
     approx_bytes = words * 6
     approx_tokens = int(words * 1.3)
@@ -47,7 +26,6 @@ def _language_label(lang: str, name: str = "") -> str:
 
 def _profile_lines(lang: str, name: str, script: str, direction: str,
                    spaced: object, cased: object, dialect: str) -> str:
-    """Language-adaptive writing-system brief (no hardcoded language list)."""
     label = _language_label(lang, name)
     lines: list[str] = []
     lines.append(f"- Target language: {label} ({lang}). Write ALL generated training material in {label}, "
@@ -111,7 +89,6 @@ def build_prompt(lang: str = "en", target_words: int = 15000,
                  script: str = "", direction: str = "auto",
                  spaced: object = "auto", cased: object = "auto",
                  dialect: str = "", batch_words: int = 2500) -> str:
-    """Build a ready-to-copy, language-adaptive prompt for training text."""
     lang = (lang or "en").strip().lower()
     language = _language_label(lang, name)
     words = int(target_words)

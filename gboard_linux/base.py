@@ -1,4 +1,3 @@
-"""Read-only base language models (bundled dictionaries + n-grams)."""
 from __future__ import annotations
 
 import bisect
@@ -7,11 +6,9 @@ import sqlite3
 from pathlib import Path
 
 from . import paths
-from .tokenizer import deaccent_key
 
 
 class EmptyBaseModel:
-    """Read-only empty base model for user-created languages with no bundled data."""
 
     def __init__(self, lang: str):
         self.lang = lang
@@ -85,7 +82,6 @@ class BaseModel:
             self.words[word] = (float(freq), float(caps), int(corpus))
             self.total_freq += float(freq)
 
-    # ----------------------------------------------------------- dictionary
     def word_info(self, word: str):
         return self.words.get(word)
 
@@ -93,7 +89,6 @@ class BaseModel:
         return word in self.words
 
     def canonical_case(self, word: str) -> bool:
-        """True when the base corpus consistently capitalises this word (I, Paris…)."""
         info = self.words.get(word)
         if not info:
             return False
@@ -101,14 +96,12 @@ class BaseModel:
         return corpus >= 6 and caps >= 4 and (caps / max(1, corpus)) >= 0.9
 
     def prepare(self):
-        """Build lookup indexes up front so the first keystroke is not delayed."""
         if self._sorted is None:
             self._build_sorted()
         self.alphabet()
         self._load_char_model()
 
     def alphabet(self) -> str:
-        """Character inventory learned from the lexicon (no hardcoded alphabets)."""
         if self._alphabet is None:
             chars = []
             try:
@@ -127,7 +120,6 @@ class BaseModel:
         return self._alphabet
 
     def alias_variants(self, kind: int, key: str, limit: int = 24) -> list[tuple[str, float, float, int]]:
-        """Lexicon words reachable by a generic folded (0) or compact (1) key."""
         try:
             rows = self.con.execute(
                 "SELECT a.word, w.freq, w.caps, w.corpus FROM aliases a JOIN words w ON w.word=a.word "
@@ -167,9 +159,6 @@ class BaseModel:
                 self._char_prefix[n][pref] = self._char_prefix[n].get(pref, 0.0) + c
 
     def spelling_logprob(self, word: str) -> float:
-        """Average character log-probability under a smoothed trigram model
-        trained on the lexicon.  Used to rank spelling candidates of any
-        language by learned orthographic plausibility."""
         self._load_char_model()
         if not self._char or not self._char.get(1):
             return 0.0
@@ -221,7 +210,6 @@ class BaseModel:
         out.sort(key=lambda x: x[1], reverse=True)
         return out[:limit]
 
-    # -------------------------------------------------------------- n-grams
     def ngram_counts(self, ord_: int, ctx: str, limit: int = 40) -> list[tuple[str, float]]:
         rows = self.con.execute(
             "SELECT word, count FROM ngrams WHERE ord=? AND ctx=? ORDER BY count DESC LIMIT ?",
@@ -233,7 +221,6 @@ class BaseModel:
         return float(r[0]) if r else 0.0
 
     def ngram_context(self, ord_: int, ctx: str, limit: int = 48):
-        """Return ([(word, count)...], total) for a context in one query."""
         rows = self.con.execute(
             "SELECT word, count, SUM(count) OVER () AS total FROM ngrams "
             "WHERE ord=? AND ctx=? ORDER BY count DESC LIMIT ?",

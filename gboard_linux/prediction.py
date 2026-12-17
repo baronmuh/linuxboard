@@ -1,22 +1,7 @@
-"""Statistically learned prediction and correction engine.
-
-All linguistic decisions are derived from data: the bundled base model learns
-word frequencies, n-gram probabilities, casing statistics, a character n-gram
-spelling model and generic folded/compact lexical aliases; the personal model
-learns the same kinds of statistics from imports and everyday typing and adds
-reversible accepted/rejected correction preferences.
-
-No word-specific corrections, language-specific accent exceptions or
-capitalisation rules are encoded here.  Accent restoration, contraction
-restoration, spelling correction and learned casing all follow from generic
-candidate generation (learned alphabet edits + folded/compact aliases) ranked
-by a smoothed mixture language model with a no-change hypothesis.
-"""
 from __future__ import annotations
 
 import math
 import time
-import unicodedata
 from collections import defaultdict
 from typing import Any
 
@@ -25,11 +10,9 @@ from .store import PersonalStore
 from .tokenizer import (compact_key, fold_key, strip_accents, graphemes,
                         is_letter, is_mark, CONNECTORS)
 
-# Statistical smoothing / decoding hyper-parameters (generic, language-neutral).
 ORDER_PRIOR = 1.0
 IMPORT_PRIOR = 1.0
 ORDER_SMOOTH_K = 4.0
-UNIGRAM_PRIOR = 1500.0
 RECENCY_BOOST = 0.5
 ASSOC_WEIGHT = 0.1
 EDIT_WEIGHT = 0.9
@@ -69,7 +52,6 @@ class PredictionEngine:
         self._data_version = -1
         self._sig = None
         self._last_settings: dict | None = None
-        # Stable generation number used in cache keys. External writers bump
         # PRAGMA data_version for every batch; coalesce those invalidations.
         self._cache_version = 0
         self._pending_external = False
@@ -77,7 +59,6 @@ class PredictionEngine:
         self._last_external_apply = 0.0
         self._external_grace_s = 2.0
 
-    # ------------------------------------------------------------- lifecycle
     def base(self, lang: str) -> BaseModel | EmptyBaseModel:
         b = self.bases.get(lang)
         if b is None:
@@ -88,8 +69,6 @@ class PredictionEngine:
                 else:
                     b = BaseModel(lang)
             except FileNotFoundError:
-                # User-created languages have no bundled dictionary: all
-                # vocabulary and context statistics come from imports/typing.
                 b = EmptyBaseModel(lang)
             self.bases[lang] = b
         return b
@@ -142,7 +121,6 @@ class PredictionEngine:
         self._cache_version += 1
 
     def sync(self, settings: dict) -> None:
-        """Drop caches when settings changed or another process wrote the DB."""
         sig = self._settings_signature(settings)
         if sig != self._sig:
             self.invalidate()
@@ -180,7 +158,6 @@ class PredictionEngine:
             l.get("import_weight"), p.get("min_confidence"),
         )
 
-    # --------------------------------------------------------------- weights
     def _base_weight(self, settings: dict) -> float:
         return float(settings.get("advanced", {}).get("base_weight", 1.0))
 
@@ -211,8 +188,6 @@ class PredictionEngine:
         return 1.0 + RECENCY_BOOST * math.exp(-age_days / half)
 
     def _case_probability(self, lang: str, word: str, settings: dict | None = None) -> tuple[float, float]:
-        """Posterior probability that ``word`` is written capitalised, learned
-        from base corpus statistics and personal/imported observations."""
         w = word.lower()
         key = (lang, w, self._cache_version)
         cached = self._case_cache.get(key)
@@ -269,7 +244,6 @@ class PredictionEngine:
     def has_accent(word: str) -> bool:
         return strip_accents(word) != word
 
-    # ------------------------------------------------------- language scoring
     def _lang_votes(self, context_words: list[str], langs: list[str]) -> dict[str, float]:
         votes: dict[str, float] = defaultdict(float)
         for i, w in enumerate(reversed(context_words[-4:])):
@@ -310,8 +284,6 @@ class PredictionEngine:
                 score += 1.0 + (min(5.0, math.log1p(info[0]) / 2.0) if corpus > 0 else 0.1)
             imp, learn = self.store.word_counts(lang, w)
             if imp + learn > 0:
-                # Personal/imported lexicon evidence must be able to identify
-                # a language on its own when no bundled dictionary exists.
                 score += 0.55 + 0.45 * min(1.0, math.log1p(imp + learn) / 4.0)
             scores[lang] = score
         best = max(scores, key=scores.get)
@@ -320,7 +292,6 @@ class PredictionEngine:
             return best
         return self.context_lang(context_words, langs, primary)
 
-    # -------------------------------------------------------------- unigrams
     def _personal_counts(self, lang: str, word: str) -> tuple[int, int, int]:
         key = (lang, word, self._cache_version)
         cached = self._counts_cache.get(key)
@@ -412,24 +383,12 @@ class PredictionEngine:
             self._top_uni_cache.clear()
         return out
 
-    # ---------------------------------------------------- contextual LM core
     def _ctx_for_next(self, context: list[str], k: int) -> list[str]:
         if len(context) >= k:
             return context[-k:]
         return ["<s>"] * (k - len(context)) + context
 
     def _ctx_source_data(self, lang: str, ctx_list: list[str], ord_: int, settings: dict):
-        """Return the pooled count distribution for an n-gram context.
-
-        Base, imported and everyday-typed counts are combined as a Bayesian
-        count mixture: each evidence source contributes its configured weight
-        times its effective count mass.  Imported/typed counts are recency
-        weighted.  This lets a rich corpus shift the distribution strongly
-        while a single typed observation adapts gently instead of overriding
-        the base model.  Returned value: (sources, weight_sum, total_eff,
-        unique_eff) with one pooled source, in the shape used by the context
-        model.
-        """
         ctx = " ".join(ctx_list)
         key = (lang, ord_, ctx, self._cache_version)
         cached = self._ctx_cache.get(key)
@@ -527,14 +486,9 @@ class PredictionEngine:
         return max(p, 1e-12)
 
     def _next_prob(self, lang: str, word: str, context: list[str], settings: dict) -> float:
-        """Smoothed contextual probability P(word | context) with recursive
-        Witten-Bell style interpolation across n-gram orders and unigram
-        backoff, mixing base/import/personal sources."""
         return self._next_prob_model(lang, word, self._context_model(lang, context, settings), settings)
 
     def _context_boost(self, lang: str, word: str, context: list[str], settings: dict) -> float:
-        """Pointwise mutual information between the word and its context under
-        the learned language model (0 when there is no context)."""
         if not context:
             return 0.0
         key = (lang, word, tuple(context[-4:]), self._cache_version)
@@ -550,7 +504,6 @@ class PredictionEngine:
             self._boost_cache.clear()
         return val
 
-    # ------------------------------------------------------------ completion
     def _depth(self, settings: dict) -> int:
         try:
             return max(8, min(400, int(settings.get("advanced", {}).get("max_candidates", 48))))
@@ -589,9 +542,6 @@ class PredictionEngine:
                 merged[w] = {"word": w, "lang": lang, "score": freq * bw, "base": freq, "personal": 0.0}
             manual = self.store.manual_set(lang)
             pwords = self.store.prefix_words(lang, prefix, depth)
-            # Base-only candidates have zero personal counts; populate the
-            # count cache directly from the prefix query instead of issuing
-            # another round of per-word queries for context ranking.
             for ent in merged.values():
                 self._counts_cache[(lang, ent["word"], self._cache_version)] = (0, 0, 0)
             for w, imp, learn, last in pwords:
@@ -610,8 +560,6 @@ class PredictionEngine:
             for ent in items:
                 ent["rank_score"] = math.log1p(max(0.0, ent["score"]))
             if context:
-                # Context PMI can only promote a candidate among the strongest
-                # prefix matches; scoring a bounded top slice keeps typing fast.
                 items.sort(key=lambda e: e["rank_score"], reverse=True)
                 for ent in items[:16]:
                     boost = self._context_boost(lang, ent["word"], context, settings)
@@ -643,8 +591,6 @@ class PredictionEngine:
         return [dict(c) for c in out[:limit]]
 
     def typed_word_score(self, buffer: str, langs: list[str], settings: dict) -> float:
-        """Frequency score of the exact typed word, used to avoid overriding
-        valid complete words with speculative completions."""
         w = buffer.lower()
         bw = self._base_weight(settings)
         best = 0.0
@@ -661,8 +607,6 @@ class PredictionEngine:
         return best
 
     def typed_is_real_word(self, buffer: str, langs: list[str]) -> bool:
-        """True when the exact buffer is a genuine vocabulary word (attested in
-        the base corpus, learned, imported or manually added)."""
         w = buffer.lower()
         for lang in langs:
             b = self.base(lang)
@@ -670,9 +614,6 @@ class PredictionEngine:
             if info and info[2] > 0:
                 return True
             imp, learn = self.store.word_counts(lang, w)
-            # With a base lexicon, a single personal occurrence may be a typo;
-            # for import-only languages the personal corpus is the lexicon, so
-            # one observed occurrence already attests the word.
             min_count = 2 if getattr(b, "total_freq", 0.0) > 0 else 1
             if imp + learn >= min_count:
                 return True
@@ -680,7 +621,6 @@ class PredictionEngine:
                 return True
         return False
 
-    # ----------------------------------------------------------- next words
     def next_words(self, context: list[str], langs: list[str], settings: dict,
                    sentence_start: bool = False, limit: int = 8,
                    primary: str = "en") -> list[dict]:
@@ -725,9 +665,6 @@ class PredictionEngine:
                 ent = all_scores.get(w)
                 if ent is None or score > ent["score"]:
                     all_scores[w] = {"word": w, "lang": lang, "score": score}
-            # Skip-gram association model (word two positions back): a learned
-            # lower-order context statistic that generalizes to unseen exact
-            # n-grams, especially from imported domain text.
             if len(context) >= 2 and (iw or pb):
                 rows_a = self.store.associations_after(lang, context[-2], max(10, min(60, self._depth(settings))))
                 scored_a = []
@@ -761,15 +698,12 @@ class PredictionEngine:
             self._next_cache.clear()
         return [dict(c) for c in out[:limit]]
 
-    # ----------------------------------------------------------- corrections
     @staticmethod
     def _correction_word_like(word: str) -> bool:
-        """Letters/marks plus internal connectors (generic for any script)."""
         return bool(word) and any(is_letter(ch) for ch in word) and all(
             is_letter(ch) or is_mark(ch) or ch in CONNECTORS for ch in word)
 
     def _alphabet(self, lang: str) -> str:
-        """Character/grapheme inventory from the base lexicon and personal words."""
         key = (lang, self._cache_version)
         cached = self._alphabet_cache.get(key)
         if cached is not None:
@@ -793,12 +727,6 @@ class PredictionEngine:
         return alpha
 
     def _personal_spell_model(self, lang: str):
-        """Smoothed character 1-3-gram model built from learned vocabulary.
-
-        Used when no bundled base model exists for a user-created language.
-        Cached by the number of distinct learned words so frequent updates to
-        existing word counts do not rebuild it on every keystroke.
-        """
         try:
             row = self.store.con.execute(
                 "SELECT COUNT(*) AS n FROM words WHERE lang=? AND (import_count+learn_count)>0",
@@ -867,8 +795,6 @@ class PredictionEngine:
         return lp / max(1, n)
 
     def _edits1(self, word: str, lang: str) -> dict[str, float]:
-        """Generate strings within one generic grapheme edit of ``word`` using
-        the alphabet learned from base + personal vocabularies."""
         alpha = list(dict.fromkeys(graphemes(self._alphabet(lang))))
         units = graphemes(word)
         out: dict[str, float] = {}
@@ -883,20 +809,20 @@ class PredictionEngine:
         n = len(units)
         for i in range(n):
             a, b = units[:i], units[i + 1:]
-            add("".join(a + b), 0.85)  # deletion (typed an extra grapheme)
+            add("".join(a + b), 0.85)
             if i + 1 < n and units[i] != units[i + 1]:
                 swapped = units[:i] + [units[i + 1], units[i]] + units[i + 2:]
-                add("".join(swapped), 0.7)  # transposition
+                add("".join(swapped), 0.7)
             for c in alpha:
                 if c == units[i]:
                     continue
-                add("".join(a + [c] + b), 1.0)  # substitution
+                add("".join(a + [c] + b), 1.0)
         for i in range(n + 1):
             a, b = units[:i], units[i:]
             for c in alpha:
                 if i < n and c == units[i]:
                     continue
-                add("".join(a + [c] + b), 0.9)  # insertion (missing grapheme)
+                add("".join(a + [c] + b), 0.9)
         return out
 
     def _word_base_score(self, lang: str, word: str, settings: dict, now: float,
@@ -919,7 +845,6 @@ class PredictionEngine:
 
     def _collect_correction_candidates(self, typed: str, langs: list[str], settings: dict,
                                        context: list[str], ctx_lang: str, sentence_start: bool):
-        """Return (pool, keep_best) where pool is {word: candidate-dict}."""
         ac_on = bool(settings.get("accent_correction", True))
         tc_on = bool(settings.get("typo_correction", True))
         pool: dict[str, dict] = {}
@@ -955,7 +880,6 @@ class PredictionEngine:
                 if prev is None or cost < prev["cost"]:
                     cands[w] = {"cost": float(cost), "why": why, "cap_prob": cap_prob}
 
-            # Generic folded/compact lexicon aliases (any language).
             if ac_on or tc_on:
                 variant_cost = VALID_VARIANT_COST if exists else VARIANT_COST
                 seen_alias = set()
@@ -974,9 +898,6 @@ class PredictionEngine:
                         elif tc_on:
                             add_cand(w, variant_cost + 0.1, "contraction")
 
-            # Generic single-edit spelling candidates.  Valid words are treated
-            # as intentional choices; only unknown/misspelled forms generate
-            # typo candidates (plus generic variants/casing above).
             if tc_on and not exists:
                 for w, cost in self._edits1(typed, lang).items():
                     if w == typed:
@@ -991,8 +912,6 @@ class PredictionEngine:
                     else:
                         add_cand(w, cost, "typo")
 
-            # Learned casing: any word with sufficient observed capitalisation
-            # gets a case-restoration candidate; no word-specific rules.
             if typed == typed.lower() and self._correction_word_like(typed):
                 cap_prob, cap_ev = self._case_probability(lang, typed, settings)
                 if cap_ev >= CAP_MIN_EVIDENCE and cap_prob >= CAP_MIN_PROB:
@@ -1040,13 +959,9 @@ class PredictionEngine:
                                "cost": float(meta["cost"]), "why": meta["why"],
                                "freq": float(freq), "bias": float(bias),
                                "accepted": acc, "rejected": rej, "base": bool(info)})
-            # Context PMI is relatively expensive; refine only the strongest
-            # candidates by prior/channel score.
             prelim.sort(key=lambda c: c["score"], reverse=True)
             for ent in prelim[:12]:
                 if context:
-                    # Context support only promotes; unfamiliar/domain context
-                    # must not penalise an otherwise strong spelling correction.
                     boost = max(0.0, min(4.0, self._context_boost(lang, ent["word"], context, settings)))
                     ent["score"] += CONTEXT_WEIGHT * boost
                 prev = pool.get(ent["word"])
@@ -1059,8 +974,6 @@ class PredictionEngine:
         typed = buffer.lower()
         if not typed or not self._correction_word_like(typed):
             return []
-        # Single-grapheme buffers are only considered when they are attested
-        # vocabulary; otherwise one-keystroke input should never be "corrected".
         if len(graphemes(typed)) < 2 and not any(self.typed_is_real_word(typed, [l]) for l in langs):
             return []
         if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
@@ -1084,12 +997,6 @@ class PredictionEngine:
         if keep_best is not None:
             keep_mass = math.exp(max(-30.0, keep_best["score"] - maxs))
         else:
-            # Unseen/unknown input competes with an OOV floor derived from the
-            # same log-evidence scale as the correction scores: plausible rare
-            # lexicon words cannot trigger confident replacement.  Import-only
-            # languages have a sparser vocabulary (and no base lexicon), so an
-            # unseen word is more likely a genuine held-out word; raise the
-            # floor accordingly to keep false corrections low.
             has_base = any(getattr(self.base(l), "total_freq", 0.0) > 0 for l in langs)
             oov_floor = OOV_KEEP_SCORE if has_base else OOV_KEEP_SCORE_NO_BASE
             keep_mass = math.exp(max(-30.0, oov_floor - maxs))
@@ -1114,10 +1021,8 @@ class PredictionEngine:
             self._correction_cache.clear()
         return [dict(c) for c in out[:limit]]
 
-    # -------------------------------------------------------------- combined
     def suggest(self, buffer: str, context: list[str], sentence_start: bool, settings: dict,
                 primary: str = "en") -> dict:
-        """Return the full candidate set and the active automatic choices."""
         self.sync(settings)
         langs = list(settings.get("languages", ["en"])) or ["en"]
         maxs = int(settings.get("max_suggestions", 5))

@@ -1,17 +1,3 @@
-"""Lightweight floating suggestion panel for X11 desktops.
-
-Rendered by GTK 3 as an override-redirect popup window (no frame, never takes
-focus, does not appear in the task switcher).  The engine positions it using
-the caret rectangle reported through IBus' SetCursorLocation call.  On Wayland
-an application cannot position arbitrary surfaces at the caret, so the engine
-uses the native IBus candidate popup there instead; this class is only loaded
-on X11.
-
-Configuration (settings["panel"]):
-    mode        auto | custom | native     (auto = custom on X11)
-    size        compact | normal | large
-    position    above | below              (default above the cursor)
-"""
 from __future__ import annotations
 
 import gi
@@ -80,7 +66,6 @@ class SuggestionPanel:
         self.win.hide()
         self.last_geometry = (0, 0, 0, 0)
 
-    # ------------------------------------------------------------------ CSS
     def _install_css(self):
         if self._css_installed:
             return
@@ -95,7 +80,6 @@ class SuggestionPanel:
         except Exception:
             pass
 
-    # -------------------------------------------------------------- geometry
     def _screen_geometry(self, x, y):
         try:
             display = Gdk.Display.get_default()
@@ -106,9 +90,7 @@ class SuggestionPanel:
             screen = Gdk.Screen.get_default()
             return 0, 0, screen.get_width(), screen.get_height(), 1
 
-    # ---------------------------------------------------------------- update
     def update(self, ui: dict, settings: dict, cursor_rect, force_hide: bool = False):
-        """Show/move the panel to reflect ``ui``.  Called from the engine."""
         if self._closed:
             return
         cands = ui.get("candidates", []) if ui.get("lookup_visible") and not force_hide else []
@@ -141,7 +123,6 @@ class SuggestionPanel:
                 self.box.pack_start(btn, False, False, 0)
                 self._buttons.append(btn)
             self._candidates_sig = sig
-        # selection highlight
         for i, btn in enumerate(self._buttons):
             ctx = btn.get_style_context()
             if i == selected:
@@ -152,7 +133,6 @@ class SuggestionPanel:
             self.win.show_all()
         except Exception:
             pass
-        # natural size
         try:
             min_size, nat_size = self.box.get_preferred_size()
             w, h = nat_size.width, nat_size.height
@@ -174,7 +154,6 @@ class SuggestionPanel:
             y = cy + max(ch, 16) + gap
             if y + h > my + mh - 2:
                 y = cy - h - gap
-        # keep inside the monitor and prefer aligning the left edge to the caret
         if x + w > mx + mw - 4:
             x = mx + mw - w - 4
         if x < mx + 4:
@@ -210,7 +189,6 @@ class SuggestionPanel:
         self._candidates_sig = None
 
     def close(self):
-        """Destroy the window and remove the CSS provider installed for it."""
         if self._closed:
             return
         try:

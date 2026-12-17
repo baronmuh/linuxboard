@@ -1,10 +1,3 @@
-"""System tray indicator (X11 / StatusIcon-compatible panels).
-
-Shows whether the assistant is active, lets the user toggle it or private mode,
-forget recent learning, and open the configuration application.  On desktops
-without a system tray (stock GNOME Shell) the panel icon is simply not shown;
-the configuration app and global shortcuts remain available.
-"""
 from __future__ import annotations
 
 import shutil

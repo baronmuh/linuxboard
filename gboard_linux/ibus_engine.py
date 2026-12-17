@@ -1,12 +1,3 @@
-"""IBus engine adapter: the native Linux input-method front end.
-
-All text insertion goes through IBus' CommitText / UpdatePreeditText /
-UpdateLookupTable D-Bus interface.  There is no keyboard interception, no
-synthetic keystrokes and no clipboard use.  The engine only reacts to key
-events IBus routes to the active input context; in disabled, excluded,
-password or terminal contexts it returns False so the application and the
-user's keyboard layout behave exactly as without the assistant.
-"""
 from __future__ import annotations
 
 import os
@@ -23,7 +14,6 @@ from .engine import TypingSession  # noqa: E402
 from .prediction import PredictionEngine  # noqa: E402
 from .store import PersonalStore  # noqa: E402
 
-# XKB dead keys -> (combining mark, spacing form, visual form)
 DEAD_KEYS = {
     0xFE50: ("\u0300", "`", "`"), 0xFE51: ("\u0301", "\u00b4", "\u00b4"),
     0xFE52: ("\u0302", "^", "^"), 0xFE53: ("\u0303", "~", "~"),
@@ -41,18 +31,17 @@ DEAD_KEYS = {
     0xFE6D: ("\u0311", "\u02c7", "\u02c7"), 0xFE6E: ("\u0326", ",", ","),
 }
 
-# Keys that are modifiers or lock keys and must pass through untouched.
 MODIFIER_KEYVALS = {
     0xFFE1, 0xFFE2, 0xFFE3, 0xFFE4, 0xFFE5, 0xFFE6, 0xFFE7, 0xFFE8, 0xFFE9, 0xFFEA,
     0xFFEB, 0xFFEC, 0xFFED, 0xFFEE, 0xFE01, 0xFE02, 0xFE03, 0xFE04, 0xFE05, 0xFE11,
     0xFE12, 0xFE13, 0xFF7E, 0xFF7F, 0xFFE1, 0xFF13, 0xFF14,
 }
 
-KEY_SPACE = {0x0020, 0xFF80, 0xFF89}  # space, KP_Space, KP_Tab? (KP_Tab handled separately)
+KEY_SPACE = {0x0020, 0xFF80, 0xFF89}
 KEY_TAB = 0xFF09
 KEY_ISO_LEFT_TAB = 0xFE20
 KEY_BACKSPACE = 0xFF08
-KEY_RETURN = {0xFF0D, 0xFF8D}  # Return, KP_Enter
+KEY_RETURN = {0xFF0D, 0xFF8D}
 KEY_ESCAPE = 0xFF1B
 KEY_UP = 0xFF52
 KEY_DOWN = 0xFF54
@@ -94,9 +83,6 @@ class GboardEngine(IBus.Engine):
         self._cursor_rect = (0, 0, 0, 0)
         self.panel = None
         self._lookup_native_visible = False
-        # Key tokens whose press was consumed by the engine; their matching
-        # release events are swallowed so toolkits do not reset the composition.
-        # Keycodes (not keyvals) are stable when Shift is released first.
         self._consumed_keys: set[int] = set()
         self._last_exclusion_check = 0.0
         self._last_excluded = False
@@ -104,13 +90,12 @@ class GboardEngine(IBus.Engine):
         self._wm = None
         try:
             self._init_core()
-        except Exception as exc:  # graceful fallback: behave as if no engine
+        except Exception as exc:
             self.session = None
             self._log(f"initialisation failed, pass-through enabled: {exc}")
             import traceback
             self._log(traceback.format_exc())
 
-    # ------------------------------------------------------------- utilities
     @staticmethod
     def _log(msg: str) -> None:
         if os.environ.get("GBOARD_DEBUG"):
@@ -121,7 +106,6 @@ class GboardEngine(IBus.Engine):
                 pass
 
     def _init_core(self) -> None:
-        # Make sure a settings file exists so the monitor has something to watch.
         if not paths.settings_path().exists():
             config.save_settings(config.DEFAULTS)
         self._settings = self._settings_cache.get()
@@ -138,15 +122,7 @@ class GboardEngine(IBus.Engine):
         GLib.idle_add(self._prewarm)
 
     def _init_panel(self) -> None:
-        """Create the custom X11 suggestion overlay when appropriate.
-
-        On Wayland arbitrary surfaces cannot be placed at the caret, so the
-        native IBus candidate popup (always anchored above/below by the
-        desktop's IBus panel) is used.  Any failure falls back to native.
-        """
         mode = self._settings.get("panel", {}).get("mode", "auto") if self._settings else "auto"
-        # Any mode change must release the previous overlay first; otherwise
-        # switching from custom to native/Wayland leaves a stray window behind.
         if self.panel is not None:
             try:
                 self.panel.close()
@@ -171,7 +147,6 @@ class GboardEngine(IBus.Engine):
                 pass
 
     def _apply_prune_history(self) -> None:
-        """Enforce the configured rollback-history retention window."""
         try:
             days = int((self._settings or {}).get("learning", {}).get("history_days", 30) or 0)
             if days > 0:
@@ -194,7 +169,6 @@ class GboardEngine(IBus.Engine):
             self._log(f"panel click: {exc}")
 
     def _prewarm(self) -> bool:
-        """Load base models for active languages in the background idle cycle."""
         try:
             for lang in self._settings.get("languages", ["en"]):
                 self.predict.base(lang).prepare()
@@ -215,7 +189,6 @@ class GboardEngine(IBus.Engine):
         GLib.idle_add(self._external_reload)
 
     def _subscribe_signals(self) -> None:
-        """Listen for instant state changes from the tray/shortcut daemon."""
         try:
             from . import DBUS_NAME, DBUS_PATH
             self._sub = Gio.DBus.session.signal_subscribe(
@@ -251,8 +224,6 @@ class GboardEngine(IBus.Engine):
         if s.get("panel", {}).get("mode", "auto") != old_panel_mode:
             self._init_panel()
         if not self.session.active:
-            # Commit nothing new; any in-progress composition is preserved as
-            # plain text by deactivate().
             self.session.deactivate()
             c = self.session.take_abandon_commit()
             if c:
@@ -286,7 +257,6 @@ class GboardEngine(IBus.Engine):
             self._commit(c)
             self._render(self.session.ui())
 
-    # ------------------------------------------------------------ IBus calls
     def _commit(self, text: str) -> None:
         if not text:
             return
@@ -303,8 +273,6 @@ class GboardEngine(IBus.Engine):
                       f"sel={r['ui'].get('selected')} cands={[c.get('text') for c in r['ui'].get('candidates', [])]}")
         delete_before = int(r.get("delete_before") or 0)
         if delete_before:
-            # In-place editing: remove the committed word before the caret so
-            # the chosen replacement is inserted exactly once.
             self.delete_surrounding_text(-delete_before, delete_before)
         if r.get("commit"):
             self._commit(r["commit"])
@@ -317,7 +285,6 @@ class GboardEngine(IBus.Engine):
         return bool(r.get("consume"))
 
     def _render(self, ui: dict) -> None:
-        """Push the session UI to IBus' native preedit and candidate popup."""
         try:
             s = self._settings or {}
             preedit = ui.get("preedit", "")
@@ -325,9 +292,6 @@ class GboardEngine(IBus.Engine):
             suffix_len = int(ui.get("suffix_len", 0))
             if os.environ.get("GBOARD_DEBUG"):
                 self._log(f"render preedit={preedit!r} visible={visible} suffix={suffix_len} candidates={len(ui.get('candidates', []))} lookup={ui.get('lookup_visible')}")
-            # Preedit and lookup table are pushed on every state change.  Caching
-            # across focus changes would leave a newly focused input context
-            # without the current preedit/candidates.
             if visible:
                 text = IBus.Text.new_from_string(preedit)
                 data_len = len(preedit.encode("utf-8"))
@@ -360,8 +324,6 @@ class GboardEngine(IBus.Engine):
             selection = bool(ui.get("selection"))
             selected = int(ui.get("selected", -1))
             if self.panel is not None:
-                # Custom overlay positions itself above/below the caret and never
-                # takes focus; the native lookup table stays hidden.
                 self.panel.update(ui, s, self._cursor_rect)
                 if self._lookup_native_visible:
                     self.hide_lookup_table()
@@ -381,7 +343,6 @@ class GboardEngine(IBus.Engine):
         except Exception as exc:
             self._log(f"render failed: {exc}")
 
-    # --------------------------------------------------------- key handling
     def _is_printable(self, keyval: int, state: int) -> str | None:
         if state & (int(IBus.ModifierType.CONTROL_MASK) | int(IBus.ModifierType.MOD4_MASK) | int(IBus.ModifierType.SUPER_MASK)):
             return None
@@ -390,7 +351,6 @@ class GboardEngine(IBus.Engine):
         u = IBus.keyval_to_unicode(keyval)
         if not u:
             return None
-        # PyGObject's IBus override returns a one-character str.
         if isinstance(u, str):
             if len(u) != 1:
                 return None
@@ -416,9 +376,6 @@ class GboardEngine(IBus.Engine):
         state = int(state)
         keyval = int(keyval)
         token = self._key_token(keycode, keyval)
-        # IBus forwards both press and release events.  Only releases of keys
-        # whose press we actually consumed are swallowed; every other release
-        # belongs to the application and must pass through untouched.
         if state & int(IBus.ModifierType.RELEASE_MASK):
             if token in self._consumed_keys:
                 self._consumed_keys.discard(token)
@@ -439,7 +396,6 @@ class GboardEngine(IBus.Engine):
                 return finish(True)
             if keyval in MODIFIER_KEYVALS:
                 return finish(False)
-            # AltGr (Mod5) with a printable result is text, not a shortcut.
             ctrl_alt_super = int(IBus.ModifierType.CONTROL_MASK) | int(IBus.ModifierType.MOD1_MASK) \
                 | int(IBus.ModifierType.MOD4_MASK) | int(IBus.ModifierType.SUPER_MASK) | int(IBus.ModifierType.META_MASK)
             printable = self._is_printable(keyval, state)
@@ -473,7 +429,7 @@ class GboardEngine(IBus.Engine):
             if printable is not None:
                 return finish(self._apply(self.session.handle_char(printable)))
             return finish(self._apply(self.session.handle_other()))
-        except Exception as exc:  # never break typing
+        except Exception as exc:
             self._log(f"key error: {exc}")
             try:
                 self.session._simple_reset_ui()
@@ -482,15 +438,7 @@ class GboardEngine(IBus.Engine):
             self._consumed_keys.discard(token)
             return False
 
-    # --------------------------------------------------- global shortcuts
     def _handle_shortcut(self, keyval: int, state: int) -> bool:
-        """Consume the configured toggle/private hotkeys and apply them.
-
-        These chords are recognised in every focused application (the engine
-        stays loaded while assistance is disabled, passing all other keys
-        through untouched), which gives a real global shortcut on both X11 and
-        Wayland without keyloggers or root privileges.
-        """
         try:
             sc = (self._settings or {}).get("shortcuts", {})
             if not sc.get("enabled", True):
@@ -543,13 +491,10 @@ class GboardEngine(IBus.Engine):
         new = config.update_settings(mut)
         self._settings_cache.invalidate()
         self._refresh_settings()
-        # _refresh_settings only re-renders on active-state transitions; make
-        # sure a private-mode change is reflected even when active stays True.
         self._render(self.session.ui())
         if os.environ.get("GBOARD_DEBUG"):
             self._log(f"shortcut {action}: enabled={new.get('enabled')} private={new.get('private_mode')}")
 
-    # ------------------------------------------------------- IBus vfunc hooks
     def do_set_surrounding_text(self, text, cursor, anchor):
         if self.session is None:
             return
@@ -590,9 +535,6 @@ class GboardEngine(IBus.Engine):
         except Exception:
             pass
         try:
-            # Ask the application for the text around the caret so that context
-            # words and next-word predictions are correct even when the user
-            # focuses a field that already contains a partially typed sentence.
             self.get_surrounding_text()
         except Exception:
             pass
@@ -617,18 +559,8 @@ class GboardEngine(IBus.Engine):
         if self.session is None:
             return
         try:
-            # GTK 4.18's GtkText schedules an input-context reset after every
-            # key event that the input method filters (the "im-update" signal).
-            # That reset arrives a few milliseconds after our own preedit update
-            # and must not destroy the composition in progress; genuine resets
-            # (mouse click, caret jump, focus change) come later.
             sk = getattr(self, "_last_key_result_time", 0.0)
             if sk and (time.monotonic() - sk) < 0.12:
-                # GTK calls Reset right after each key it let the IM handle
-                # (GtkText's "im-update" flush).  The client has already cleared
-                # its local preedit at that point, so push the still-active
-                # composition again; otherwise the inline completion vanishes
-                # until the next keystroke.
                 if os.environ.get("GBOARD_DEBUG"):
                     self._log("post-key reset ignored")
                 return
@@ -640,10 +572,6 @@ class GboardEngine(IBus.Engine):
                 self._commit(commit)
             self._render(self.session.ui())
             try:
-                # A real reset usually means the caret moved or a new widget
-                # was clicked; refresh surrounding context after the client has
-                # finished answering Reset (asking inside the callback itself
-                # can be ignored by the daemon).
                 GLib.timeout_add(30, self._ask_surrounding)
             except Exception:
                 pass
@@ -704,7 +632,6 @@ def main(argv=None) -> int:
     factory = IBus.Factory.new(bus.get_connection())
     factory.add_engine("gboard", GObject.type_from_name("GboardEngine"))
     bus.request_name("org.freedesktop.IBus.Gboard", 0)
-    # Keep Python references alive for the lifetime of the loop.
     _keepalive = (factory, bus)
     try:
         loop.run()

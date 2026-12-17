@@ -1,11 +1,3 @@
-"""Streaming, incremental import of large plain-text training datasets.
-
-The importer never loads the file in memory: it decodes fixed-size chunks,
-tokenises incrementally, keeps a bounded n-gram batch in memory and flushes
-aggregated deltas into the personal model every ``batch_tokens`` tokens.  The
-engine keeps answering keystrokes while this runs in a background thread; WAL
-mode lets readers continue without blocking.
-"""
 from __future__ import annotations
 
 import codecs
@@ -16,22 +8,16 @@ from typing import Callable
 
 from .store import PersonalStore, finalize_payload
 from .tokenizer import (SENTENCE_END, normalize_text, tokenize, detect_continuous,
-                        graphemes, is_letter, is_cased, trailing_token_len)
+                        graphemes, is_letter, trailing_token_len)
 
-CHUNK_BYTES = 64 * 1024  # 64 KiB decoded incrementally, keeping memory bounded
+CHUNK_BYTES = 64 * 1024
 SENT_SPLIT_RE = re.compile(r"([.!?…؟۔।॥。！？]+|\n+)")
-# High-diversity text can contain one unique n-gram per token.  Persisting every
-# rare one-off context explodes the database and makes rollback slow, so each
-# batch keeps the most frequent n-grams per order plus the strongest skip-gram
-# associations.  All word frequencies, and all repeated/common contexts, are
-# retained; rare singletons are discarded.  Values are per 16k-token batch.
 NGRAM_BATCH_LIMITS = {2: 1024, 3: 512, 4: 384}
 ASSOC_BATCH_LIMIT = 512
 _HORIZONTAL_SPACE = set(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
 
 
 def _profile_sample(text: str) -> dict[str, int]:
-    """Count whitespace/chunk statistics that determine tokenization mode."""
     if text.isascii():
         letters = sum(1 for c in text if ("a" <= c <= "z") or ("A" <= c <= "Z"))
         cased = letters
@@ -79,7 +65,6 @@ class _ImportBuilder:
         self.pending_gap = ""
         self.in_sentence = False
 
-    # ---- batch bookkeeping ----
     def _w(self, word: str, delta: int = 1):
         w = self.payload["w"]
         w[word] = w.get(word, 0) + delta
@@ -104,7 +89,6 @@ class _ImportBuilder:
             self.sent_len = 0
             self.last3 = ["<s>", "<s>", "<s>"]
             return
-        # End-of-sentence n-grams teach sentence structure and final punctuation.
         p1, p2, p3 = self.last3[-1], self.last3[-2], self.last3[-3]
         self._n(2, p1, "</s>")
         self._n(3, p2 + " " + p1, "</s>")
@@ -166,7 +150,6 @@ class _ImportBuilder:
         last3[2] = w
 
     def feed_text(self, text: str) -> None:
-        """Process a complete chunk of text (may split at arbitrary character)."""
         text = normalize_text(text)
         if not text:
             return
@@ -176,8 +159,6 @@ class _ImportBuilder:
         sd = self.payload["s"]
         for k, v in prof.items():
             sd[k] = sd.get(k, 0) + v
-        # Split on sentence terminators / newlines without depending on
-        # language-specific punctuation or whitespace assumptions.
         for part in SENT_SPLIT_RE.split(text):
             if not part:
                 continue
@@ -194,7 +175,6 @@ class _ImportBuilder:
         self.pending_gap = ""
 
     def _prune_rare_contexts(self) -> None:
-        """Bound per-batch context rows by keeping the most frequent entries."""
         nd = self.payload["n"]
         if nd:
             by_order: dict[int, list[tuple[tuple, int]]] = {}
@@ -230,12 +210,6 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                      cancel_event=None, batch_tokens: int = 16000,
                      dataset_name: str | None = None,
                      timestamp: int | None = None) -> dict:
-    """Import ``path`` into the personal model for ``lang`` (any language code).
-
-    Returns a summary dict.  Progress callback receives
-    {bytes, total, tokens, batch, stage}.  Raises ImportCancelled if
-    ``cancel_event`` becomes set; partial statistics are then rolled back.
-    """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(str(path))
@@ -247,8 +221,6 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     store.ensure_language(lang)
     total_bytes = path.stat().st_size
     name = dataset_name or path.name
-    # Tokenization mode is learned from existing corpus statistics (or a user
-    # override); for a brand-new language it is detected from the first chunk.
     st_existing = store.style_counts(lang)
     meta = store.language_meta(lang)
     initial_mode = None
@@ -257,8 +229,6 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     dataset_id = store.create_dataset(name, str(path.resolve()), lang)
     builder = _ImportBuilder(batch_tokens=batch_tokens, mode=initial_mode)
     ts0 = int(timestamp or time.time())
-    # A larger page cache for the bulk writer cuts random B-tree spills without
-    # affecting the engine's own connections; restored to the previous value.
     try:
         _row = store.con.execute("PRAGMA cache_size").fetchone()
         orig_cache_size = int(_row[0]) if _row else -8000
@@ -284,8 +254,6 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                 bytes_read += len(raw)
                 text = carry + decoder.decode(raw)
                 carry = ""
-                # Never split a token (or a base+combining-mark grapheme)
-                # across two chunks: carry the trailing token into the next read.
                 tail_len = trailing_token_len(text, builder.mode or "word")
                 if tail_len and tail_len < len(text) and tail_len <= 64:
                     carry = text[-tail_len:]
@@ -323,16 +291,12 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
             "tokens_per_second": int(builder.total_tokens / max(0.001, time.time() - t0)),
         }
     except ImportCancelled:
-        # Remove the dataset record and its already-written batches, then replay
-        # remaining events so statistics are exactly as before the import.
         try:
             store.remove_dataset(dataset_id, progress=None)
         except Exception:
             pass
         raise
     except Exception:
-        # A failed import must never leave partial statistics or a dangling
-        # dataset behind: undo everything written so far, then report the error.
         try:
             store.remove_dataset(dataset_id, progress=None)
         except Exception:

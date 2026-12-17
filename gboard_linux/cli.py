@@ -1,9 +1,3 @@
-"""Command line companion for Gboard for Linux.
-
-Everything the configuration GUI can do is also available here, which makes the
-assistant scriptable (desktop-environment custom shortcuts, shell scripts,
-session startup hooks).  No X server is required except for ``tray``.
-"""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +12,6 @@ from pathlib import Path
 from . import config, paths
 
 
-# --------------------------------------------------------------------- helpers
 def _fmt_time(ts: int) -> str:
     if not ts:
         return "never"
@@ -35,7 +28,6 @@ def _fmt_time(ts: int) -> str:
 
 
 def autostart_apply(enabled: bool) -> Path:
-    """Create or remove the XDG autostart entry (used by GUI and CLI)."""
     p = paths.autostart_path()
     if enabled:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +76,6 @@ def toggle_private() -> dict:
     return config.update_settings(lambda s: s.__setitem__("private_mode", not bool(s.get("private_mode", False))))
 
 
-# ------------------------------------------------------------------- commands
 def cmd_status(args) -> int:
     s = config.load_settings()
     from .store import PersonalStore
@@ -229,8 +220,6 @@ def cmd_import(args) -> int:
     try:
         res = import_text_file(path, args.lang, st, progress=None if args.quiet else progress,
                                dataset_name=args.name)
-        # Make a newly imported language available to the engine immediately
-        # while keeping all existing languages and personal data untouched.
         config.update_settings(lambda cfg: (
             cfg.__setitem__("languages", cfg["languages"] if args.lang in cfg["languages"]
                             else cfg["languages"] + [args.lang]),
@@ -316,7 +305,6 @@ def cmd_search(args) -> int:
 
 
 def cmd_language(args) -> int:
-    """Create, configure, switch and remove languages (any language code)."""
     from .store import PersonalStore
     st = PersonalStore()
     action = getattr(args, "action", None) or "list"
@@ -477,7 +465,6 @@ def cmd_tray(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    """Print a compact health report (useful when filing/installing)."""
     s = config.load_settings()
     print("Gboard for Linux health check")
     print(f"  settings: {paths.settings_path()} ({'OK' if paths.settings_path().exists() else 'defaults'})")

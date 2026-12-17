@@ -1,9 +1,3 @@
-"""Parsing and matching of user-configurable keyboard shortcuts.
-
-Shortcut syntax follows the GTK accelerator convention, e.g. ``<Control><Alt>g``
-or ``<Control><Shift>space``.  Only the modifier set is compared (Caps Lock and
-Num Lock are ignored), which is what users expect from a global hotkey.
-"""
 from __future__ import annotations
 
 import re
@@ -18,7 +12,6 @@ _ORDER = ["control", "alt", "shift", "super"]
 
 
 def parse(spec: str) -> tuple[frozenset[str], str]:
-    """Return (modifiers, key).  Raises ValueError for malformed shortcuts."""
     if not spec or not isinstance(spec, str):
         raise ValueError("empty shortcut")
     mods: set[str] = set()
@@ -46,7 +39,6 @@ def parse(spec: str) -> tuple[frozenset[str], str]:
 
 
 def normalize(spec: str) -> str:
-    """Canonical display form, e.g. '<Control><Alt>g'."""
     mods, key = parse(spec)
     names = {"control": "<Control>", "alt": "<Alt>", "shift": "<Shift>", "super": "<Super>"}
     return "".join(names[m] for m in _ORDER if m in mods) + key

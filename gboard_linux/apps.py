@@ -1,12 +1,3 @@
-"""Focused-application detection for per-app exclusions.
-
-On X11 the active window and its WM_CLASS / process name are available through
-plain Xlib, so exclusions work without any extra dependency.  Wayland does not
-let an input method see the focused application through a portable protocol;
-there we return None and the assistant relies on IBus content-type hints
-(password fields, terminals) for its safety exclusions.  Whitelist mode is
-strict: if the focused application cannot be identified, assistance stays off.
-"""
 from __future__ import annotations
 
 import ctypes
@@ -23,10 +14,6 @@ _XErrorHandlerProto = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_v
 
 
 def _ignore_x_error(display, event):
-    # Xlib's default handler terminates the process on BadWindow/BadAtom (for
-    # example when the focused window disappears between two queries).  An IME
-    # must never die because of a transient window-manager state, so return
-    # "handled" for every X error raised by our own ctypes queries.
     return 0
 
 
@@ -128,7 +115,6 @@ def x11_active_window() -> int | None:
 
 
 def _window_app_identifiers(x, display, window: int) -> tuple[set[str], bool]:
-    """Class-hint, process and GTK application identifiers of one X11 window."""
     names: set[str] = set()
     hint = _XClassHint()
     has_class = False
@@ -150,8 +136,6 @@ def _window_app_identifiers(x, display, window: int) -> tuple[set[str], bool]:
             names.add(Path(f"/proc/{pid}/exe").resolve().name.lower())
         except Exception:
             pass
-    # GTK applications publish their application ID on their window; it is
-    # the most reliable identifier for per-app rules (org.gnome.Nautilus…).
     try:
         atom_app = x.XInternAtom(display, b"_GTK_APPLICATION_ID", 0)
         atom_utf8 = x.XInternAtom(display, b"UTF8_STRING", 0)
@@ -182,10 +166,7 @@ def _child_windows(x, display, window: int) -> list[int]:
 
 
 def x11_window_apps(window: int | None = None) -> set[str] | None:
-    """Return identifiers of the focused X11 window's application."""
     if os.environ.get("WAYLAND_DISPLAY"):
-        # Native Wayland clients are invisible to Xlib; XWayland only exposes
-        # X11 windows, which is not sufficient for a reliable answer.
         return None
     x = _load_x11()
     if not x:
@@ -210,9 +191,6 @@ def x11_window_apps(window: int | None = None) -> set[str] | None:
         names, has_class = _window_app_identifiers(x, display, window)
         if has_class and names:
             return names
-        # The focused window may be a window-manager frame rather than the
-        # client window (non-EWMH WMs / fallback focus path).  Descend briefly
-        # to find the client window carrying WM_CLASS.
         queue = [(int(window), 0)]
         seen = set()
         fallback = names
@@ -239,7 +217,6 @@ def app_excluded(settings: dict, app_ids: Iterable[str] | None) -> bool:
     mode = ex.get("mode", "blacklist")
     configured = [a.strip().lower() for a in ex.get("apps", []) if a and a.strip()]
     if app_ids is None:
-        # Unknown focused application: whitelist mode must fail closed.
         return mode == "whitelist"
     ids = {a.lower() for a in app_ids if a}
     matched = False
@@ -256,7 +233,6 @@ def app_excluded(settings: dict, app_ids: Iterable[str] | None) -> bool:
 
 
 class FocusedAppMonitor:
-    """Cached focused-app lookup used by the IME key path."""
 
     def __init__(self, ttl: float = 0.2):
         self.ttl = ttl
@@ -273,7 +249,7 @@ class FocusedAppMonitor:
         self._initialised = True
         try:
             self._ids = x11_window_apps()
-        except Exception as exc:  # never let app detection break typing
+        except Exception as exc:
             self._ids = None
             self.last_error = str(exc)
         return self._ids

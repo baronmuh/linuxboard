@@ -1,4 +1,3 @@
-"""Filesystem locations.  Everything is XDG-based and overridable for tests."""
 from __future__ import annotations
 
 import os
@@ -49,25 +48,16 @@ def lock_path() -> Path:
     return data_dir() / "personal.lock"
 
 def base_model_dir() -> Path:
-    """Directory containing the bundled read-only language models."""
     env = os.environ.get("GBOARD_BASE_DIR")
     if env:
         return Path(env)
     return Path(__file__).resolve().parent / "data"
 
 def base_model_path(lang: str) -> Path:
-    """Path to a bundled/overlay base model, if one exists.
-
-    ``GBOARD_BASE_DIR`` may contain user-installed language models.  Languages
-    without a base model are fully supported: they learn only from imported
-    datasets and typing (see ``EmptyBaseModel``).
-    """
     p = base_model_dir() / f"base_{lang}.db"
     if p.exists():
         return p
     if os.environ.get("GBOARD_BASE_DIR"):
-        # An explicit base directory is authoritative; missing models mean the
-        # language is learned from imports/typing only.
         return p
     packaged = Path(__file__).resolve().parent / "data" / f"base_{lang}.db"
     return packaged if packaged.exists() else p

@@ -1,19 +1,3 @@
-"""Personal language model: SQLite store with a reversible learning ledger.
-
-Design notes
-------------
-* The bundled base dictionaries/models are read-only.  Everything the user
-  teaches the assistant lives in ``personal.db`` and can be deleted, exported or
-  rolled back without touching the standard dictionary.
-* Every learning commit is stored twice: as materialised counters (fast reads)
-  and as a small delta record in ``events`` (fast, exact rollback).  No raw
-  sentences or typing transcripts are stored; an event only carries the model
-  keys and count changes it produced.
-* Imported datasets are recorded as ``source='import'`` events tied to their
-  dataset.  Time-based forgetting can reverse typing and import batches inside
-  the selected window; removing a dataset removes its events and replays the
-  remaining events for that language to rebuild exact statistics.
-"""
 from __future__ import annotations
 
 import json
@@ -124,7 +108,7 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     con.execute("PRAGMA temp_store=MEMORY")
-    con.execute("PRAGMA cache_size=-8000")  # ~8 MB page cache per connection
+    con.execute("PRAGMA cache_size=-8000")
     return con
 
 
@@ -143,13 +127,6 @@ def decode_payload(blob: bytes) -> dict:
     return json.loads(blob[1:].decode("utf-8"))
 
 
-# Payload shape (all deltas are positive integers):
-#   w: {word: delta}
-#   n: [[ord, ctx, word, delta], ...]
-#   a: [[a, b, delta], ...]
-#   c: [[wrong, right, delta], ...]      # +1 accepted, -1 rejected at commit
-#   s: {style_key: delta}
-#   k: {word: [caps_delta, corpus_delta]} # learned casing observations
 def merge_payload(dst: dict, src: dict) -> None:
     w = dst.setdefault("w", {})
     for k, v in src.get("w", {}).items():
@@ -176,7 +153,6 @@ def merge_payload(dst: dict, src: dict) -> None:
 
 
 def finalize_payload(p: dict) -> dict:
-    """Convert internal dict form to the compact serialisable form."""
     out: dict[str, Any] = {}
     if p.get("w"):
         out["w"] = p["w"]
@@ -223,7 +199,6 @@ class PersonalStore:
         self.session_id = random.randint(1, 2**31 - 1)
 
     def _secure_files(self) -> None:
-        """Personal language data is private: owner read/write only."""
         if str(self.path) == ":memory:":
             return
         for suffix in ("", "-wal", "-shm"):
@@ -234,7 +209,6 @@ class PersonalStore:
             except OSError:
                 pass
 
-    # ------------------------------------------------------------------ schema
     def _init_schema(self) -> None:
         self.con.executescript(_SCHEMA)
         cur = self.con.execute("SELECT value FROM meta WHERE key='schema_version'")
@@ -242,7 +216,6 @@ class PersonalStore:
         ver = int(row["value"]) if row else 0
         if ver < SCHEMA_VERSION:
             self.con.execute("BEGIN IMMEDIATE")
-            # Additive migrations for early development databases.
             cols = {r[1] for r in self.con.execute("PRAGMA table_info(events)")}
             if "dataset_id" not in cols:
                 self.con.execute("ALTER TABLE events ADD COLUMN dataset_id INTEGER")
@@ -263,10 +236,8 @@ class PersonalStore:
             self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
             self.con.execute("COMMIT")
 
-    # ------------------------------------------------------------- transactions
     @contextmanager
     def transaction(self, immediate: bool = True):
-        """Re-entrant transaction context.  Nested uses join the outer tx."""
         if self._in_tx:
             yield self.con
             return
@@ -291,7 +262,6 @@ class PersonalStore:
         row = self.con.execute("PRAGMA data_version").fetchone()
         return int(row[0]) if row else 0
 
-    # ---------------------------------------------------------------- caches
     def blocked_set(self, lang: str) -> set[str]:
         rv = self.data_version()
         if self._cache_rev != rv:
@@ -305,7 +275,7 @@ class PersonalStore:
         return set(s)
 
     def manual_set(self, lang: str) -> set[str]:
-        self.blocked_set(lang)  # refresh co-caches
+        self.blocked_set(lang)
         s = self._manual_cache.get(lang)
         if s is None:
             s = {r["word"] for r in self.con.execute("SELECT word FROM manual_words WHERE lang=?", (lang,))}
@@ -317,7 +287,6 @@ class PersonalStore:
         self._manual_cache.clear()
         self._cache_rev = self.data_version()
 
-    # ------------------------------------------------------------ basic reads
     def word_row(self, lang: str, word: str):
         return self.con.execute(
             "SELECT word, import_count, learn_count, first_seen, last_used FROM words WHERE lang=? AND word=?",
@@ -350,7 +319,6 @@ class PersonalStore:
         return out
 
     def top_words(self, lang: str, limit: int = 80) -> list[tuple[str, float]]:
-        """Top learned/imported words by weighted frequency (for LM smoothing)."""
         rows = self.con.execute(
             "SELECT word, import_count, learn_count, last_used FROM words WHERE lang=? "
             "AND (import_count+learn_count)>0 ORDER BY (import_count+learn_count) DESC LIMIT ?",
@@ -364,7 +332,6 @@ class PersonalStore:
         return (int(r["imp"]), int(r["lrn"])) if r else (0, 0)
 
     def prefix_words(self, lang: str, prefix: str, limit: int = 4000) -> list[tuple[str, int, int, int]]:
-        """Return (word, import_count, learn_count, last_used) for words with prefix."""
         hi = prefix + "\uffff"
         rows = self.con.execute(
             "SELECT word, import_count, learn_count, last_used FROM words "
@@ -378,10 +345,8 @@ class PersonalStore:
         return out
 
     def words_counts_batch(self, lang: str, words: Iterable[str]) -> dict[str, tuple[int, int, int]]:
-        """Return {word: (import, learn, last_used)} for the given words."""
         words = list(words)
         out: dict[str, tuple[int, int, int]] = {}
-        # SQLite max variables: chunk safely.
         for i in range(0, len(words), 400):
             chunk = words[i:i + 400]
             q = ",".join("?" * len(chunk))
@@ -405,7 +370,6 @@ class PersonalStore:
         return float(r[0]) if r else 0.0
 
     def next_word_totals(self, lang: str, ord_: int, ctx: str) -> tuple[int, int]:
-        """Return separate (import_total, learn_total) for weighted scoring."""
         r = self.con.execute(
             "SELECT COALESCE(SUM(import_count),0) AS imp, COALESCE(SUM(learn_count),0) AS lrn "
             "FROM ngrams WHERE lang=? AND ord=? AND ctx=?", (lang, ord_, ctx)).fetchone()
@@ -414,11 +378,6 @@ class PersonalStore:
         return int(r["imp"]), int(r["lrn"])
 
     def next_word_distribution(self, lang: str, ord_: int, ctx: str, limit: int = 48):
-        """Return (rows, imp_total, learn_total) for a context in one query.
-
-        Each row is (word, import_count, learn_count, last_used).  Window sums
-        compute the full-context totals before LIMIT is applied.
-        """
         rows = self.con.execute(
             "SELECT word, import_count, learn_count, last_used, "
             "SUM(import_count) OVER () AS imp_total, SUM(learn_count) OVER () AS learn_total "
@@ -461,7 +420,6 @@ class PersonalStore:
     def manual_words(self, lang: str) -> list[str]:
         return sorted(self.manual_set(lang))
 
-    # ------------------------------------------------------------ event apply
     def _apply_word_delta(self, lang: str, word: str, delta: int, source: str,
                           ts: int, first_seen: int | None = None, last_used: int | None = None) -> None:
         col = "import_count" if source == "import" else "learn_count"
@@ -495,11 +453,6 @@ class PersonalStore:
             (lang, a, b, delta if source == "import" else 0, delta if source != "import" else 0, ts))
 
     def _apply_payload(self, lang: str, payload: dict, source: str, ts: int) -> None:
-        """Apply a materialised delta payload using bulk statements (executemany).
-
-        Used for typing commits, dataset imports and ledger replay; bulk
-        binding keeps large imports fast without changing the data model.
-        """
         con = self.con
         is_import = source == "import"
         words = payload.get("w", {})
@@ -583,7 +536,6 @@ class PersonalStore:
 
     def record_event(self, lang: str, source: str, payload: dict, ts: int | None = None,
                      dataset_id: int | None = None, session: int | None = None) -> int:
-        """Apply a payload to materialised tables and append it to the ledger."""
         ts = int(time.time() if ts is None else ts)
         payload = finalize_payload(payload)
         with self.transaction():
@@ -593,12 +545,9 @@ class PersonalStore:
                 (ts, lang, source, session if session is not None else self.session_id, dataset_id, encode_payload(payload)))
         return cur.lastrowid
 
-    # --------------------------------------------------------------- learning
     def apply_typing_update(self, lang: str, payload: dict, ts: int | None = None) -> int:
-        """Record one committed word's learning.  Returns event id."""
         return self.record_event(lang, "typing", payload, ts=ts, session=self.session_id)
 
-    # --------------------------------------------------------------- rollback
     def count_events_since(self, since_ts: int, until_ts: int | None = None) -> tuple[int, int]:
         until_ts = int(time.time() if until_ts is None else until_ts)
         row = self.con.execute(
@@ -609,18 +558,6 @@ class PersonalStore:
     def forget_recent(self, seconds: float | None = None, since_ts: int | None = None,
                       until_ts: int | None = None, lang: str | None = None,
                       include_import: bool = True) -> dict:
-        """Reverse learning recorded in a time window (typing and imports).
-
-        Materialised counters receive the exact inverse of every recorded
-        delta.  Rows whose both counts fall to zero are removed; rows that also
-        contain older imported counts are kept with the surviving part.  When
-        every event of an imported dataset falls inside the window, the dataset
-        record is removed as well; knowledge older than the window is untouched.
-
-        Events are aggregated by key before touching the materialised tables,
-        so rolling back a large import window executes a bounded number of
-        statements instead of one per individual delta.
-        """
         if seconds is None and since_ts is None:
             raise ValueError("either seconds or since_ts is required")
         now = int(time.time())
@@ -910,7 +847,6 @@ class PersonalStore:
         return bool(row)
 
     def _refresh_last_used_locked(self, touched_w, touched_n, touched_a) -> None:
-        """Recompute last_used for touched survivors from the retained ledger."""
         if not (touched_w or touched_n or touched_a):
             return
         langs = {x[0] for x in touched_w} | {x[0] for x in touched_n} | {x[0] for x in touched_a}
@@ -966,10 +902,7 @@ class PersonalStore:
                 if cur is not None and int(cur["last_used"]) > ts:
                     self.con.execute("UPDATE assoc SET last_used=? WHERE lang=? AND a=? AND b=?", (ts, l, a, b))
 
-    # ----------------------------------------------------- word management API
     def _strip_events_for_words_locked(self, lang: str, words: set[str], ngram_filter=None) -> int:
-        """Remove references to deleted words from the ledger, preserving
-        rollback correctness for everything else."""
         rows = self.con.execute("SELECT id, source, payload FROM events WHERE lang=?", (lang,)).fetchall()
         removed = 0
         for ev in rows:
@@ -989,7 +922,6 @@ class PersonalStore:
                     if x in words or (ngram_filter and ngram_filter(c)):
                         changed = True
                         continue
-                    # remove contexts that mention any deleted word
                     if any(tok in words for tok in c.split(" ")):
                         changed = True
                         continue
@@ -1023,9 +955,7 @@ class PersonalStore:
         return removed
 
     def _delete_word_rows_locked(self, lang: str, word: str) -> None:
-        # words
         self.con.execute("DELETE FROM words WHERE lang=? AND word=?", (lang, word))
-        # ngrams where word is prediction or part of context
         esc = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         self.con.execute(
             "DELETE FROM ngrams WHERE lang=? AND (word=? OR ctx=? OR ctx LIKE ? ESCAPE '\\' "
@@ -1039,11 +969,6 @@ class PersonalStore:
         return str(word).strip().lower()
 
     def delete_words(self, lang: str, words: Iterable[str], block: bool = False) -> dict:
-        """Permanently remove personalized data for the given words.
-
-        The base dictionary is untouched.  Optionally prevents the words from
-        being learned or suggested again (separate blocklist entry).
-        """
         words = {self._norm_word(w) for w in words if w and self._norm_word(w)}
         if not words:
             return {"deleted": 0, "blocked": 0, "events_cleaned": 0}
@@ -1053,8 +978,6 @@ class PersonalStore:
             for w in words:
                 was_manual = self._is_manual(lang, w)
                 self._delete_word_rows_locked(lang, w)
-                # manual dictionary entries are controlled separately; deleting
-                # "learned statistics" must not silently erase an explicit word.
                 if not was_manual:
                     self.con.execute("DELETE FROM manual_words WHERE lang=? AND word=?", (lang, w))
                 if block:
@@ -1106,11 +1029,8 @@ class PersonalStore:
             self.con.execute("DELETE FROM manual_words WHERE lang=? AND word=?", (lang, word))
         self.invalidate_caches()
 
-    # ----------------------------------------------------------- style / stats
-    # ------------------------------------------------------ language registry
     def ensure_language(self, lang: str, name: str = "", script: str = "",
                         direction: str = "auto", continuous: int = -1) -> None:
-        """Register a language profile without touching any learned data."""
         if not lang:
             return
         now = int(time.time())
@@ -1150,13 +1070,6 @@ class PersonalStore:
                 "notes": "", "created_at": 0, "updated_at": 0}
 
     def language_mode(self, lang: str) -> str:
-        """Return the learned/configured tokenization mode: ``word`` or ``continuous``.
-
-        A user override in the language profile wins.  Otherwise the mode is
-        derived from corpus statistics: writing systems that rarely use
-        horizontal spaces and whose whitespace chunks contain long letter runs
-        are tokenized as grapheme clusters.
-        """
         meta = self.language_meta(lang)
         if int(meta.get("continuous", -1)) == 1:
             return "continuous"
@@ -1172,7 +1085,6 @@ class PersonalStore:
             if long_chunks / max(1, chunks) >= 0.45 and spaces / max(1, letters) < 0.08:
                 return "continuous"
             return "word"
-        # Small datasets: use script casing + spacing evidence.
         if letters >= 10 and cased == 0:
             if spaces == 0:
                 return "continuous"
@@ -1192,7 +1104,6 @@ class PersonalStore:
         return meta
 
     def list_languages(self) -> list[dict]:
-        """All languages with metadata or learned data (no hardcoded language list)."""
         found: dict[str, dict] = {}
         for row in self.con.execute("SELECT * FROM languages"):
             found[row["lang"]] = dict(row)
@@ -1221,7 +1132,6 @@ class PersonalStore:
         return out
 
     def vocabulary_chars(self, lang: str, limit: int = 4000) -> list[str]:
-        """Grapheme/character inventory learned from the personal vocabulary."""
         from .tokenizer import graphemes, is_letter, CONNECTORS
         seen: dict[str, float] = {}
         rows = self.con.execute(
@@ -1235,7 +1145,6 @@ class PersonalStore:
         return [g for g, _ in sorted(seen.items(), key=lambda kv: (-kv[1], kv[0]))]
 
     def delete_language(self, lang: str) -> dict:
-        """Permanently delete every learned statistic and dataset for a language."""
         counts = {}
         with self.transaction():
             for table in ("words", "ngrams", "assoc", "corrections", "blocked", "manual_words",
@@ -1265,7 +1174,6 @@ class PersonalStore:
 
     def search_vocabulary(self, query: str = "", lang: str = "", sort: str = "recent",
                           limit: int = 200, offset: int = 0) -> list[dict]:
-        """Search learned + imported + manual words for the vocabulary manager."""
         limit = max(1, min(5000, int(limit)))
         offset = max(0, int(offset))
         order = {
@@ -1335,7 +1243,6 @@ class PersonalStore:
             params.append("%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         wsql = ("WHERE " + " AND ".join(where)) if where else ""
         a = self.con.execute(f"SELECT COUNT(*) FROM words {wsql}", params).fetchone()[0]
-        # manual-only entries
         extra_where = [w.replace("lang", "m.lang").replace("word", "m.word") for w in where]
         extra_sql = ("WHERE " + " AND ".join(extra_where)) if extra_where else ""
         b = self.con.execute(
@@ -1350,7 +1257,6 @@ class PersonalStore:
             f"WHERE w.word IS NULL AND m.word IS NULL AND {c_sql}", params).fetchone()[0]
         return int(a) + int(b) + int(c)
 
-    # --------------------------------------------------------------- datasets
     def create_dataset(self, name: str, path: str, lang: str) -> int:
         with self.transaction():
             cur = self.con.execute(
@@ -1370,11 +1276,6 @@ class PersonalStore:
         return [dict(r) for r in rows]
 
     def remove_dataset(self, dataset_id: int, progress: Callable | None = None) -> dict:
-        """Remove a dataset and rebuild exact statistics from remaining events.
-
-        Import batches and typing events both live in the ledger, so the rebuild
-        is a deterministic replay and does not need the original .txt file.
-        """
         ds = self.con.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
         if not ds:
             raise KeyError(f"dataset {dataset_id} not found")
@@ -1384,13 +1285,11 @@ class PersonalStore:
                 "SELECT COUNT(*) FROM events WHERE dataset_id=?", (dataset_id,)).fetchone()[0]
             self.con.execute("DELETE FROM events WHERE dataset_id=?", (dataset_id,))
             self.con.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
-            # Clear materialised tables for this language, keep manual/blocked.
             self.con.execute("DELETE FROM words WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM ngrams WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM assoc WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM corrections WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM style WHERE lang=?", (lang,))
-            # Replay all remaining events for the language in chronological order.
             rows = self.con.execute(
                 "SELECT ts, lang, source, payload FROM events WHERE lang=? ORDER BY ts ASC, id ASC", (lang,)).fetchall()
             total = len(rows)
@@ -1403,7 +1302,6 @@ class PersonalStore:
         return {"dataset": dataset_id, "lang": lang, "events": int(removed_events),
                 "events_replayed": len(rows)}
 
-    # ---------------------------------------------------------- export/import
     def export_to(self, dest: str | Path) -> None:
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1435,7 +1333,6 @@ class PersonalStore:
                 raise ValueError("cannot import the personal model into itself")
         except OSError:
             pass
-        # Validate the file is one of our databases.
         src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
         try:
             tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -1464,12 +1361,6 @@ class PersonalStore:
         self.invalidate_caches()
 
     def prune_history(self, days: int, now: int | None = None) -> int:
-        """Drop typing ledger entries older than the retention window.
-
-        Counts stay materialised; only the ability to roll back that far is
-        lost.  Dataset import batches are kept while their dataset exists so
-        that dataset removal can still rebuild statistics.
-        """
         if days <= 0:
             return 0
         now = int(time.time() if now is None else now)
