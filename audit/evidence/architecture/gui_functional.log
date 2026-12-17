@@ -1,5 +1,5 @@
 
-(process:9631): Gtk-WARNING **: 08:50:04.918: Unable to acquire session bus: Cannot spawn a message bus without a machine-id: Unable to load /var/lib/dbus/machine-id or /etc/machine-id: Failed to open file “/var/lib/dbus/machine-id”: No such file or directory
+(process:11977): Gtk-WARNING **: 08:57:34.819: Unable to acquire session bus: Cannot spawn a message bus without a machine-id: Unable to load /var/lib/dbus/machine-id or /etc/machine-id: Failed to open file “/var/lib/dbus/machine-id”: No such file or directory
 PASS private switch writes setting
 PASS enabled switch writes setting
 PASS French language can be enabled — ['en', 'fr']
