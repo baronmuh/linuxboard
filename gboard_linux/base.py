@@ -52,10 +52,6 @@ class BaseModel:
         """Build lookup indexes up front so the first keystroke is not delayed."""
         if self._sorted is None:
             self._build_sorted()
-        if self.lang == "en" and self._apostrophe is None:
-            self._build_apostrophe()
-        if self.lang == "fr" and self._deaccent is None:
-            self._build_deaccent()
         self.alphabet()
         self._load_char_model()
 
@@ -172,38 +168,6 @@ class BaseModel:
         out = [(self._sorted[i], self._ranks[i]) for i in range(lo, hi)]
         out.sort(key=lambda x: x[1], reverse=True)
         return out[:limit]
-
-    def _build_deaccent(self):
-        d: dict[str, list[tuple[str, float]]] = {}
-        for w, (freq, caps, corpus) in self.words.items():
-            k = deaccent_key(w)
-            if k != w:
-                d.setdefault(k, []).append((w, freq))
-        for k in d:
-            d[k].sort(key=lambda x: x[1], reverse=True)
-        self._deaccent = d
-
-    def _build_apostrophe(self):
-        d: dict[str, list[tuple[str, float, int]]] = {}
-        for w, (freq, caps, corpus) in self.words.items():
-            if "'" in w:
-                k = w.replace("'", "")
-                d.setdefault(k, []).append((w, freq, corpus))
-        for k in d:
-            d[k].sort(key=lambda x: x[1], reverse=True)
-        self._apostrophe = d
-
-    def apostrophe_variants(self, bare: str, limit: int = 8) -> list[tuple[str, float, int]]:
-        """Dictionary words that become ``bare`` when apostrophes are removed
-        (dont -> don't, im -> i'm, aujourdhui -> aujourd'hui)."""
-        if getattr(self, "_apostrophe", None) is None:
-            self._build_apostrophe()
-        return self._apostrophe.get(bare, [])[:limit]
-
-    def deaccent_variants(self, key: str, limit: int = 20) -> list[tuple[str, float]]:
-        if self._deaccent is None:
-            self._build_deaccent()
-        return self._deaccent.get(key, [])[:limit]
 
     # -------------------------------------------------------------- n-grams
     def ngram_counts(self, ord_: int, ctx: str, limit: int = 40) -> list[tuple[str, float]]:
