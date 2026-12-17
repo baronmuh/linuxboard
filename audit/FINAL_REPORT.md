@@ -58,7 +58,9 @@ within the 20 MB assertion); DB 4.15 MB.
 
 ## 3. Changes and defects fixed
 
-Commits after the baseline: 42 small commits (`git rev-list --count 6d6dfd0..HEAD`; full list in `audit/README.md`), of which 12 are UX-refinement commits. Main areas:
+Commits after the baseline: 42 code/test/doc commits plus audit-evidence
+updates (`git rev-list --count 6d6dfd0..HEAD`; full list in `audit/README.md`),
+of which 12 are UX-refinement commits. Main areas:
 
 **Correctness / security / privacy**
 
