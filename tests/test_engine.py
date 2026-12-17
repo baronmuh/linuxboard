@@ -559,6 +559,25 @@ class LearningPrivacyTests(Base):
         self.assertEqual(ts.buffer, "")
         self.assertEqual(self.store.word_counts("en", "keyb"), (0, 0))
 
+    def test_non_prose_fields_pass_through_untouched(self):
+        for purpose in ("NUMBER", "DIGITS", "PHONE", "URL", "EMAIL"):
+            ts = self.session()
+            ts.set_content_type(purpose)
+            self.assertFalse(ts.active, purpose)
+            for ch in "user42.name@example.com":
+                r = ts.handle_char(ch)
+                self.assertFalse(r["consume"], f"{purpose}:{ch}")
+                self.assertIsNone(r["commit"])
+                self.assertEqual(r["ui"]["preedit"], "")
+            r = ts.handle_space()
+            self.assertFalse(r["consume"])
+            self.assertEqual(ts.buffer, "")
+            # prose purposes remain assisted
+            for prose in ("FREE_FORM", "ALPHA", "NAME"):
+                ts2 = self.session()
+                ts2.set_content_type(prose)
+                self.assertTrue(ts2.active, prose)
+
     def test_terminal_purpose_and_exclude_toggle(self):
         ts = self.session()
         ts.set_content_type("TERMINAL")

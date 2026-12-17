@@ -19,6 +19,11 @@ from .tokenizer import normalize_apostrophes, split_words_prefix
 BOUNDARY_PUNCT = set(",.;:!?)]}\"'…")
 SENTENCE_END = set(".!?…")
 WORD_EXTRA = set("'’-")
+# Fields where predictive text and autocorrection get in the way: numbers,
+# phone numbers, URLs and e-mail addresses are edited literally.  IBus reports
+# these through InputPurpose; passing keys straight through also avoids adding
+# trailing spaces or capitalising domain/filename fragments.
+NON_PROSE_PURPOSES = {"NUMBER", "DIGITS", "PHONE", "URL", "EMAIL"}
 
 
 class TypingSession:
@@ -61,7 +66,7 @@ class TypingSession:
         lang_ok = bool(s.get("enabled", True))
         sensitive = self.purpose in ("PASSWORD", "PIN") or self.private_hint
         terminal_excluded = self.purpose == "TERMINAL" and s.get("exclusions", {}).get("exclude_terminals", True)
-        excluded = self.app_excluded or terminal_excluded
+        excluded = self.app_excluded or terminal_excluded or self.purpose in NON_PROSE_PURPOSES
         self.active = bool(lang_ok and not sensitive and not excluded)
         self.learning_allowed = bool(
             self.active and s.get("learning", {}).get("enabled", True) and not s.get("private_mode", False)

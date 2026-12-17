@@ -335,6 +335,17 @@ def main() -> int:
         check("terminal-purpose field: normal raw input, no learning",
               s["terminal"] == "ls -la" and st.word_counts("en", "ls") == (0, 0) and not panel_mapped())
         st.close()
+        key("F11", pause=0.4)
+        wait_state(lambda s: s.get("focus_widget") == "number", what="number field focus")
+        keys(["4", "2", "period", "5"], pause=0.2)
+        s = state()
+        check("number field: no preedit or prediction panel while typing",
+              s.get("number") == "42.5" and s.get("preedit") == "" and not panel_mapped(),
+              f"number={s.get('number')!r} preedit={s.get('preedit')!r}")
+        key("space", pause=0.3)
+        s = wait_state(lambda s: s.get("number") == "42.5 ", what="number field space")
+        check("number field: Space is left to the application exactly once",
+              s.get("number") == "42.5 " and not panel_mapped(), repr(s.get("number")))
         key("F5", pause=0.4)
         click_rel(250, 45)
 

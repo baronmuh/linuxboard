@@ -61,6 +61,12 @@ class Client(Gtk.ApplicationWindow):
         self.terminal.connect("changed", lambda *a: self.dump())
         box.append(self.terminal)
 
+        label("Number field (F11) — literal pass-through")
+        self.number = Gtk.Entry()
+        self.number.set_input_purpose(Gtk.InputPurpose.NUMBER)
+        self.number.connect("changed", lambda *a: self.dump())
+        box.append(self.number)
+
         label("Multi-line field (F8)")
         self.multiline = Gtk.TextView()
         self.multiline.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
@@ -105,7 +111,7 @@ class Client(Gtk.ApplicationWindow):
     def _focused_widget_name(self):
         f = self.get_focus()
         for name, entry in (("main", self.main), ("password", self.password),
-                            ("terminal", self.terminal)):
+                            ("terminal", self.terminal), ("number", self.number)):
             try:
                 if f is entry.get_first_child():
                     return name
@@ -122,6 +128,7 @@ class Client(Gtk.ApplicationWindow):
             "active": self.is_active(),
             "password": self.password.get_text(),
             "terminal": self.terminal.get_text(),
+            "number": self.number.get_text(),
             "multiline": text,
             "focus": self.get_focus() and self.get_focus().get_name(),
             "focus_widget": self._focused_widget_name(),
@@ -145,8 +152,11 @@ class Client(Gtk.ApplicationWindow):
             self.terminal.grab_focus(); return True
         if keyval == Gdk.KEY_F8:
             self.multiline.grab_focus(); return True
+        if keyval == Gdk.KEY_F11:
+            self.number.grab_focus(); return True
         if keyval == Gdk.KEY_F9:
             self.main.set_text(""); self.password.set_text(""); self.terminal.set_text("")
+            self.number.set_text("")
             self.multiline.get_buffer().set_text(""); return True
         if keyval == Gdk.KEY_F10:
             self.status.set_text("status-ok"); return True
