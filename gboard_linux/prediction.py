@@ -678,6 +678,10 @@ class PredictionEngine:
         out: dict[str, Any] = {"candidates": [], "active_completion": None, "active_correction": None}
         cap_start = bool(sentence_start and settings.get("auto_capitalize", False))
         if not buffer:
+            if not context:
+                # Nothing to condition on yet: a blank field or the blank start
+                # of a sentence stays quiet instead of showing generic "I/the".
+                return out
             preds = self.next_words(context, langs, settings, sentence_start=sentence_start,
                                     limit=maxs, primary=primary)
             out["candidates"] = preds

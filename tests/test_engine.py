@@ -536,6 +536,26 @@ class InPlaceEditingTests(Base):
         ts.sync_surrounding("I would like to know", 19, 19)
         self.assertEqual(ts.ui()["candidates"], [])
 
+    def test_context_resets_at_sentence_boundary_and_quiet_start(self):
+        ts = self.session()
+        ts.sync_surrounding("I would like to understand. ", 27, 27)
+        self.assertEqual(ts.context_words, [])
+        self.assertTrue(ts.sentence_start)
+        self.assertEqual(ts.ui()["candidates"], [])
+        # After a completed new sentence word, only that sentence is context.
+        ts.sync_surrounding("I would like to understand. We should ", 38, 38)
+        self.assertEqual(ts.context_words, ["we", "should"])
+        self.assertFalse(ts.sentence_start)
+        # Typing a word then '.' leaves the new sentence quiet, not seeded from
+        # the previous sentence.
+        ts2 = self.session()
+        ts2.sync_surrounding("I would like to ", 16, 16)
+        ts2.handle_char("a")  # buffer "a"
+        ts2.handle_char(".")  # boundary -> sentence end
+        self.assertTrue(ts2.sentence_start)
+        self.assertEqual(ts2.context_words, [])
+        self.assertEqual(ts2.ui()["candidates"], [])
+
     def test_clearing_field_hides_predictions(self):
         ts = self.session()
         ts.sync_surrounding("I would like to ", 16, 16)

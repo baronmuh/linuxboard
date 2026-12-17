@@ -293,7 +293,17 @@ class TypingSession:
     # -------------------------------------------------------------- context
     def _derive_context(self, text: str, cursor: int) -> tuple[list[str], bool]:
         before = text[:cursor]
-        words, _ends = split_words_prefix(before, 4)
+        # Context never bleeds across a sentence boundary or a line break: the
+        # n-gram model uses <s> start markers, so previous-sentence words must
+        # not masquerade as the current sentence's context.
+        boundary = -1
+        for i in range(len(before) - 1, -1, -1):
+            ch = before[i]
+            if ch in SENTENCE_END or ch == "\n":
+                boundary = i
+                break
+        segment = before[boundary + 1:] if boundary >= 0 else before
+        words, _ends = split_words_prefix(segment, 4)
         stripped = before.rstrip(" \t")
         # Opening quotes/brackets just before the caret do not start content;
         # `"` or `Hello. "` is still the start of a sentence for suggestion
