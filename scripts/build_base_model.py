@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Build the read-only base language models (English, French).
-
-Sources: Project Gutenberg public-domain texts, OpenSubtitles-derived frequency
-lists (hermitdave/FrequencyWords), and an authored conversational seed corpus.
-Outputs compact SQLite databases with a word table and n-gram table.
-"""
 from __future__ import annotations
 
 import math
@@ -33,7 +27,7 @@ SEED_FILES = {"en": ROOT / "data" / "seed_en.txt", "fr": ROOT / "data" / "seed_f
 WORD_OK = re.compile(r"^[^\W\d_]+(?:['\-][^\W\d_]+)*$", re.UNICODE)
 MAX_WORD = 32
 SEED_REPEAT = 20
-PRIOR_SCALE = {"en": 290000.0, "fr": 240000.0}  # pseudo-count for the most frequent word
+PRIOR_SCALE = {"en": 290000.0, "fr": 240000.0}
 
 
 def strip_gutenberg(text: str) -> str:
@@ -52,7 +46,6 @@ def count_sentence(tokens, uni, caps, ngrams):
         uni[w] += 1
         if c:
             caps[w] += 1
-    # sentence boundary markers: three <s> pads on the left, </s> at the end
     padded = ["<s>", "<s>", "<s>"] + words + ["</s>"]
     for i in range(3, len(padded)):
         w = padded[i]
@@ -66,7 +59,6 @@ def count_sentence(tokens, uni, caps, ngrams):
 
 def process_text(text: str, uni, caps, ngrams, sentences_counter=None):
     text = normalize_apostrophes(text).replace("\r", " ")
-    # Paragraph blocks; process sentence by sentence with streaming regex.
     para_re = re.compile(r"\n\s*\n")
     for para in para_re.split(text):
         para = para.strip()
@@ -85,18 +77,10 @@ def process_text(text: str, uni, caps, ngrams, sentences_counter=None):
         tail = para[pos:]
         toks = list(tokenize(tail))
         if len(toks) >= 1:
-            # trailing fragment still counts as a sentence for model purposes
             count_sentence(toks, uni, caps, ngrams)
 
 
 def build_auxiliary_tables(con) -> dict:
-    """Build generic, data-driven auxiliary indexes from the word table.
-
-    * aliases: folded (diacritic-insensitive) and compact (punctuation-insensitive)
-      lexicon keys for candidate generation in any language.
-    * alphabet: character inventory with corpus weights.
-    * char_ngrams: smoothed character 1/2/3-gram spelling model.
-    """
     for t in ("aliases", "alphabet", "char_ngrams"):
         con.execute(f"DROP TABLE IF EXISTS {t}")
     con.execute("CREATE TABLE aliases(kind INTEGER NOT NULL, key TEXT NOT NULL, word TEXT NOT NULL, "
@@ -122,9 +106,6 @@ def build_auxiliary_tables(con) -> dict:
             char_counts[(n, gram)] += weight
     if aliases:
         con.executemany("INSERT INTO aliases(kind,key,word) VALUES(?,?,?)", sorted(aliases))
-    # Keep the learned character inventory to Latin letters attested with
-    # non-trivial corpus weight (drops stray Greek/Cyrillic/symbol noise while
-    # preserving every accented Latin letter the data actually uses).
     if alpha:
         maxw = max(alpha.values())
         alpha = Counter({ch: wt for ch, wt in alpha.items()
@@ -165,7 +146,6 @@ def build(lang: str):
     uni = Counter()
     caps = Counter()
     ngrams = Counter()
-    # --- Gutenberg books ---
     for fn in BOOKS[lang]:
         p = RAW / fn
         if not p.exists():
@@ -174,21 +154,16 @@ def build(lang: str):
         raw = p.read_text(encoding="utf-8", errors="replace")
         process_text(strip_gutenberg(raw), uni, caps, ngrams)
         print(f"  {fn}: {len(raw)/1e6:.2f} MB")
-    # --- frequency prior for unigrams (kept separate from corpus counts) ---
     prior = Counter()
     load_freq(lang, prior)
-    # --- seed conversational corpus (repeated for weight) ---
     seed_text = SEED_FILES[lang].read_text(encoding="utf-8")
     for _ in range(SEED_REPEAT):
         process_text(seed_text, uni, caps, ngrams)
-    # Corpus counts include books and the seed corpus, but not the frequency prior.
     corpus_uni = Counter(uni)
     for w, c in prior.items():
         uni[w] += c
-    # --- prune ---
     thresholds = {2: 3, 3: 3, 4: 3}
     kept = Counter({k: v for k, v in ngrams.items() if v >= thresholds[k[0]]})
-    # Filter words: must match pattern, length limit; keep corpus or freq words
     words = {}
     for w, c in uni.items():
         if not WORD_OK.match(w) or len(w) > MAX_WORD:
@@ -198,7 +173,6 @@ def build(lang: str):
         corpus_count = corpus_uni.get(w, 0)
         cap_count = caps.get(w, 0)
         words[w] = (float(c), float(cap_count), int(corpus_count))
-    # Need every ngram word/context token to exist in words (synthetic markers excluded)
     out = OUT / f"base_{lang}.db"
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".db.tmp")
@@ -228,7 +202,6 @@ def build(lang: str):
     con.close()
     os.replace(tmp, out)
     print(f"[{lang}] words={len(words)} ngrams={len(kept)} size={out.stat().st_size/1e6:.1f} MB time={time.time()-t0:.1f}s")
-    # sanity predictions
     con = sqlite3.connect(out)
     for ctx in (["i", "would", "like", "to"] if lang == "en" else ["je", "voudrais"]):
         c = " ".join(ctx[-3:])

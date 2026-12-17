@@ -1,6 +1,6 @@
 # Architecture
 
-Current baseline architecture (`b3bbfb3`). Update this file when modules move; keep module boundaries explicit.
+Current architecture after the P1–P5 restructure (baseline captured at `b3bbfb3` / `7ffa344`). Update this file when modules move; keep module boundaries explicit.
 
 ## Runtime modules and dependencies
 
@@ -10,27 +10,40 @@ paths.py, hotkeys.py, dataset_prompt.py, apps.py, panel.py, tray.py (leaf/platfo
 tokenizer.py (pure Unicode text segmentation; imports nothing from project)
     │
     ├── base.py (read-only SQLite base model; imports paths, tokenizer)
-    ├── store.py (SQLite personal model + reversible event ledger)
+    ├── store.py (facade) ──► storage/
+    │      ├── common.py    schema v5, SQLite connection, payload codec
+    │      ├── queries.py   QueryMixin (read paths)
+    │      ├── ledger.py    LedgerMixin (apply/reverse events, forget, prune)
+    │      ├── languages.py LanguageMixin (metadata/profile/search/delete)
+    │      ├── datasets.py  DatasetMixin (datasets, export/import)
+    │      └── core.py      PersonalStore (lifecycle/transaction)
+    ├── prediction.py (facade) ──► model/
+    │      ├── common.py     constants + imports
+    │      ├── language.py   LanguageMixin (casing/display/language votes)
+    │      ├── statistics.py StatisticsMixin (unigram/context LM, PMI)
+    │      ├── completion.py CompletionMixin (completions/next words)
+    │      ├── correction.py CorrectionMixin (spelling/edits/corrections/suggest)
+    │      └── core.py       PredictionEngine (lifecycle/caches/sync)
+    ├── importer.py (streaming .txt import; imports store, tokenizer)
     │
-    ├── prediction.py (statistical suggestion/correction engine; imports base, store, tokenizer)
-    │        │
-    └── importer.py (streaming .txt import; imports store, tokenizer)
-             │
 engine.py (TypingSession state machine; imports prediction, store, tokenizer)
-             │
+    │
 ibus_engine.py (IBus adapter; imports apps, config, engine, hotkeys, panel, paths, prediction, store)
-             │
+    │
 config.py (settings validation/atomic persistence; imports hotkeys, paths)
 
-gui.py (GTK4/Adwaita config UI; imports config, hotkeys, paths, cli.autostart_apply,
-        dataset_prompt, store; lazily uses importer/threading)
+gui.py (facade) ──► ui/gui/
+    common.py (GI imports, shared helpers, CSS), window.py (ConfigWindow core + ConfigApp + main),
+    assistant.py, suggestions.py, appearance.py, learning.py, dictionary.py, vocabulary.py,
+    training.py, applications.py, shortcuts_advanced.py (page mixins)
+ui/gui/common.py still imports cli.autostart_apply; cli.cmd_gui lazily imports gui.main.
 cli.py (argparse commands; imports config, paths; lazily imports gui/tray/store/importer)
 
 panel.py (GTK overlay; imports paths/config? uses GTK/X11)
 tray.py (GTK/AppIndicator indicator; imports config, store)
 ```
 
-Known coupling to remove: `gui.py → cli.autostart_apply` and `cli.py → gui.main` form a lazy cycle; GUI/store/prediction are monoliths (see `DECISIONS.md` and `STATUS.md`).
+Known coupling: `ui/gui/common.py → cli.autostart_apply` and `cli.py → gui.main` form a lazy cycle (P6 candidate). Monoliths are now split behind stable facades; ledger/reversal remains the largest storage module.
 
 ## Runtime data flow
 

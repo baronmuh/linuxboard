@@ -21,19 +21,18 @@ Code is identical to universal final code commit `13d2665`; commits `1f53f5b`/`b
 ## Completed in restructure mission so far
 
 - Audit and baseline captured (`audit/evidence/restructure/baseline/`), baseline script `audit/scripts/capture_baseline_snapshot.py`.
-- Specification, architecture, contracts, project map, decisions and status documents started in `docs/`.
+- P1: living specs/architecture/contracts/project map/decisions/status in `docs/`; historical audit reports marked superseded; `README.md` trimmed; contract tests `tests/test_contracts.py` (7 tests) and differential comparator added.
+- P2: dead imports/constants and non-essential comments/docstrings removed (`59ef83c`); full tests + E2E preserved.
+- P3: `gui.py` split into `ui/gui/` page mixins behind `gui.py` facade (`d71007d`).
+- P4: `store.py` split into `storage/` mixins behind `store.py` facade (`2bc388a`), with local-import fix (`61ee025`).
+- P5: `prediction.py` split into `model/` mixins behind `prediction.py` facade (`6ba4a03`).
 - Pending approval: protected `AGENTS.md` write was blocked by the host approval timeout; must be explicitly approved before writing.
 
 ## Backlog (ordered)
 
-1. Add `AGENTS.md` after explicit approval; trim `README.md` to a concise user entry point; mark historical audit reports as superseded (no deletion of evidence).
-2. Add baseline contract/characterization tests (`tests/test_contracts.py`) and differential snapshot comparison mode; run before/after every refactor.
-3. P2: remove dead code/unused imports/constants and non-essential comments/docstrings; move rationale to `docs/`; verify goldens/tests/benchmarks.
-4. P3: split `gui.py` into `ui/gui/` pages/widgets with `ConfigWindow` façade; remove `cli↔gui` cycle; validate GUI 133 + E2E.
-5. P4: split `store.py` into `storage/` internals behind `PersonalStore` façade; keep schema v5 and exact rollback; validate persistence/transfer/rollback tests.
-6. P5: split `prediction.py` into model/spelling/suggestion internals behind `PredictionEngine` façade; compare accuracy/latency against baseline.
-7. P6: evaluate CLI package split and `pyproject.toml`/console entry point (requires approval); decide tracking of `data/raw` (13 MB) and `tests/fixtures/base_fr.db` (4.6 MB).
-8. Re-run full regression + baseline diff + update final validation report (`audit/evidence/restructure/REPORT.md`).
+1. Obtain explicit approval for protected `AGENTS.md` and write it.
+2. P6: evaluate CLI package split / remove `cli↔gui` cycle and `pyproject.toml` console entry point (requires approval); decide tracking of `data/raw` (13 MB) and `tests/fixtures/base_fr.db` (4.6 MB).
+3. Run final full regression (unit, all functional/E2E, benchmarks, universal quick/evidence as needed), baseline differential, record logs under `audit/evidence/restructure/final/`, and write `audit/evidence/restructure/REPORT.md`.
 
 ## Known limitations / unverified (pre-existing)
 
