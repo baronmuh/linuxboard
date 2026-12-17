@@ -3,7 +3,9 @@
 **Commits (latest phase):** `695289b` (Universal Unicode segmentation, import-only
 languages, language manager), `72e5de3` (adaptive profiles, mixed-language
 detection, universal tests), `562e9b0` (universal evaluation, research, ablation
-scripts), plus documentation/evidence commits and the final tuning commits.
+scripts), `13d2665` (ASCII tokenization optimization, OOV floor tuning,
+mixed-language detection), `1f53f5b` (universal report, research and final
+evidence).
 Research context and literature references: `audit/RESEARCH.md`.
 
 ## 1. What changed
