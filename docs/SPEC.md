@@ -1,0 +1,62 @@
+# Functional specification
+
+This document describes the implemented behavior reconstructed from the runtime code, CLI/GUI tests and E2E harness. Items marked *Ambiguity* need a human decision; unverified host limitations appear in `STATUS.md`.
+
+## 1. Purpose
+
+Local Linux IBus typing assistant (English only by default) that predicts, completes and autocorrects text, learns from typing and imported `.txt` corpora for any language, keeps statistics privately and reversibly, and offers a GTK4 configuration app plus CLI. No keyboard interception, synthetic keystrokes, clipboard insertion, network transfer or raw-transcript storage.
+
+## 2. Typing and suggestions
+
+- Disabled/private/excluded/password/non-prose contexts pass input through unchanged and do not learn (level-2 `hint`, purpose `PASSWORD`, `NUMBER`, `DIGITS`, `PHONE`, `URL`, `EMAIL`, excluded apps, terminal purposes).
+- Completion: typing a prefix offers learned-word completions; `Space` accepts a confident inline completion when `accept_completion_on_space` and `inline_completion` are enabled, otherwise commits the typed word with one trailing space.
+- Next-word predictions are offered after a space/boundary from pooled unigram/n-gram/association statistics; `Space` never auto-inserts a next-word prediction. `Tab` enters selection mode; arrows cycle; Enter accepts; Escape cancels; click commits without stealing focus.
+- Autocorrection on Space applies only above `autocorrect_threshold` and only when `autocorrect`/relevant toggle is enabled; no-change hypothesis protects attested words. `typo_correction` and `accent_correction` select the kind of correction; corrections learn accepted/rejected preference bias.
+- In-place editing of a committed word before the caret offers panel suggestions only and replaces exactly `edit_word` characters via IBus DeleteSurroundingText + CommitText when accepted.
+- Display-only auto-capitalization: learned casing posterior may render a capitalized form/preedit; committed raw text is not rewritten except normal correction rules.
+- Dead keys: composed mark handled locally (`NFC`), spacing fallback on Space. Backspace/Escape/focus-out/reset restore or abandon composition according to adapter tests.
+- Continuous-script mode (e.g. Han/Kana/Thai): each uncased grapheme cluster commits directly without an added space and triggers next-grapheme prediction; selecting a candidate commits it without a space.
+- Mixed-language typing detects language from learned base/personal evidence and context; code-switching uses the same lexicon/model per language.
+
+## 3. Learning and personalization
+
+- Learning sources: accepted commits/words, n-grams (2–4 tokens), skip-gram associations, casing observations (`caps_count`/`corpus_count`), correction accepted/rejected events, style/profile counters, imported datasets, manual words, blocked words.
+- Settings gate learning (`learning.enabled`, `learn_words`, `learn_context`, `learn_corrections`, `learn_style`) and `private_mode` disables learning globally; disabled assistant also suppresses assistance/learning.
+- Recency weighting uses `advanced.recency_half_life_days`; base/personal/import weights use `advanced.base_weight`, `personal_boost`, `learning.import_weight`.
+- Every learning commit writes materialized counters plus one event-record delta payload; events are reversible.
+- `forget_recent(seconds|since_ts)` reverses events in a time window; `remove_dataset(id)` removes that dataset's events and replays remaining events for exact restoration; `reset_learning` clears learned statistics while optionally keeping manual words/blocked entries; `prune_history(days)` trims rollback history while keeping counters.
+- `delete_language(lang)` removes all data/registry entries only for that language; disabling a language preserves its statistics. `delete_words/reset_word_statistics/block_word/unblock_word/manual word` are per-word operations.
+- Private file permissions (`0700` dirs, `0600` sensitive files); export/import model copies/verifies a consistent SQLite database.
+
+## 4. Languages and imports
+
+- Default settings: `languages=["en"]`, `primary_language="en"`. Only `gboard_linux/data/base_en.db` is bundled; missing base models use `EmptyBaseModel`.
+- Any BCP-47-like code matching `^[a-z]{2,8}(?:[-_][a-z0-9]{2,8})*$` normalizes to lowercase hyphen form and can be added, configured, enabled, disabled, removed or purged.
+- Language profile metadata: display name, script, direction (`auto|ltr|rtl`), tokenization override (`continuous=-1|0|1`), notes; `language_mode()` derives `word` vs `continuous` from imported style profile (`chunks`, `letters`, `cased_chars`, `spaces`, `long_chunks`) unless overridden; small uncased/space-free samples are continuous.
+- `.txt` import is incremental UTF-8 with replacement, 64 KiB reads, token-carry across chunks, sentence boundaries across Unicode terminators/newlines, 16k-token batches, bounded n-gram/association per batch, progress callback, cancellation and exact rollback on cancel/error.
+- Import auto-registers/auto-enables the language in settings; manual dataset removal reverses its events; pre-existing languages/data remain intact.
+- Tokenizer: NFC normalization, apostrophe/hyphen unification, extended grapheme clusters (marks/ZWJ/variation selectors/regional pairs/virama), word mode (Unicode letters+marks+connectors), continuous mode (uncased graphemes + cased word runs), max token length 64, generic sentence/boundary punctuation.
+
+## 5. Dataset-generation assistant
+
+- `build_prompt(lang, target_words, profession, interests, style, include_* , name, script, direction, spaced, cased, dialect, batch_words)` returns a prompt that first asks up to 8 interview questions, waits for answers, confirms language variety/conventions, then requests natural coherent text in the target language with native script/direction/spacing/casing, realistic vocabulary/grammar/morphology/expressions/registers/orthography/associations/professional/everyday scenarios, avoids word lists/repetition/rare-heavy bias, and splits large budgets into coherent batches separated by `---`.
+- `size_details(words)` returns `(kilobytes≈words*6/1000, tokens≈words*1.3)`; `SIZE_PRESETS` 5k/15k/40k/80k words; `prompt_summary` gives language/size/tokens summary.
+- GUI Training page provides target language from available languages, dialect field, size combo, personalization entries/switches, live prompt preview/summary, copy button, four-step instructions.
+- *Ambiguity:* prompt labels `LANGUAGE_NAMES` currently contains only en/fr compatibility names; other languages use configured metadata/name or code.
+
+## 6. Configuration and interfaces
+
+- Settings are JSON at `paths.settings_path()`, atomically written; `config.validate` is total and fills defaults/clamps ranges; unknown top-level keys are preserved.
+- Default settings and ranges are in `docs/CONTRACTS.md`; `config.load_settings` falls back to defaults on unreadable/invalid JSON.
+- CLI (`gboard`) provides status/enable/disable/toggle/private/forget/import/datasets/word/search/language/export-model/import-model/reset/autostart/settings/set/gui/tray/doctor; exit 0 success, 2 invalid input/usage/not found cases as implemented in `cli.py`.
+- GUI `ConfigWindow` pages: Assistant, Suggestions, Appearance, Learning, Dictionary, Vocabulary, Training data, Applications, Shortcuts, Advanced; sidebar navigation, live preview, toasts, confirmations for destructive actions.
+- IBus adapter: engine active only when enabled/selected; direct pass-through when gate inactive; panel positioning/size/suffix style from settings; X11 overlay default, native IBus lookup on Wayland/`panel.mode`.
+- Hotkeys parsed/normalized/matched by `hotkeys.py`; exclusions evaluated by `apps.app_excluded` (`blacklist`/`whitelist`, optional terminal exclusion).
+- Tray indicator launches config/toggles assistant/private via CLI helpers.
+
+## 7. Acceptance criteria (verified baseline)
+
+- Unit 143, CLI 30, GUI 133, panel 10, tray 11, focused-app 9, E2E 40 at 2 ms and 40 at 1 ms pass at baseline `b3bbfb3`.
+- Universal evaluation: 14 languages import-only with no base model; predictions, continuous commits, rollback and benchmarks per `audit/UNIVERSAL_REPORT.md` and `audit/evidence/universal/`.
+- Baseline contract snapshots: `audit/evidence/restructure/baseline/`.
+- Non-regression gate and known limitations: `docs/STATUS.md`.

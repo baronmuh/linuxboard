@@ -1,5 +1,8 @@
 # Requirements checklist
 
+> **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
+
+
 Status legend: **V** verified by executed evidence · **P** partially verified
 (platform-dependent part untested in this sandbox) · **F→V** failed at baseline,
 fixed and re-verified · **U** untested.

@@ -1,5 +1,8 @@
 # Architecture & learning report — data-driven prediction, autocorrection and personalization
 
+> **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
+
+
 **Phase commits:** `65e6e21` (casing stats + data-driven spelling/variant indexes),
 `0116cbb` (pooled statistical language model replacing hardcoded rules),
 `d37b181` (generic single-letter eligibility), `b03e77b` / `c0dd68e`

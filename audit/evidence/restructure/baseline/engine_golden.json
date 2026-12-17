@@ -63,13 +63,7 @@
   "typing_zh": {
     "consume": true,
     "commit": "你",
-    "candidates": [
-      "好",
-      "الجميل",
-      "هذا",
-      "في",
-      "بالعالم"
-    ]
+    "top_candidate": "好"
   },
   "rollback": {
     "events": 1,

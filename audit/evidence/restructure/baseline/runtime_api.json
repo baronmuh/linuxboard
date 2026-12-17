@@ -1,0 +1,825 @@
+{
+  "paths": {
+    "autostart_path": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "base_model_dir": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "base_model_path": {
+      "kind": "function",
+      "signature": "(lang: 'str') -> 'Path'"
+    },
+    "config_dir": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "data_dir": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "db_path": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "lock_path": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "run_dir": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    },
+    "settings_path": {
+      "kind": "function",
+      "signature": "() -> 'Path'"
+    }
+  },
+  "hotkeys": {
+    "matches": {
+      "kind": "function",
+      "signature": "(parsed: 'tuple[frozenset[str], str]', pressed_mods: 'set[str]', key: 'str', char: 'str | None' = None) -> 'bool'"
+    },
+    "normalize": {
+      "kind": "function",
+      "signature": "(spec: 'str') -> 'str'"
+    },
+    "parse": {
+      "kind": "function",
+      "signature": "(spec: 'str') -> 'tuple[frozenset[str], str]'"
+    }
+  },
+  "tokenizer": {
+    "char_ngrams": {
+      "kind": "function",
+      "signature": "(word: 'str')"
+    },
+    "deaccent_key": {
+      "kind": "function",
+      "signature": "(word: 'str') -> 'str'"
+    },
+    "detect_continuous": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'bool'"
+    },
+    "graphemes": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'list[str]'"
+    },
+    "is_cased": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_connector": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_digit": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_letter": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_mark": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "last_token": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word') -> 'str'"
+    },
+    "normalize_apostrophes": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    },
+    "normalize_text": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    },
+    "normalize_word": {
+      "kind": "function",
+      "signature": "(word: 'str') -> 'str'"
+    },
+    "split_words_prefix": {
+      "kind": "function",
+      "signature": "(text: 'str', max_words: 'int' = 4, mode: 'str' = 'word')"
+    },
+    "strip_accents": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    },
+    "tokenize": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word')"
+    },
+    "trailing_token_len": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word') -> 'int'"
+    }
+  },
+  "config": {
+    "SettingsCache": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, path: 'Path | None' = None)",
+        "get": "(self) -> 'dict'",
+        "invalidate": "(self) -> 'None'"
+      }
+    },
+    "deep_merge": {
+      "kind": "function",
+      "signature": "(base: 'dict', override: 'dict') -> 'dict'"
+    },
+    "get_dotted": {
+      "kind": "function",
+      "signature": "(d: 'dict', key: 'str', default=None)"
+    },
+    "load_settings": {
+      "kind": "function",
+      "signature": "(path: 'Path | None' = None) -> 'dict'"
+    },
+    "normalize_lang_code": {
+      "kind": "function",
+      "signature": "(code: 'Any') -> 'str | None'"
+    },
+    "save_settings": {
+      "kind": "function",
+      "signature": "(settings: 'dict', path: 'Path | None' = None) -> 'dict'"
+    },
+    "set_dotted": {
+      "kind": "function",
+      "signature": "(d: 'dict', key: 'str', value: 'Any') -> 'None'"
+    },
+    "update_settings": {
+      "kind": "function",
+      "signature": "(mutator: 'Callable[[dict], Any]', path: 'Path | None' = None) -> 'dict'"
+    },
+    "validate": {
+      "kind": "function",
+      "signature": "(raw: 'Any') -> 'dict'"
+    }
+  },
+  "store": {
+    "PersonalStore": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, path: 'str | Path | None' = None, create: 'bool' = True)",
+        "add_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "apply_typing_update": "(self, lang: 'str', payload: 'dict', ts: 'int | None' = None) -> 'int'",
+        "associations_after": "(self, lang: 'str', a: 'str', limit: 'int' = 25)",
+        "block_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "blocked_set": "(self, lang: 'str') -> 'set[str]'",
+        "checkpoint": "(self) -> 'None'",
+        "close": "(self) -> 'None'",
+        "correction_bias": "(self, lang: 'str', wrong: 'str', right: 'str') -> 'tuple[int, int]'",
+        "correction_bias_batch": "(self, lang: 'str', wrong: 'str', rights: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "count_events_since": "(self, since_ts: 'int', until_ts: 'int | None' = None) -> 'tuple[int, int]'",
+        "create_dataset": "(self, name: 'str', path: 'str', lang: 'str') -> 'int'",
+        "data_version": "(self) -> 'int'",
+        "delete_language": "(self, lang: 'str') -> 'dict'",
+        "delete_words": "(self, lang: 'str', words: 'Iterable[str]', block: 'bool' = False) -> 'dict'",
+        "ensure_language": "(self, lang: 'str', name: 'str' = '', script: 'str' = '', direction: 'str' = 'auto', continuous: 'int' = -1) -> 'None'",
+        "export_to": "(self, dest: 'str | Path') -> 'None'",
+        "finish_dataset": "(self, dataset_id: 'int', bytes_: 'int', tokens: 'int', words_learned: 'int', ngrams_learned: 'int', status: 'str' = 'done', error: 'str | None' = None) -> 'None'",
+        "forget_recent": "(self, seconds: 'float | None' = None, since_ts: 'int | None' = None, until_ts: 'int | None' = None, lang: 'str | None' = None, include_import: 'bool' = True) -> 'dict'",
+        "import_from": "(self, source: 'str | Path') -> 'dict'",
+        "invalidate_caches": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_meta": "(self, lang: 'str') -> 'dict'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "language_profile": "(self, lang: 'str') -> 'dict'",
+        "list_datasets": "(self) -> 'list[dict]'",
+        "list_languages": "(self) -> 'list[dict]'",
+        "manual_set": "(self, lang: 'str') -> 'set[str]'",
+        "manual_words": "(self, lang: 'str') -> 'list[str]'",
+        "next_word_counts": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "next_word_counts_total": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'float'",
+        "next_word_distribution": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "next_word_totals": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'tuple[int, int]'",
+        "prefix_words": "(self, lang: 'str', prefix: 'str', limit: 'int' = 4000) -> 'list[tuple[str, int, int, int]]'",
+        "prune_history": "(self, days: 'int', now: 'int | None' = None) -> 'int'",
+        "record_event": "(self, lang: 'str', source: 'str', payload: 'dict', ts: 'int | None' = None, dataset_id: 'int | None' = None, session: 'int | None' = None) -> 'int'",
+        "remove_dataset": "(self, dataset_id: 'int', progress: 'Callable | None' = None) -> 'dict'",
+        "remove_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "reset_learning": "(self, keep_manual: 'bool' = True, keep_blocked: 'bool' = True) -> 'None'",
+        "reset_word_statistics": "(self, lang: 'str', word: 'str') -> 'bool'",
+        "search_vocabulary": "(self, query: 'str' = '', lang: 'str' = '', sort: 'str' = 'recent', limit: 'int' = 200, offset: 'int' = 0) -> 'list[dict]'",
+        "style_counts": "(self, lang: 'str') -> 'dict[str, int]'",
+        "summary": "(self, lang: 'str | None' = None) -> 'dict'",
+        "top_words": "(self, lang: 'str', limit: 'int' = 80) -> 'list[tuple[str, float]]'",
+        "transaction": "(self, immediate: 'bool' = True)",
+        "unblock_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "unigram_total": "(self, lang: 'str') -> 'tuple[int, int]'",
+        "update_language": "(self, lang: 'str', name: 'str | None' = None, script: 'str | None' = None, direction: 'str | None' = None, continuous: 'int | None' = None, notes: 'str | None' = None) -> 'None'",
+        "vocabulary_chars": "(self, lang: 'str', limit: 'int' = 4000) -> 'list[str]'",
+        "vocabulary_count": "(self, query: 'str' = '', lang: 'str' = '') -> 'int'",
+        "word_case_stats": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_counts": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_row": "(self, lang: 'str', word: 'str')",
+        "words_case_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "words_counts_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int, int]]'"
+      }
+    },
+    "decode_payload": {
+      "kind": "function",
+      "signature": "(blob: 'bytes') -> 'dict'"
+    },
+    "encode_payload": {
+      "kind": "function",
+      "signature": "(payload: 'dict') -> 'bytes'"
+    },
+    "finalize_payload": {
+      "kind": "function",
+      "signature": "(p: 'dict') -> 'dict'"
+    },
+    "merge_payload": {
+      "kind": "function",
+      "signature": "(dst: 'dict', src: 'dict') -> 'None'"
+    }
+  },
+  "base": {
+    "BaseModel": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, lang: 'str', path: 'str | Path | None' = None)",
+        "alias_variants": "(self, kind: 'int', key: 'str', limit: 'int' = 24) -> 'list[tuple[str, float, float, int]]'",
+        "alphabet": "(self) -> 'str'",
+        "canonical_case": "(self, word: 'str') -> 'bool'",
+        "case_stats": "(self, word: 'str') -> 'tuple[float, float]'",
+        "close": "(self)",
+        "is_word": "(self, word: 'str') -> 'bool'",
+        "ngram_context": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "ngram_counts": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 40) -> 'list[tuple[str, float]]'",
+        "ngram_total": "(self, ord_: 'int', ctx: 'str') -> 'float'",
+        "prefix": "(self, prefix: 'str', limit: 'int' = 40) -> 'list[tuple[str, float]]'",
+        "prepare": "(self)",
+        "spelling_logprob": "(self, word: 'str') -> 'float'",
+        "stats": "(self) -> 'dict'",
+        "top_words": "(self, limit: 'int' = 80) -> 'list[str]'",
+        "word_info": "(self, word: 'str')"
+      }
+    },
+    "EmptyBaseModel": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, lang: 'str')",
+        "alias_variants": "(self, kind: 'int', key: 'str', limit: 'int' = 24)",
+        "alphabet": "(self) -> 'str'",
+        "canonical_case": "(self, word: 'str') -> 'bool'",
+        "case_stats": "(self, word: 'str') -> 'tuple[float, float]'",
+        "close": "(self) -> 'None'",
+        "is_word": "(self, word: 'str') -> 'bool'",
+        "ngram_context": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "ngram_counts": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "ngram_total": "(self, ord_: 'int', ctx: 'str') -> 'float'",
+        "prefix": "(self, prefix: 'str', limit: 'int' = 40)",
+        "prepare": "(self)",
+        "spelling_logprob": "(self, word: 'str') -> 'float'",
+        "stats": "(self) -> 'dict'",
+        "top_words": "(self, limit: 'int' = 80)",
+        "word_info": "(self, word: 'str')"
+      }
+    },
+    "deaccent_key": {
+      "kind": "function",
+      "signature": "(word: 'str') -> 'str'"
+    }
+  },
+  "prediction": {
+    "BaseModel": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, lang: 'str', path: 'str | Path | None' = None)",
+        "alias_variants": "(self, kind: 'int', key: 'str', limit: 'int' = 24) -> 'list[tuple[str, float, float, int]]'",
+        "alphabet": "(self) -> 'str'",
+        "canonical_case": "(self, word: 'str') -> 'bool'",
+        "case_stats": "(self, word: 'str') -> 'tuple[float, float]'",
+        "close": "(self)",
+        "is_word": "(self, word: 'str') -> 'bool'",
+        "ngram_context": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "ngram_counts": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 40) -> 'list[tuple[str, float]]'",
+        "ngram_total": "(self, ord_: 'int', ctx: 'str') -> 'float'",
+        "prefix": "(self, prefix: 'str', limit: 'int' = 40) -> 'list[tuple[str, float]]'",
+        "prepare": "(self)",
+        "spelling_logprob": "(self, word: 'str') -> 'float'",
+        "stats": "(self) -> 'dict'",
+        "top_words": "(self, limit: 'int' = 80) -> 'list[str]'",
+        "word_info": "(self, word: 'str')"
+      }
+    },
+    "EmptyBaseModel": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, lang: 'str')",
+        "alias_variants": "(self, kind: 'int', key: 'str', limit: 'int' = 24)",
+        "alphabet": "(self) -> 'str'",
+        "canonical_case": "(self, word: 'str') -> 'bool'",
+        "case_stats": "(self, word: 'str') -> 'tuple[float, float]'",
+        "close": "(self) -> 'None'",
+        "is_word": "(self, word: 'str') -> 'bool'",
+        "ngram_context": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "ngram_counts": "(self, ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "ngram_total": "(self, ord_: 'int', ctx: 'str') -> 'float'",
+        "prefix": "(self, prefix: 'str', limit: 'int' = 40)",
+        "prepare": "(self)",
+        "spelling_logprob": "(self, word: 'str') -> 'float'",
+        "stats": "(self) -> 'dict'",
+        "top_words": "(self, limit: 'int' = 80)",
+        "word_info": "(self, word: 'str')"
+      }
+    },
+    "PersonalStore": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, path: 'str | Path | None' = None, create: 'bool' = True)",
+        "add_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "apply_typing_update": "(self, lang: 'str', payload: 'dict', ts: 'int | None' = None) -> 'int'",
+        "associations_after": "(self, lang: 'str', a: 'str', limit: 'int' = 25)",
+        "block_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "blocked_set": "(self, lang: 'str') -> 'set[str]'",
+        "checkpoint": "(self) -> 'None'",
+        "close": "(self) -> 'None'",
+        "correction_bias": "(self, lang: 'str', wrong: 'str', right: 'str') -> 'tuple[int, int]'",
+        "correction_bias_batch": "(self, lang: 'str', wrong: 'str', rights: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "count_events_since": "(self, since_ts: 'int', until_ts: 'int | None' = None) -> 'tuple[int, int]'",
+        "create_dataset": "(self, name: 'str', path: 'str', lang: 'str') -> 'int'",
+        "data_version": "(self) -> 'int'",
+        "delete_language": "(self, lang: 'str') -> 'dict'",
+        "delete_words": "(self, lang: 'str', words: 'Iterable[str]', block: 'bool' = False) -> 'dict'",
+        "ensure_language": "(self, lang: 'str', name: 'str' = '', script: 'str' = '', direction: 'str' = 'auto', continuous: 'int' = -1) -> 'None'",
+        "export_to": "(self, dest: 'str | Path') -> 'None'",
+        "finish_dataset": "(self, dataset_id: 'int', bytes_: 'int', tokens: 'int', words_learned: 'int', ngrams_learned: 'int', status: 'str' = 'done', error: 'str | None' = None) -> 'None'",
+        "forget_recent": "(self, seconds: 'float | None' = None, since_ts: 'int | None' = None, until_ts: 'int | None' = None, lang: 'str | None' = None, include_import: 'bool' = True) -> 'dict'",
+        "import_from": "(self, source: 'str | Path') -> 'dict'",
+        "invalidate_caches": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_meta": "(self, lang: 'str') -> 'dict'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "language_profile": "(self, lang: 'str') -> 'dict'",
+        "list_datasets": "(self) -> 'list[dict]'",
+        "list_languages": "(self) -> 'list[dict]'",
+        "manual_set": "(self, lang: 'str') -> 'set[str]'",
+        "manual_words": "(self, lang: 'str') -> 'list[str]'",
+        "next_word_counts": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "next_word_counts_total": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'float'",
+        "next_word_distribution": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "next_word_totals": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'tuple[int, int]'",
+        "prefix_words": "(self, lang: 'str', prefix: 'str', limit: 'int' = 4000) -> 'list[tuple[str, int, int, int]]'",
+        "prune_history": "(self, days: 'int', now: 'int | None' = None) -> 'int'",
+        "record_event": "(self, lang: 'str', source: 'str', payload: 'dict', ts: 'int | None' = None, dataset_id: 'int | None' = None, session: 'int | None' = None) -> 'int'",
+        "remove_dataset": "(self, dataset_id: 'int', progress: 'Callable | None' = None) -> 'dict'",
+        "remove_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "reset_learning": "(self, keep_manual: 'bool' = True, keep_blocked: 'bool' = True) -> 'None'",
+        "reset_word_statistics": "(self, lang: 'str', word: 'str') -> 'bool'",
+        "search_vocabulary": "(self, query: 'str' = '', lang: 'str' = '', sort: 'str' = 'recent', limit: 'int' = 200, offset: 'int' = 0) -> 'list[dict]'",
+        "style_counts": "(self, lang: 'str') -> 'dict[str, int]'",
+        "summary": "(self, lang: 'str | None' = None) -> 'dict'",
+        "top_words": "(self, lang: 'str', limit: 'int' = 80) -> 'list[tuple[str, float]]'",
+        "transaction": "(self, immediate: 'bool' = True)",
+        "unblock_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "unigram_total": "(self, lang: 'str') -> 'tuple[int, int]'",
+        "update_language": "(self, lang: 'str', name: 'str | None' = None, script: 'str | None' = None, direction: 'str | None' = None, continuous: 'int | None' = None, notes: 'str | None' = None) -> 'None'",
+        "vocabulary_chars": "(self, lang: 'str', limit: 'int' = 4000) -> 'list[str]'",
+        "vocabulary_count": "(self, query: 'str' = '', lang: 'str' = '') -> 'int'",
+        "word_case_stats": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_counts": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_row": "(self, lang: 'str', word: 'str')",
+        "words_case_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "words_counts_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int, int]]'"
+      }
+    },
+    "PredictionEngine": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, store: 'PersonalStore', base_dir=None)",
+        "accept_autocorrect": "(self, active: 'dict | None', settings: 'dict') -> 'dict | None'",
+        "base": "(self, lang: 'str') -> 'BaseModel | EmptyBaseModel'",
+        "canonical": "(self, word: 'str', lang: 'str') -> 'bool'",
+        "close": "(self) -> 'None'",
+        "completions": "(self, buffer: 'str', langs: 'list[str]', settings: 'dict', limit: 'int' = 8, sentence_start: 'bool' = False, context: 'list[str] | None' = None) -> 'list[dict]'",
+        "context_lang": "(self, context_words: 'list[str]', langs: 'list[str]', primary: 'str' = 'en') -> 'str'",
+        "corrections": "(self, buffer: 'str', context: 'list[str]', langs: 'list[str]', settings: 'dict', limit: 'int' = 5, sentence_start: 'bool' = False, primary: 'str' = 'en') -> 'list[dict]'",
+        "display_word": "(self, word: 'str', lang: 'str', sentence_start: 'bool' = False, typed: 'str | None' = None) -> 'str'",
+        "guess_lang": "(self, word: 'str', context_words: 'list[str]', langs: 'list[str]', primary: 'str' = 'en') -> 'str'",
+        "has_accent": "(word: 'str') -> 'bool'",
+        "invalidate": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "next_words": "(self, context: 'list[str]', langs: 'list[str]', settings: 'dict', sentence_start: 'bool' = False, limit: 'int' = 8, primary: 'str' = 'en') -> 'list[dict]'",
+        "suggest": "(self, buffer: 'str', context: 'list[str]', sentence_start: 'bool', settings: 'dict', primary: 'str' = 'en') -> 'dict'",
+        "sync": "(self, settings: 'dict') -> 'None'",
+        "typed_is_real_word": "(self, buffer: 'str', langs: 'list[str]') -> 'bool'",
+        "typed_word_score": "(self, buffer: 'str', langs: 'list[str]', settings: 'dict') -> 'float'"
+      }
+    },
+    "graphemes": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'list[str]'"
+    },
+    "is_letter": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_mark": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "strip_accents": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    }
+  },
+  "engine": {
+    "PersonalStore": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, path: 'str | Path | None' = None, create: 'bool' = True)",
+        "add_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "apply_typing_update": "(self, lang: 'str', payload: 'dict', ts: 'int | None' = None) -> 'int'",
+        "associations_after": "(self, lang: 'str', a: 'str', limit: 'int' = 25)",
+        "block_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "blocked_set": "(self, lang: 'str') -> 'set[str]'",
+        "checkpoint": "(self) -> 'None'",
+        "close": "(self) -> 'None'",
+        "correction_bias": "(self, lang: 'str', wrong: 'str', right: 'str') -> 'tuple[int, int]'",
+        "correction_bias_batch": "(self, lang: 'str', wrong: 'str', rights: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "count_events_since": "(self, since_ts: 'int', until_ts: 'int | None' = None) -> 'tuple[int, int]'",
+        "create_dataset": "(self, name: 'str', path: 'str', lang: 'str') -> 'int'",
+        "data_version": "(self) -> 'int'",
+        "delete_language": "(self, lang: 'str') -> 'dict'",
+        "delete_words": "(self, lang: 'str', words: 'Iterable[str]', block: 'bool' = False) -> 'dict'",
+        "ensure_language": "(self, lang: 'str', name: 'str' = '', script: 'str' = '', direction: 'str' = 'auto', continuous: 'int' = -1) -> 'None'",
+        "export_to": "(self, dest: 'str | Path') -> 'None'",
+        "finish_dataset": "(self, dataset_id: 'int', bytes_: 'int', tokens: 'int', words_learned: 'int', ngrams_learned: 'int', status: 'str' = 'done', error: 'str | None' = None) -> 'None'",
+        "forget_recent": "(self, seconds: 'float | None' = None, since_ts: 'int | None' = None, until_ts: 'int | None' = None, lang: 'str | None' = None, include_import: 'bool' = True) -> 'dict'",
+        "import_from": "(self, source: 'str | Path') -> 'dict'",
+        "invalidate_caches": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_meta": "(self, lang: 'str') -> 'dict'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "language_profile": "(self, lang: 'str') -> 'dict'",
+        "list_datasets": "(self) -> 'list[dict]'",
+        "list_languages": "(self) -> 'list[dict]'",
+        "manual_set": "(self, lang: 'str') -> 'set[str]'",
+        "manual_words": "(self, lang: 'str') -> 'list[str]'",
+        "next_word_counts": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "next_word_counts_total": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'float'",
+        "next_word_distribution": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "next_word_totals": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'tuple[int, int]'",
+        "prefix_words": "(self, lang: 'str', prefix: 'str', limit: 'int' = 4000) -> 'list[tuple[str, int, int, int]]'",
+        "prune_history": "(self, days: 'int', now: 'int | None' = None) -> 'int'",
+        "record_event": "(self, lang: 'str', source: 'str', payload: 'dict', ts: 'int | None' = None, dataset_id: 'int | None' = None, session: 'int | None' = None) -> 'int'",
+        "remove_dataset": "(self, dataset_id: 'int', progress: 'Callable | None' = None) -> 'dict'",
+        "remove_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "reset_learning": "(self, keep_manual: 'bool' = True, keep_blocked: 'bool' = True) -> 'None'",
+        "reset_word_statistics": "(self, lang: 'str', word: 'str') -> 'bool'",
+        "search_vocabulary": "(self, query: 'str' = '', lang: 'str' = '', sort: 'str' = 'recent', limit: 'int' = 200, offset: 'int' = 0) -> 'list[dict]'",
+        "style_counts": "(self, lang: 'str') -> 'dict[str, int]'",
+        "summary": "(self, lang: 'str | None' = None) -> 'dict'",
+        "top_words": "(self, lang: 'str', limit: 'int' = 80) -> 'list[tuple[str, float]]'",
+        "transaction": "(self, immediate: 'bool' = True)",
+        "unblock_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "unigram_total": "(self, lang: 'str') -> 'tuple[int, int]'",
+        "update_language": "(self, lang: 'str', name: 'str | None' = None, script: 'str | None' = None, direction: 'str | None' = None, continuous: 'int | None' = None, notes: 'str | None' = None) -> 'None'",
+        "vocabulary_chars": "(self, lang: 'str', limit: 'int' = 4000) -> 'list[str]'",
+        "vocabulary_count": "(self, query: 'str' = '', lang: 'str' = '') -> 'int'",
+        "word_case_stats": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_counts": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_row": "(self, lang: 'str', word: 'str')",
+        "words_case_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "words_counts_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int, int]]'"
+      }
+    },
+    "PredictionEngine": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, store: 'PersonalStore', base_dir=None)",
+        "accept_autocorrect": "(self, active: 'dict | None', settings: 'dict') -> 'dict | None'",
+        "base": "(self, lang: 'str') -> 'BaseModel | EmptyBaseModel'",
+        "canonical": "(self, word: 'str', lang: 'str') -> 'bool'",
+        "close": "(self) -> 'None'",
+        "completions": "(self, buffer: 'str', langs: 'list[str]', settings: 'dict', limit: 'int' = 8, sentence_start: 'bool' = False, context: 'list[str] | None' = None) -> 'list[dict]'",
+        "context_lang": "(self, context_words: 'list[str]', langs: 'list[str]', primary: 'str' = 'en') -> 'str'",
+        "corrections": "(self, buffer: 'str', context: 'list[str]', langs: 'list[str]', settings: 'dict', limit: 'int' = 5, sentence_start: 'bool' = False, primary: 'str' = 'en') -> 'list[dict]'",
+        "display_word": "(self, word: 'str', lang: 'str', sentence_start: 'bool' = False, typed: 'str | None' = None) -> 'str'",
+        "guess_lang": "(self, word: 'str', context_words: 'list[str]', langs: 'list[str]', primary: 'str' = 'en') -> 'str'",
+        "has_accent": "(word: 'str') -> 'bool'",
+        "invalidate": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "next_words": "(self, context: 'list[str]', langs: 'list[str]', settings: 'dict', sentence_start: 'bool' = False, limit: 'int' = 8, primary: 'str' = 'en') -> 'list[dict]'",
+        "suggest": "(self, buffer: 'str', context: 'list[str]', sentence_start: 'bool', settings: 'dict', primary: 'str' = 'en') -> 'dict'",
+        "sync": "(self, settings: 'dict') -> 'None'",
+        "typed_is_real_word": "(self, buffer: 'str', langs: 'list[str]') -> 'bool'",
+        "typed_word_score": "(self, buffer: 'str', langs: 'list[str]', settings: 'dict') -> 'float'"
+      }
+    },
+    "TypingSession": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, store: 'PersonalStore', settings: 'dict', predict: 'PredictionEngine | None' = None, primary: 'str | None' = None, now_fn=None)",
+        "candidate_clicked": "(self, index: 'int') -> 'dict'",
+        "deactivate": "(self) -> 'None'",
+        "discard": "(self) -> 'None'",
+        "focus_out": "(self) -> 'str | None'",
+        "handle_arrow": "(self, direction: 'str') -> 'dict'",
+        "handle_backspace": "(self) -> 'dict'",
+        "handle_char": "(self, ch: 'str') -> 'dict'",
+        "handle_dead": "(self, combining: 'str', spacing: 'str', visual: 'str' = '') -> 'dict'",
+        "handle_enter": "(self) -> 'dict'",
+        "handle_escape": "(self) -> 'dict'",
+        "handle_other": "(self) -> 'dict'",
+        "handle_space": "(self) -> 'dict'",
+        "handle_tab": "(self) -> 'dict'",
+        "learning_enabled": "(self) -> 'bool'",
+        "note_commit": "(self, text: 'str', delete_before: 'int' = 0) -> 'None'",
+        "reset": "(self) -> 'str | None'",
+        "set_app_excluded": "(self, excluded: 'bool') -> 'None'",
+        "set_content_type": "(self, purpose: 'str', hint: 'int' = 0, private_hint: 'bool' = False) -> 'None'",
+        "sync_surrounding": "(self, text: 'str', cursor: 'int', anchor: 'int') -> 'str | None'",
+        "take_abandon_commit": "(self) -> 'str | None'",
+        "ui": "(self) -> 'dict'",
+        "update_settings": "(self, settings: 'dict') -> 'None'"
+      }
+    },
+    "is_cased": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_letter": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_mark": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "normalize_apostrophes": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    },
+    "split_words_prefix": {
+      "kind": "function",
+      "signature": "(text: 'str', max_words: 'int' = 4, mode: 'str' = 'word')"
+    },
+    "tokenize": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word')"
+    },
+    "trailing_token_len": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word') -> 'int'"
+    }
+  },
+  "importer": {
+    "ImportCancelled": {
+      "kind": "class",
+      "methods": {}
+    },
+    "PersonalStore": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, path: 'str | Path | None' = None, create: 'bool' = True)",
+        "add_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "apply_typing_update": "(self, lang: 'str', payload: 'dict', ts: 'int | None' = None) -> 'int'",
+        "associations_after": "(self, lang: 'str', a: 'str', limit: 'int' = 25)",
+        "block_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "blocked_set": "(self, lang: 'str') -> 'set[str]'",
+        "checkpoint": "(self) -> 'None'",
+        "close": "(self) -> 'None'",
+        "correction_bias": "(self, lang: 'str', wrong: 'str', right: 'str') -> 'tuple[int, int]'",
+        "correction_bias_batch": "(self, lang: 'str', wrong: 'str', rights: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "count_events_since": "(self, since_ts: 'int', until_ts: 'int | None' = None) -> 'tuple[int, int]'",
+        "create_dataset": "(self, name: 'str', path: 'str', lang: 'str') -> 'int'",
+        "data_version": "(self) -> 'int'",
+        "delete_language": "(self, lang: 'str') -> 'dict'",
+        "delete_words": "(self, lang: 'str', words: 'Iterable[str]', block: 'bool' = False) -> 'dict'",
+        "ensure_language": "(self, lang: 'str', name: 'str' = '', script: 'str' = '', direction: 'str' = 'auto', continuous: 'int' = -1) -> 'None'",
+        "export_to": "(self, dest: 'str | Path') -> 'None'",
+        "finish_dataset": "(self, dataset_id: 'int', bytes_: 'int', tokens: 'int', words_learned: 'int', ngrams_learned: 'int', status: 'str' = 'done', error: 'str | None' = None) -> 'None'",
+        "forget_recent": "(self, seconds: 'float | None' = None, since_ts: 'int | None' = None, until_ts: 'int | None' = None, lang: 'str | None' = None, include_import: 'bool' = True) -> 'dict'",
+        "import_from": "(self, source: 'str | Path') -> 'dict'",
+        "invalidate_caches": "(self) -> 'None'",
+        "is_continuous": "(self, lang: 'str') -> 'bool'",
+        "language_meta": "(self, lang: 'str') -> 'dict'",
+        "language_mode": "(self, lang: 'str') -> 'str'",
+        "language_profile": "(self, lang: 'str') -> 'dict'",
+        "list_datasets": "(self) -> 'list[dict]'",
+        "list_languages": "(self) -> 'list[dict]'",
+        "manual_set": "(self, lang: 'str') -> 'set[str]'",
+        "manual_words": "(self, lang: 'str') -> 'list[str]'",
+        "next_word_counts": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 40)",
+        "next_word_counts_total": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'float'",
+        "next_word_distribution": "(self, lang: 'str', ord_: 'int', ctx: 'str', limit: 'int' = 48)",
+        "next_word_totals": "(self, lang: 'str', ord_: 'int', ctx: 'str') -> 'tuple[int, int]'",
+        "prefix_words": "(self, lang: 'str', prefix: 'str', limit: 'int' = 4000) -> 'list[tuple[str, int, int, int]]'",
+        "prune_history": "(self, days: 'int', now: 'int | None' = None) -> 'int'",
+        "record_event": "(self, lang: 'str', source: 'str', payload: 'dict', ts: 'int | None' = None, dataset_id: 'int | None' = None, session: 'int | None' = None) -> 'int'",
+        "remove_dataset": "(self, dataset_id: 'int', progress: 'Callable | None' = None) -> 'dict'",
+        "remove_manual_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "reset_learning": "(self, keep_manual: 'bool' = True, keep_blocked: 'bool' = True) -> 'None'",
+        "reset_word_statistics": "(self, lang: 'str', word: 'str') -> 'bool'",
+        "search_vocabulary": "(self, query: 'str' = '', lang: 'str' = '', sort: 'str' = 'recent', limit: 'int' = 200, offset: 'int' = 0) -> 'list[dict]'",
+        "style_counts": "(self, lang: 'str') -> 'dict[str, int]'",
+        "summary": "(self, lang: 'str | None' = None) -> 'dict'",
+        "top_words": "(self, lang: 'str', limit: 'int' = 80) -> 'list[tuple[str, float]]'",
+        "transaction": "(self, immediate: 'bool' = True)",
+        "unblock_word": "(self, lang: 'str', word: 'str') -> 'None'",
+        "unigram_total": "(self, lang: 'str') -> 'tuple[int, int]'",
+        "update_language": "(self, lang: 'str', name: 'str | None' = None, script: 'str | None' = None, direction: 'str | None' = None, continuous: 'int | None' = None, notes: 'str | None' = None) -> 'None'",
+        "vocabulary_chars": "(self, lang: 'str', limit: 'int' = 4000) -> 'list[str]'",
+        "vocabulary_count": "(self, query: 'str' = '', lang: 'str' = '') -> 'int'",
+        "word_case_stats": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_counts": "(self, lang: 'str', word: 'str') -> 'tuple[int, int]'",
+        "word_row": "(self, lang: 'str', word: 'str')",
+        "words_case_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int]]'",
+        "words_counts_batch": "(self, lang: 'str', words: 'Iterable[str]') -> 'dict[str, tuple[int, int, int]]'"
+      }
+    },
+    "detect_continuous": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'bool'"
+    },
+    "finalize_payload": {
+      "kind": "function",
+      "signature": "(p: 'dict') -> 'dict'"
+    },
+    "graphemes": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'list[str]'"
+    },
+    "import_text_file": {
+      "kind": "function",
+      "signature": "(path: 'str | Path', lang: 'str', store: 'PersonalStore | None' = None, progress: 'Callable[[dict], None] | None' = None, cancel_event=None, batch_tokens: 'int' = 16000, dataset_name: 'str | None' = None, timestamp: 'int | None' = None) -> 'dict'"
+    },
+    "is_cased": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "is_letter": {
+      "kind": "function",
+      "signature": "(ch: 'str') -> 'bool'"
+    },
+    "normalize_text": {
+      "kind": "function",
+      "signature": "(text: 'str') -> 'str'"
+    },
+    "tokenize": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word')"
+    },
+    "trailing_token_len": {
+      "kind": "function",
+      "signature": "(text: 'str', mode: 'str' = 'word') -> 'int'"
+    }
+  },
+  "dataset_prompt": {
+    "build_prompt": {
+      "kind": "function",
+      "signature": "(lang: 'str' = 'en', target_words: 'int' = 15000, profession: 'str' = '', interests: 'str' = '', style: 'str' = '', include_conversations: 'bool' = True, include_professional: 'bool' = True, include_everyday: 'bool' = True, name: 'str' = '', script: 'str' = '', direction: 'str' = 'auto', spaced: 'object' = 'auto', cased: 'object' = 'auto', dialect: 'str' = '', batch_words: 'int' = 2500) -> 'str'"
+    },
+    "prompt_summary": {
+      "kind": "function",
+      "signature": "(lang: 'str', target_words: 'int', name: 'str' = '') -> 'str'"
+    },
+    "size_details": {
+      "kind": "function",
+      "signature": "(words: 'int') -> 'tuple[int, int]'"
+    }
+  },
+  "cli": {
+    "autostart_apply": {
+      "kind": "function",
+      "signature": "(enabled: 'bool') -> 'Path'"
+    },
+    "build_parser": {
+      "kind": "function",
+      "signature": "() -> 'argparse.ArgumentParser'"
+    },
+    "cmd_autostart": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_datasets": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_disable": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_doctor": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_enable": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_export_model": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_forget": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_gui": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_import": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_import_model": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_language": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_private": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_reset": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_search": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_set": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_settings": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_status": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_toggle": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_tray": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "cmd_word": {
+      "kind": "function",
+      "signature": "(args) -> 'int'"
+    },
+    "main": {
+      "kind": "function",
+      "signature": "(argv=None) -> 'int'"
+    },
+    "set_enabled": {
+      "kind": "function",
+      "signature": "(value: 'bool') -> 'dict'"
+    },
+    "set_private": {
+      "kind": "function",
+      "signature": "(value: 'bool') -> 'dict'"
+    },
+    "toggle_enabled": {
+      "kind": "function",
+      "signature": "() -> 'dict'"
+    },
+    "toggle_private": {
+      "kind": "function",
+      "signature": "() -> 'dict'"
+    }
+  },
+  "apps": {
+    "FocusedAppMonitor": {
+      "kind": "class",
+      "methods": {
+        "__init__": "(self, ttl: 'float' = 0.2)",
+        "get": "(self, force: 'bool' = False) -> 'set[str] | None'"
+      }
+    },
+    "app_excluded": {
+      "kind": "function",
+      "signature": "(settings: 'dict', app_ids: 'Iterable[str] | None') -> 'bool'"
+    },
+    "x11_active_window": {
+      "kind": "function",
+      "signature": "() -> 'int | None'"
+    },
+    "x11_window_apps": {
+      "kind": "function",
+      "signature": "(window: 'int | None' = None) -> 'set[str] | None'"
+    }
+  }
+}

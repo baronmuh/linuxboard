@@ -1,5 +1,8 @@
 # Universal language-agnostic engine — implementation & evidence report
 
+> **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
+
+
 **Commits (latest phase):** `695289b` (Universal Unicode segmentation, import-only
 languages, language manager), `72e5de3` (adaptive profiles, mixed-language
 detection, universal tests), `562e9b0` (universal evaluation, research, ablation

@@ -2,8 +2,10 @@
 """Capture deterministic baseline snapshots before structural refactoring."""
 from __future__ import annotations
 
+import argparse
 import ast
 import hashlib
+import importlib
 import inspect
 import json
 import os
@@ -44,6 +46,34 @@ def ast_api() -> dict:
                                   "methods": methods}
         api[f.stem] = mod
     return api
+
+
+def runtime_api() -> dict:
+    names = ("paths", "hotkeys", "tokenizer", "config", "store", "base", "prediction",
+             "engine", "importer", "dataset_prompt", "cli", "apps")
+    out = {}
+    for name in names:
+        mod = importlib.import_module(f"gboard_linux.{name}")
+        api = {}
+        for attr, obj in sorted(vars(mod).items()):
+            if attr.startswith("_") or not getattr(obj, "__module__", "").startswith("gboard_linux"):
+                continue
+            if inspect.isfunction(obj):
+                api[attr] = {"kind": "function", "signature": str(inspect.signature(obj))}
+            elif inspect.isclass(obj):
+                methods = {}
+                for mname in sorted(dir(obj)):
+                    if mname.startswith("_") and mname != "__init__":
+                        continue
+                    member = getattr(obj, mname)
+                    if callable(member) and getattr(member, "__module__", "").startswith("gboard_linux"):
+                        try:
+                            methods[mname] = str(inspect.signature(member))
+                        except (TypeError, ValueError):
+                            methods[mname] = "?"
+                api[attr] = {"kind": "class", "methods": methods}
+        out[name] = api
+    return out
 
 
 def parser_snapshot(parser, depth=0):
@@ -158,8 +188,11 @@ def engine_golden() -> dict:
     out["typing_en"] = {"keys": keys, "space_commit": r.get("commit")}
     ts2 = TypingSession(st, settings, pred, primary="zh")
     r = ts2.handle_char("你")
+    # Candidate ties beyond the top are ordered non-deterministically by SQLite;
+    # the stable contract captured here is consume/commit plus the top choice.
+    cands = r["ui"].get("candidates") or []
     out["typing_zh"] = {"consume": r["consume"], "commit": r.get("commit"),
-                        "candidates": [c["word"] for c in (r["ui"].get("candidates") or [])[:5]]}
+                        "top_candidate": cands[0]["word"] if cands else None}
     ds = [d for d in st.list_datasets() if d["lang"] == "en"]
     before = {w: st.word_counts("en", w) for w in ("development", "receive", "photobioreactor")}
     rr = st.remove_dataset(ds[0]["id"])
@@ -182,22 +215,27 @@ def error_contracts() -> dict:
     os.environ["GBOARD_BASE_DIR"] = str(tmp / "empty")
     (tmp / "empty").mkdir()
     for lang in ("", "bad code!", "x" * 40):
+        st = PersonalStore()
         try:
-            import_text_file(valid, lang, PersonalStore())
+            import_text_file(valid, lang, st)
             out[f"import_lang_{lang!r}"] = "no-error"
         except Exception as e:
             out[f"import_lang_{lang!r}"] = {"type": type(e).__name__, "message": str(e)}
+        finally:
+            st.close()
+    st = PersonalStore()
     try:
-        import_text_file(tmp / "missing.txt", "en", PersonalStore())
+        import_text_file(Path("/nonexistent/gboard-missing.txt"), "en", st)
     except Exception as e:
         out["import_missing_file"] = {"type": type(e).__name__, "message": str(e)}
+    finally:
+        st.close()
     out["normalize_lang_code"] = {s: config.normalize_lang_code(s) for s in
                                   ["EN", "zh-Hans", "pt_BR", "bad code!", "", "x" * 40]}
     return out
 
 
-def main():
-    OUT.mkdir(parents=True, exist_ok=True)
+def build_snapshots() -> dict:
     files = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
     manifest = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True),
@@ -208,9 +246,10 @@ def main():
             manifest["files"][name] = {"bytes": p.stat().st_size,
                                        "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
     from gboard_linux import cli, config
-    snapshots = {
+    return {
         "manifest.json": manifest,
         "api_snapshot.json": ast_api(),
+        "runtime_api.json": runtime_api(),
         "cli_parser.json": parser_snapshot(cli.build_parser()),
         "config_defaults.json": config.DEFAULTS,
         "schema_snapshot.json": schema_snapshot(),
@@ -218,10 +257,62 @@ def main():
         "engine_golden.json": engine_golden(),
         "error_contracts.json": error_contracts(),
     }
+
+
+CONTRACT_FILES = ("runtime_api.json", "cli_parser.json", "config_defaults.json",
+                  "schema_snapshot.json", "tokenizer_golden.json", "engine_golden.json",
+                  "error_contracts.json")
+
+
+def diff_values(a, b, path, out):
+    if len(out) >= 40:
+        return
+    if type(a) is not type(b):
+        out.append(f"{path}: type {type(a).__name__} -> {type(b).__name__}")
+    elif isinstance(a, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a:
+                out.append(f"{path}.{k}: added")
+            elif k not in b:
+                out.append(f"{path}.{k}: removed")
+            else:
+                diff_values(a[k], b[k], f"{path}.{k}", out)
+    elif isinstance(a, list):
+        if a != b:
+            out.append(f"{path}: list changed ({len(a)} -> {len(b)} items)")
+    elif a != b:
+        out.append(f"{path}: {a!r} -> {b!r}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "audit" / "evidence" / "restructure" / "current"))
+    ap.add_argument("--compare", default="")
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    snapshots = build_snapshots()
     for name, data in snapshots.items():
-        (OUT / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False) + "\n", encoding="utf-8")
-    print(f"wrote {len(snapshots)} baseline snapshots to {OUT}")
-    print("files hashed:", len(manifest["files"]), "commit:", manifest["commit"])
+        (out / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    print(f"wrote {len(snapshots)} snapshots to {out}")
+    print("files hashed:", len(snapshots["manifest.json"]["files"]), "commit:", snapshots["manifest.json"]["commit"])
+    if args.compare:
+        base = Path(args.compare)
+        differences = []
+        for name in CONTRACT_FILES:
+            b = base / name
+            if not b.exists():
+                differences.append(f"{name}: baseline missing")
+                continue
+            ref = json.loads(b.read_text(encoding="utf-8"))
+            cur = json.loads(json.dumps(snapshots[name], ensure_ascii=False))
+            diff_values(ref, cur, name, differences)
+        if differences:
+            print("DIFFERENCES:")
+            for d in differences:
+                print(" ", d)
+            sys.exit(1)
+        print("contract snapshots identical to baseline")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,8 @@
 # Findings
 
+> **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
+
+
 Baseline: commit `6d6dfd0` ("baseline: initial Gboard for Linux implementation").
 Every finding below lists the baseline evidence, the fix commit, and the
 regression test/evidence used to re-verify it. Severity: C critical, H high,

@@ -13,7 +13,7 @@
   },
   "import_missing_file": {
     "type": "FileNotFoundError",
-    "message": "/workspace/hermes/cache/scratch/gbbase-errors-jg0glqay/missing.txt"
+    "message": "/nonexistent/gboard-missing.txt"
   },
   "normalize_lang_code": {
     "EN": "en",

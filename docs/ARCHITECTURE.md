@@ -1,0 +1,60 @@
+# Architecture
+
+Current baseline architecture (`b3bbfb3`). Update this file when modules move; keep module boundaries explicit.
+
+## Runtime modules and dependencies
+
+```text
+paths.py, hotkeys.py, dataset_prompt.py, apps.py, panel.py, tray.py (leaf/platform helpers)
+    │
+tokenizer.py (pure Unicode text segmentation; imports nothing from project)
+    │
+    ├── base.py (read-only SQLite base model; imports paths, tokenizer)
+    ├── store.py (SQLite personal model + reversible event ledger)
+    │
+    ├── prediction.py (statistical suggestion/correction engine; imports base, store, tokenizer)
+    │        │
+    └── importer.py (streaming .txt import; imports store, tokenizer)
+             │
+engine.py (TypingSession state machine; imports prediction, store, tokenizer)
+             │
+ibus_engine.py (IBus adapter; imports apps, config, engine, hotkeys, panel, paths, prediction, store)
+             │
+config.py (settings validation/atomic persistence; imports hotkeys, paths)
+
+gui.py (GTK4/Adwaita config UI; imports config, hotkeys, paths, cli.autostart_apply,
+        dataset_prompt, store; lazily uses importer/threading)
+cli.py (argparse commands; imports config, paths; lazily imports gui/tray/store/importer)
+
+panel.py (GTK overlay; imports paths/config? uses GTK/X11)
+tray.py (GTK/AppIndicator indicator; imports config, store)
+```
+
+Known coupling to remove: `gui.py → cli.autostart_apply` and `cli.py → gui.main` form a lazy cycle; GUI/store/prediction are monoliths (see `DECISIONS.md` and `STATUS.md`).
+
+## Runtime data flow
+
+1. **Key event:** IBus adapter → `TypingSession.handle_char/space/backspace/tab/escape/enter/arrow` → returns `{consume, commit, ui}`. UI state includes preedit, completion/correction/candidates, selection, buffer, context, sentence_start, editing_word.
+2. **Suggestion:** `PredictionEngine.suggest(buffer, context, sentence_start, settings)` queries base + `PersonalStore` unigram/n-gram/association/correction/case statistics, applies smoothing, candidate generation, recursive context scoring and thresholds; caches keyed by settings/cache versions.
+3. **Learning commit:** `TypingSession` builds a small delta payload (`w/n/a/c/s/k`) → `PersonalStore.record_event(lang, source, payload, ts, dataset_id, session)` writes materialized tables and event ledger atomically.
+4. **Import:** CLI/GUI → `import_text_file(path, lang, store, progress, cancel_event, batch_tokens, dataset_name, timestamp)` → `_ImportBuilder` tokenizes/profiles/splits batches → `record_event(source='import')` → `finish_dataset`; cancel/error → `remove_dataset` replay rollback.
+5. **Reversal:** `forget_recent` selects events by timestamp, deletes rows/events, applies exact negative deltas and `_refresh_last_used_locked`; `remove_dataset` deletes dataset events and replays remaining events for affected lengths; `prune_history` drops event rows while retaining materialized counters.
+6. **UI/CLI configuration:** atomic `settings.json` via `config.update_settings`; `PersonalStore` separate SQLite `personal.db` under `GBOARD_HOME`/XDG data dir; base DB read-only.
+
+## Storage ownership and invariants
+
+- One personal SQLite database (`store.py`, WAL, busy timeout 8s, synchronous NORMAL, temp_store MEMORY, cache ~8MB) owns all writable data.
+- Tables: `meta`, `words`, `ngrams`, `assoc`, `corrections`, `blocked`, `manual_words`, `events`, `datasets`, `style`, `languages`; schema version 5.
+- Base SQLite models are read-only and optional; `EmptyBaseModel` supplies zero frequencies/alphabet/prefix.
+- Event payload compact form: `w:{word:delta}`, `n:[[ord,ctx,word,delta]]`, `a:[[a,b,delta]]`, `c:[[wrong,right,delta]]`, `s:{style_key:delta}`, `k:{word:[caps_delta,corpus_delta]}`; encoded as JSON prefixed by `0x00` or zlib-compressed `0x01`.
+- Sensitive files/directories use 0700/0600 modes (`_secure_files`).
+
+## Platform boundaries
+
+- Framework-independent core: `tokenizer`, `base`, `store`, `prediction`, `engine`, `importer`, `config`, `paths`, `hotkeys`, `dataset_prompt`, `apps`.
+- GTK/IBus adapters: `ibus_engine`, `gui`, `panel`, `tray`; system packages required at runtime (`gi`, `IBus`, `Gtk 4`, `Adw 1`, `Pango`, `Gdk`). Tests inject fake IBus/panel/session objects (`tests/test_ibus_adapter.py`) and drive real GTK/IBus under Xvfb/openbox (`tests/e2e`).
+- No network modules in runtime; clipboard only explicit GUI prompt copy.
+
+## Target structure
+
+See `DECISIONS.md` ADR-007/008/009. Refactors must preserve public façades (`PersonalStore`, `PredictionEngine`, `TypingSession`, `ConfigWindow`, `config`, `cli.main`, `import_text_file`) and module import paths until explicitly approved.

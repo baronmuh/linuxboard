@@ -1,5 +1,8 @@
 # Final audit report — Gboard for Linux
 
+> **Historical phase report.** This file is kept as immutable evidence for an earlier phase; current behavior, contracts and architecture are defined in [`docs/SPEC.md`](../docs/SPEC.md), [`docs/CONTRACTS.md`](../docs/CONTRACTS.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/STATUS.md`](../docs/STATUS.md). Counts/behavior below may be superseded.
+
+
 **Final state:** all fixes and evidence are in this repository; baseline is
 commit `6d6dfd0`. This report distinguishes verified, partially verified and
 untested requirements. Every number below comes from a log under
