@@ -31,8 +31,9 @@ Code is identical to universal final code commit `13d2665`; commits `1f53f5b`/`b
 ## Backlog (ordered)
 
 1. Obtain explicit approval for protected `AGENTS.md` and write it.
-2. P6: evaluate CLI package split / remove `cli↔gui` cycle and `pyproject.toml` console entry point (requires approval); decide tracking of `data/raw` (13 MB) and `tests/fixtures/base_fr.db` (4.6 MB).
-3. Run final full regression (unit, all functional/E2E, benchmarks, universal quick/evidence as needed), baseline differential, record logs under `audit/evidence/restructure/final/`, and write `audit/evidence/restructure/REPORT.md`.
+2. P6a done: `autostart_apply` extracted to `gboard_linux/autostart.py`, removing the `cli ↔ gui` import cycle while preserving `cli.autostart_apply` signature.
+3. P6b pending approval: CLI package split, `pyproject.toml`/console entry point, and tracking decision for `data/raw` (13 MB) and `tests/fixtures/base_fr.db` (4.6 MB).
+4. Run final full regression (unit, all functional/E2E, benchmarks, universal quick/evidence as needed), baseline differential, record logs under `audit/evidence/restructure/final/`, and write `audit/evidence/restructure/REPORT.md`.
 
 ## Known limitations / unverified (pre-existing)
 

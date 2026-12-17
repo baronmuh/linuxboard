@@ -15,7 +15,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gtk, Adw, Gio, GLib, Pango, Gdk  # noqa: E402
 
 from ... import config, hotkeys, paths  # noqa: E402
-from ...cli import autostart_apply  # noqa: E402
+from ...autostart import autostart_apply  # noqa: E402
 from ...dataset_prompt import SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
 from ...store import PersonalStore  # noqa: E402
 

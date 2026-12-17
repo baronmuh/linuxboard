@@ -5,7 +5,7 @@ Current architecture after the P1–P5 restructure (baseline captured at `b3bbfb
 ## Runtime modules and dependencies
 
 ```text
-paths.py, hotkeys.py, dataset_prompt.py, apps.py, panel.py, tray.py (leaf/platform helpers)
+paths.py, hotkeys.py, dataset_prompt.py, apps.py, panel.py, tray.py, autostart.py (leaf/platform helpers)
     │
 tokenizer.py (pure Unicode text segmentation; imports nothing from project)
     │
@@ -36,14 +36,14 @@ gui.py (facade) ──► ui/gui/
     common.py (GI imports, shared helpers, CSS), window.py (ConfigWindow core + ConfigApp + main),
     assistant.py, suggestions.py, appearance.py, learning.py, dictionary.py, vocabulary.py,
     training.py, applications.py, shortcuts_advanced.py (page mixins)
-ui/gui/common.py still imports cli.autostart_apply; cli.cmd_gui lazily imports gui.main.
+ui/gui/common.py imports autostart.autostart_apply; cli.cmd_gui lazily imports gui.main (one-way cli → gui, no cycle).
 cli.py (argparse commands; imports config, paths; lazily imports gui/tray/store/importer)
 
 panel.py (GTK overlay; imports paths/config? uses GTK/X11)
 tray.py (GTK/AppIndicator indicator; imports config, store)
 ```
 
-Known coupling: `ui/gui/common.py → cli.autostart_apply` and `cli.py → gui.main` form a lazy cycle (P6 candidate). Monoliths are now split behind stable facades; ledger/reversal remains the largest storage module.
+Monoliths are split behind stable facades; ledger/reversal remains the largest storage module.
 
 ## Runtime data flow
 

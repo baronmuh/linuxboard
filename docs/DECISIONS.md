@@ -46,7 +46,7 @@
 
 ## ADR-008 — Contract-first, façade-preserving modularization
 
-- Status: accepted / implemented P2–P5 (GUI, store, prediction package splits behind facades); P6 pending for CLI/package cleanup.
+- Status: accepted / implemented P2–P5 (GUI, store, prediction package splits behind facades) and P6a (autostart extraction/cycle removal); P6b packaging/CLI/data decisions pending.
 - Decision: keep public façades/signatures (`PersonalStore`, `PredictionEngine`, `TypingSession`, `ConfigWindow`, `config`, `cli.main`, `import_text_file`) and compatibility import paths; extract internals incrementally (GUI pages, storage repositories/ledger/languages/datasets, prediction model/spelling/suggestions), one commit per extraction, with baseline golden/characterization tests and full functional/E2E runs after each step.
 - Consequences: reduced monolith context cost without breaking callers/tests; no premature layers; any behavior/schema change needs explicit human approval. Page mixins in `ui/gui/`, storage mixins in `storage/`, model mixins in `model/` are implementation details; public module paths `gui`, `store`, `prediction` remain facades with stable APIs.
 
