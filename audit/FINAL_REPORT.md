@@ -33,32 +33,32 @@ Xvfb 1280×800 container, same benchmark scripts; baseline logs in
 
 | Metric | Baseline (`6d6dfd0`) | Final | Change |
 |---|---|---|---|
-| Cold start (settings+store+base_en) | 35.92 ms (single sample) | 42.81 ms (single sample) | +6.9 ms; within single-sample noise, no regression found in per-key work |
-| Cold-cache unique prefix `de` | 15.143 ms | 7.251 ms | −52% |
-| Cold-cache `recieve` | 12.658 ms | 4.817 ms | −62% |
-| Cold-cache `adn` | 7.535 ms | 5.056 ms | −33% |
-| Typing passage (158 chars), all events median / p95 / p99 / max | 0.138 / 0.645 / 0.825 / 0.857 ms | **0.124 / 0.604 / 0.759 / 0.814 ms** | median −10%, p99 −8% |
-| Warmed repeated typing max | 36.786 ms | **1.021 ms** | −97% (prewarm/index prep) |
-| cProfile (3× passage) | 350,637 calls / 0.190 s | **239,679 calls / 0.147 s** | −32% calls, −23% time |
-| Benchmark process peak RSS (incl. base dicts) | 87.1 MB | **80.4 MB** | −7.7% |
-| 20 MB import throughput | 379,961 tok/s (6.79 s) | **381,213 tok/s (6.77 s)** | parity |
-| 20 MB importer RSS / live-engine max during import | 22 MB / 8.57 ms | **21 MB / 0.97 ms** | live max −89% |
+| Cold start (settings+store+base_en) | 35.92 ms (single sample) | 40.58 ms (single sample) | +4.7 ms; single-sample noise, no regression found in per-key work |
+| Cold-cache unique prefix `de` | 15.143 ms | 7.618 ms | −50% |
+| Cold-cache `recieve` | 12.658 ms | 5.219 ms | −59% |
+| Cold-cache `adn` | 7.535 ms | 4.818 ms | −36% |
+| Typing passage (158 chars), all events median / p95 / p99 / max | 0.138 / 0.645 / 0.825 / 0.857 ms | **0.139 / 0.541 / 0.702 / 0.767 ms** | median parity, p99 −15%, max −11% |
+| Warmed repeated typing max | 36.786 ms | **1.077 ms** | −97% (prewarm/index prep) |
+| cProfile (3× passage) | 350,637 calls / 0.190 s | **243,759 calls / 0.150 s** | −30% calls, −21% time |
+| Benchmark process peak RSS (incl. base dicts) | 87.1 MB | **80.2 MB** | −7.9% |
+| 20 MB import throughput | 379,961 tok/s (6.79 s) | **378,429 tok/s (6.82 s)** | parity (within noise) |
+| 20 MB importer RSS / live-engine max during import | 22 MB / 8.57 ms | **21 MB / 0.86 ms** | live max −90% |
 | 20 MB `forget_recent(300)` | 0.39 s | **0.06 s** | −85% |
 | Install → doctor → uninstall in temp prefix | uninstall ignored `--prefix` (F-31) | **fixed, user home untouched** | `evidence/final/install.log` |
-| High-diversity 2.1 MB random text: DB / import / rollback | 86.2 MB / 8.51 s / **timeout >45 s** | **1.7 MB / 1.86 s / 0.13 s** | bounded (F-22) |
-| High-diversity 6.3 MB random text: DB / import / rollback | exploratory: 256.7 MB / 42.9 s / timeout >77 s | **3.6 MB / 5.89 s / 0.30 s** | bounded |
-| Unit/adapter tests | 67 | **104** | +37 |
-| GUI functional checks | 25 | **116** | +91 |
-| Real E2E checks | E2E baseline pass | **33** | +new coverage |
+| High-diversity 2.1 MB random text: DB / import / rollback | 86.2 MB / 8.51 s / **timeout >45 s** | **1.7 MB / 2.03 s / 0.12 s** | bounded (F-22) |
+| High-diversity 6.3 MB random text: DB / import / rollback | exploratory: 256.7 MB / 42.9 s / timeout >77 s | **3.6 MB / 6.01 s / 0.29 s** | bounded |
+| Unit/adapter tests | 67 | **125** | +58 |
+| GUI functional checks | 25 | **119** | +94 |
+| Real E2E checks | E2E baseline pass | **40** (also 40 at 1 ms key delay) | +new UX/edit coverage |
 
 Memory stress (`final/stress_typing_memory.log`): 12,000 words / 97,119 key
-events in 20.5 s, median 0.139 ms, p95 0.370 ms, p99 0.425 ms, max 1.66 ms;
-RSS 35.6 → 39.8 MB over 12k words (+1.8 MB after warmup, no unbounded growth);
-DB 4.15 MB.
+events in 21.24 s, median 0.142 ms, p95 0.380 ms, p99 0.440 ms, max 2.47 ms;
+RSS 33.9 → 39.6 MB over 12k words (+3.1 MB after warmup, no unbounded growth
+within the 20 MB assertion); DB 4.15 MB.
 
 ## 3. Changes and defects fixed
 
-Commits after the baseline: see `git rev-list --count 6d6dfd0..HEAD` (list in `audit/README.md`). Main areas:
+Commits after the baseline: 42 small commits (`git rev-list --count 6d6dfd0..HEAD`; full list in `audit/README.md`), of which 12 are UX-refinement commits. Main areas:
 
 **Correctness / security / privacy**
 
@@ -120,28 +120,73 @@ Commits after the baseline: see `git rev-list --count 6d6dfd0..HEAD` (list in `a
   600 ms), database/css cleanup, CLI clean errors. Dead code and unused imports
   removed (F-17/F-19/F-27).
 
+**UX audit (daily-typing refinement; F-32…F-45)**
+
+Three previously validated UX fixes (numeric/phone/URL/email passthrough,
+hidden-completion acceptance, French elision correction) plus ten further
+subtle improvements found by a proactive UX audit:
+
+* **Numeric/phone/URL/email fields** receive untouched keys (no preedit/panel,
+  Space inserted once) — `8f5bba2`, unit + E2E F11.
+* **A completion not rendered inline is never auto-accepted by Space** —
+  `fd752a4`, toggle/cache tests.
+* **In-place editing of committed words** (the "maman" → Backspace twice →
+  "mam" scenario): caret classification via surrounding text, suggestions adapt
+  to the edited prefix, Tab/arrows/Enter/click/Space accept and replace exactly
+  `len(edit_word)` characters via native IBus `DeleteSurroundingText` +
+  `CommitText`. No preedit duplication, no relearning when only a trailing
+  space is restored, clean exit on unhandled keys — `096cc5d`, `3eecd5a`,
+  `0cc3beb`; unit tests + real GTK4 E2E "backspacing into a committed word" /
+  "Space replaces the edited committed word once" (`e2e.log` 36–37).
+* **Quiet, context-correct suggestions**: mid-word typing is literal, resting
+  at a word end shows no insertable next-word predictions, empty fields and
+  blank sentence starts stay quiet, and context resets at sentence boundaries
+  and newlines instead of bleeding previous sentences — `096cc5d`, `8f410f0`.
+* **French**: elisions (`l'ecole`, `j'espere`, `l'hopital`, `jusqu'a`) get
+  accent correction; correctly spelled valid words (`mange`, `regarde`, `la`,
+  `ou`, `a`) are no longer silently rewritten to accented homographs (still
+  offered as explicit panel choices); clearly unaccented forms (`ca`, `tres`,
+  `deja`, `etre`, `recu`, `voila`) remain confident corrections — `c17d110`,
+  `f4adf0e`; unit + E2E.
+* **English pronoun `i` → `I`** — `f4adf0e`; unit + E2E.
+* **Auto-capitalization is presentational**: it capitalizes suggestions at
+  sentence start (including after opening/closing quotes and brackets) but
+  never rewrites raw lowercase text the user actually typed — `c17d110`,
+  `2cc9942`, `ea6d100`.
+* **Quoted words** (`'hello'`) learn/contextualise `hello` without surrounding
+  apostrophes — `19e8628`.
+* **GUI**: removed duplicate `auto_capitalize` and `start_at_login` controls,
+  clarified completion labels, disabled the suffix colour picker unless the
+  "Grey text" style is active — `1feeabd`, `2cc9942`; GUI functional 119/119.
+* **Rapid typing** re-verified at 1 ms xdotool key delay (40/40 E2E); the
+  earlier baseline failure was a test-state race (checking preedit before the
+  client signal), not dropped characters — `52a3b11`, `e2e_delay1.log`.
+
 ## 4. Test results (final, all executed)
 
 | Suite | Result | Log |
 |---|---|---|
-| Unit + IBus adapter | **104 passed** | `evidence/final/unittest.log` |
-| Real GTK4/IBus E2E (Xvfb, openbox, D-Bus, real IBus panel) | **33 checks passed** | `evidence/final/e2e.log` |
-| GUI functional, real GTK4 window | **116 checks passed** | `evidence/final/gui_functional.log` |
+| Unit + IBus adapter | **125 passed** | `evidence/final/unittest.log` |
+| Real GTK4/IBus E2E (Xvfb, openbox, D-Bus, real IBus panel) | **40 checks passed** | `evidence/final/e2e.log` |
+| Real GTK4/IBus E2E at 1 ms synthetic key delay | **40 checks passed** | `evidence/final/e2e_delay1.log` |
+| GUI functional, real GTK4 window | **119 checks passed** | `evidence/final/gui_functional.log` |
 | CLI functional, every subcommand | **30 checks passed** | `evidence/final/cli_functional.log` |
 | X11 panel functional | **10 checks passed** | `evidence/final/panel_functional.log` |
 | Tray functional | **11 checks passed** | `evidence/final/tray_functional.log` |
 | Focused-app X11 functional | **9 checks passed** | `evidence/final/apps_functional.log` |
-| Import benchmark 20 MB | 381,213 tok/s, 21 MB RSS | `evidence/final/bench_import.log` |
+| Import benchmark 20 MB | 378,429 tok/s, 21 MB RSS | `evidence/final/bench_import.log` |
 | Rollback benchmark 20 MB | 0.06 s | `evidence/final/bench_forget.log` |
-| Scaling probes 2.1/6.3 MB | 0.13 s / 0.30 s rollback | `evidence/final/import_scaling_*.log` |
-| Memory stress 12k words | RSS +1.8 MB, p99 0.425 ms | `evidence/final/stress_typing_memory.log` |
+| Scaling probes 2.1/6.3 MB | 0.12 s / 0.29 s rollback | `evidence/final/import_scaling_*.log` |
+| Memory stress 12k words | RSS +3.1 MB after warmup, p99 0.440 ms | `evidence/final/stress_typing_memory.log` |
 | Security scan | clean | `evidence/final/security_scan.log` |
 
 E2E coverage includes: completion/Space, next-word non-auto-accept, Tab/arrow/
-Enter selection, Escape passthrough, autocorrection, mouse click suggestion
-without focus loss, password/terminal fields, global shortcuts, per-app
-exclusion, disable/re-enable, rapid typing, live panel size/mode hot-reload,
-active composition → password (F6 and direct click), mid-composition disable.
+Enter selection, Escape passthrough, autocorrection, French elision/valid-word
+protection, English pronoun capitalisation, in-place edit/backspace/Space
+replacement, mouse click suggestion without focus loss, numeric-field
+passthrough, password/terminal fields, global shortcuts, per-app exclusion,
+disable/re-enable, rapid typing, live panel size/mode hot-reload, active
+composition → password (F6 and direct click), mid-composition disable.
 Screenshots: `evidence/final/screenshots/` and `docs/screenshots/`.
 
 ## 5. Remaining limitations / untested or partially verified
@@ -173,10 +218,21 @@ Screenshots: `evidence/final/screenshots/` and `docs/screenshots/`.
 7. **Rollback ledger growth:** the ledger stores compressed word/context/counter deltas (not full sentences) at about 0.35 KB per committed word (4.15 MB /
    12k words measured); 30-day default retention can grow for very heavy typists
    until pruned; DB pages are reused but the file is not VACUUMed automatically.
-8. **Cold-start number** is a single sample (42.8 ms final vs 35.9 ms baseline);
+8. **Cold-start number** is a single sample (40.6 ms final vs 35.9 ms baseline);
    no multi-run confidence interval. Warm per-key latency and profile improved.
 9. **Test harness uses xdotool** to generate real X11 input in E2E; the runtime
    application itself uses no synthetic input, clipboard or interception.
+10. **In-place editing** requires the application to expose surrounding text
+    and implement `DeleteSurroundingText`; verified on GTK4, not yet on
+    Qt/Electron browsers/editors. Edit-mode suggestions are panel-only (no
+    inline suffix can be shown without duplicating an already-committed word).
+    On unsupported toolkits, suggestions simply stay at the normal word
+    boundary and in-place replacement is not attempted.
+11. **UX policy choices:** French accents on valid homographs (`mange`/`mangé`,
+    `la`/`là`) are panel-only, not automatic; users can still choose them with
+    Tab/click. Presentational auto-capitalization never rewrites raw lowercase
+    typing. Both are deliberate daily-typing safety choices documented in
+    `FINDINGS.md` (F-37/F-38).
 
 ## 6. Independent verification
 

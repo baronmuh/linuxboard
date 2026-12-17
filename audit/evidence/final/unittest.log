@@ -11,10 +11,14 @@ test_threshold_blocks_low_confidence_correction (test_engine.AutocorrectTests.te
 test_accept_completion_on_space_can_be_disabled (test_engine.CompletionAndSpaceTests.test_accept_completion_on_space_can_be_disabled) ... ok
 test_completion_can_be_disabled (test_engine.CompletionAndSpaceTests.test_completion_can_be_disabled) ... ok
 test_continuing_to_type_dismisses_completion (test_engine.CompletionAndSpaceTests.test_continuing_to_type_dismisses_completion) ... ok
+test_english_pronoun_i_is_capitalized (test_engine.CompletionAndSpaceTests.test_english_pronoun_i_is_capitalized) ... ok
 test_inline_completion_and_space_acceptance (test_engine.CompletionAndSpaceTests.test_inline_completion_and_space_acceptance) ... ok
+test_inline_completion_off_requires_explicit_selection (test_engine.CompletionAndSpaceTests.test_inline_completion_off_requires_explicit_selection) ... ok
+test_inline_completion_toggle_invalidates_prediction_cache (test_engine.CompletionAndSpaceTests.test_inline_completion_toggle_invalidates_prediction_cache) ... ok
 test_next_word_prediction_requires_explicit_selection (test_engine.CompletionAndSpaceTests.test_next_word_prediction_requires_explicit_selection) ... ok
 test_plain_word_commit_includes_space (test_engine.CompletionAndSpaceTests.test_plain_word_commit_includes_space) ... ok
 test_selection_mode_escape_and_backspace (test_engine.CompletionAndSpaceTests.test_selection_mode_escape_and_backspace) ... ok
+test_sentence_start_ignores_opening_quotes_and_brackets (test_engine.CompletionAndSpaceTests.test_sentence_start_ignores_opening_quotes_and_brackets) ... ok
 test_show_predictions_after_space_setting_is_honoured (test_engine.CompletionAndSpaceTests.test_show_predictions_after_space_setting_is_honoured) ... ok
 test_show_suggestions_off_hides_ui (test_engine.CompletionAndSpaceTests.test_show_suggestions_off_hides_ui) ... ok
 test_space_with_empty_buffer_returns_native_key (test_engine.CompletionAndSpaceTests.test_space_with_empty_buffer_returns_native_key) ... ok
@@ -39,6 +43,18 @@ test_import_model_into_itself_is_rejected_and_search_limits_clamped (test_engine
 test_import_text_file_and_dataset_removal_rolls_back (test_engine.ForgetAndImportTests.test_import_text_file_and_dataset_removal_rolls_back) ... ok
 test_prune_history_keeps_counts_but_limits_rollback (test_engine.ForgetAndImportTests.test_prune_history_keeps_counts_but_limits_rollback) ... ok
 test_word_management_api_is_case_insensitive (test_engine.ForgetAndImportTests.test_word_management_api_is_case_insensitive) ... ok
+test_backspace_from_committed_word_adapts_suggestions_and_space_replaces (test_engine.InPlaceEditingTests.test_backspace_from_committed_word_adapts_suggestions_and_space_replaces) ... ok
+test_clearing_field_hides_predictions (test_engine.InPlaceEditingTests.test_clearing_field_hides_predictions) ... ok
+test_context_resets_at_sentence_boundary_and_quiet_start (test_engine.InPlaceEditingTests.test_context_resets_at_sentence_boundary_and_quiet_start) ... ok
+test_cursor_inside_existing_word_does_not_offer_insertable_predictions (test_engine.InPlaceEditingTests.test_cursor_inside_existing_word_does_not_offer_insertable_predictions) ... ok
+test_inplace_edit_without_visible_suggestions_never_changes_word (test_engine.InPlaceEditingTests.test_inplace_edit_without_visible_suggestions_never_changes_word) ... ok
+test_inplace_selection_enter_replaces_without_space (test_engine.InPlaceEditingTests.test_inplace_selection_enter_replaces_without_space) ... ok
+test_mid_word_typing_is_literal_without_suggestions (test_engine.InPlaceEditingTests.test_mid_word_typing_is_literal_without_suggestions) ... ok
+test_punctuation_after_inplace_edit_passes_through (test_engine.InPlaceEditingTests.test_punctuation_after_inplace_edit_passes_through) ... ok
+test_quoted_word_is_learned_without_surrounding_quotes (test_engine.InPlaceEditingTests.test_quoted_word_is_learned_without_surrounding_quotes) ... ok
+test_restoring_trailing_space_in_place_does_not_relearn_word (test_engine.InPlaceEditingTests.test_restoring_trailing_space_in_place_does_not_relearn_word) ... ok
+test_typing_at_end_of_existing_word_extends_in_place (test_engine.InPlaceEditingTests.test_typing_at_end_of_existing_word_extends_in_place) ... ok
+test_unhandled_key_exits_inplace_edit_cleanly (test_engine.InPlaceEditingTests.test_unhandled_key_exits_inplace_edit_cleanly) ... ok
 test_bilingual_english_and_french (test_engine.LanguageTests.test_bilingual_english_and_french) ... ok
 test_dead_key_acute_composes_e (test_engine.LanguageTests.test_dead_key_acute_composes_e) ... ok
 test_dead_key_without_composable_letter_flushes_spacing (test_engine.LanguageTests.test_dead_key_without_composable_letter_flushes_spacing) ... ok
@@ -46,6 +62,8 @@ test_double_dead_key_flushes_first_as_spacing (test_engine.LanguageTests.test_do
 test_french_accent_autocorrection (test_engine.LanguageTests.test_french_accent_autocorrection) ... ok
 test_french_apostrophe_completion (test_engine.LanguageTests.test_french_apostrophe_completion) ... ok
 test_french_context_distinguishes_resume (test_engine.LanguageTests.test_french_context_distinguishes_resume) ... ok
+test_french_elision_accent_autocorrection (test_engine.LanguageTests.test_french_elision_accent_autocorrection) ... ok
+test_valid_french_words_are_not_silently_accented (test_engine.LanguageTests.test_valid_french_words_are_not_silently_accented) ... ok
 test_app_exclusion_and_whitelist_are_enforced (test_engine.LearningPrivacyTests.test_app_exclusion_and_whitelist_are_enforced) ... ok
 test_assistant_disabled_passes_everything_through (test_engine.LearningPrivacyTests.test_assistant_disabled_passes_everything_through) ... ok
 test_auto_capitalize_only_at_sentence_start (test_engine.LearningPrivacyTests.test_auto_capitalize_only_at_sentence_start) ... ok
@@ -54,6 +72,7 @@ test_entering_password_discards_in_progress_composition (test_engine.LearningPri
 test_focus_out_discards_uncommitted_composition (test_engine.LearningPrivacyTests.test_focus_out_discards_uncommitted_composition) ... ok
 test_learning_counts_and_context (test_engine.LearningPrivacyTests.test_learning_counts_and_context) ... ok
 test_learning_master_switch (test_engine.LearningPrivacyTests.test_learning_master_switch) ... ok
+test_non_prose_fields_pass_through_untouched (test_engine.LearningPrivacyTests.test_non_prose_fields_pass_through_untouched) ... ok
 test_password_and_pin_disable_everything (test_engine.LearningPrivacyTests.test_password_and_pin_disable_everything) ... ok
 test_password_private_hint_disables_everything (test_engine.LearningPrivacyTests.test_password_private_hint_disables_everything) ... ok
 test_private_mode_keeps_predicting_but_learns_nothing (test_engine.LearningPrivacyTests.test_private_mode_keeps_predicting_but_learns_nothing) ... ok
@@ -61,6 +80,8 @@ test_terminal_purpose_and_exclude_toggle (test_engine.LearningPrivacyTests.test_
 test_base_model_prepare_is_idempotent (test_engine.ResumePerformanceTests.test_base_model_prepare_is_idempotent) ... ok
 test_engine_ui_snapshot_is_cheap (test_engine.ResumePerformanceTests.test_engine_ui_snapshot_is_cheap) ... ok
 test_suggestions_are_fast (test_engine.ResumePerformanceTests.test_suggestions_are_fast) ... ok
+test_apply_deletes_before_commit_and_notifies_session (test_ibus_adapter.ApplyWithReplacementTests.test_apply_deletes_before_commit_and_notifies_session) ... ok
+test_apply_without_delete_skips_delete_surrounding (test_ibus_adapter.ApplyWithReplacementTests.test_apply_without_delete_skips_delete_surrounding) ... ok
 test_consumed_printable_key_swallows_only_its_own_release (test_ibus_adapter.KeyReleaseTrackingTests.test_consumed_printable_key_swallows_only_its_own_release) ... ok
 test_keycode_tracks_release_when_shift_changes_keyval (test_ibus_adapter.KeyReleaseTrackingTests.test_keycode_tracks_release_when_shift_changes_keyval) ... ok
 test_modifier_keys_always_pass_through (test_ibus_adapter.KeyReleaseTrackingTests.test_modifier_keys_always_pass_through) ... ok
@@ -104,6 +125,6 @@ test_import_progress_is_incremental_by_batch (test_support.ImportSafetyTests.tes
 test_import_uses_supplied_timestamp_and_last_used (test_support.ImportSafetyTests.test_import_uses_supplied_timestamp_and_last_used) ... ok
 
 ----------------------------------------------------------------------
-Ran 104 tests in 3.172s
+Ran 125 tests in 6.212s
 
 OK

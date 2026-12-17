@@ -260,12 +260,12 @@ immediately.
 ## Testing
 
 ```bash
-# 104 unit/integration tests: state machine, corrections, languages, learning,
-# rollback, privacy gates, imports, CLI, shortcuts, exclusions, config
+# 125 unit/integration tests: state machine, corrections, languages, learning,
+# rollback, privacy gates, imports, CLI, shortcuts, exclusions, config, in-place editing
 /usr/bin/python3 -m unittest discover -s tests -v
 
 # Functional tests (need a display; xvfb-run works headless):
-/usr/bin/python3 tests/e2e/gui_functional.py        # 116 checks, real GTK4 window
+/usr/bin/python3 tests/e2e/gui_functional.py        # 119 checks, real GTK4 window
 /usr/bin/python3 tests/e2e/panel_functional.py      # 10 checks, X11 overlay
 /usr/bin/python3 tests/e2e/tray_functional.py       # 11 checks, tray menu
 /usr/bin/python3 tests/e2e/apps_functional.py       # 9 checks, real X11 app IDs
@@ -274,7 +274,8 @@ immediately.
 # Self-contained end-to-end test: Xvfb + openbox + dbus + real IBus daemon with
 # the real GTK IBus panel + our engine + a real GTK4 client with the IBus IM
 # module. Types with xdotool and asserts on what the application really got.
-bash tests/e2e/run_e2e.sh                            # 33 checks
+bash tests/e2e/run_e2e.sh                            # 40 checks
+GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh     # 40 checks at 1 ms key delay
 
 # Benchmarks
 /usr/bin/python3 tests/bench_import.py 20
@@ -284,12 +285,16 @@ bash tests/e2e/run_e2e.sh                            # 33 checks
 
 The E2E suite verifies, among other things: inline completion and Space
 acceptance; next-word predictions not being auto-typed by Space; Tab/arrow/Enter
-selection; Escape passing through; autocorrection on Space; mouse-clicking a
-suggestion without focus loss; password and terminal fields (including leaving
-an active composition into a password field and direct mouse click into it);
-live panel size/mode hot-reload while composing; global shortcuts for private
-mode and full disable/re-enable **mid-composition** without restarting apps;
-per-app exclusion by GTK application ID; and removal of exclusions.
+selection; Escape passing through; autocorrection on Space; French elision
+accent correction and protection of valid French words; English pronoun `i`→`I`;
+editing an already committed word in place (`maman` → Backspace twice → `mam`,
+Space replaces it once via `DeleteSurroundingText`); numeric fields passing
+through untouched; mouse-clicking a suggestion without focus loss; password
+and terminal fields (including leaving an active composition into a password
+field and direct mouse click into it); live panel size/mode hot-reload while
+composing; global shortcuts for private mode and full disable/re-enable
+**mid-composition** without restarting apps; per-app exclusion by GTK
+application ID; and removal of exclusions.
 
 In this container GTK 4.18.6, libadwaita 1.7.6, IBus 1.5.32 and PyGObject 3.50.0
 were provided through a private user sysroot (`/workspace/gboard/build/env.sh`)

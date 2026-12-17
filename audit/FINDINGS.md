@@ -38,18 +38,37 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
 | F-29 | L | fixed | Documentation lacked the new safety semantics, pruning bounds, permission guarantees and current test counts | README diff | `1c1a452` |
 | F-31 | M | fixed | `scripts/uninstall.sh` ignored `--prefix`/unknown options and always removed `$HOME/.local` paths; automated install check exposed it | install/uninstall run | script parses `--prefix`/`--help`, rejects unknown options; `evidence/final/install.log` verifies install → doctor → uninstall in `/tmp` with user home untouched |
 | F-30 | L | mitigated (platform limit) | Wayland focused-application detection returns `None`; application lists cannot be evaluated there and whitelist mode fails closed. No Wayland compositor exists in this container, so real Wayland E2E is untested. | code + unit | documented in README; `test_wayland_selects_native_lookup_table`, native lookup render tests (`test_ibus_adapter.py`); limitation in final report |
+| F-32 | M | fixed | Space could auto-accept a completion that was not displayed inline when `inline_completion` was off; cache ignored visibility/acceptance toggles | UX audit | `fd752a4`; `test_inline_completion_off_requires_explicit_selection`, `test_inline_completion_toggle_invalidates_prediction_cache` |
+| F-33 | M | fixed | Numeric, phone, URL and email fields received preedit/panel while typing (spaces/decimals at risk) | UX audit + E2E | `8f5bba2`; E2E F11 `number='42.5' preedit=''`, `'42.5 '`; unit purpose tests |
+| F-34 | H | fixed | Editing a committed word (`maman` → Backspace twice → `mam`) treated the caret as a new boundary: no suggestions for `mam`, no way to replace the already-typed word | UX audit | `096cc5d`; `InPlaceEditingTests`; E2E `backspacing into a committed word…`, `Space replaces… once` |
+| F-35 | M | fixed | Mid-word typing, resting at an existing word end, cleared fields and blank sentence starts showed insertable/noisy predictions; context bled across sentence boundaries | UX audit | `096cc5d`, `8f410f0`; `test_mid_word_typing_is_literal…`, `test_cursor_inside_existing_word…`, `test_clearing_field_hides_predictions`, `test_context_resets_at_sentence_boundary…` |
+| F-36 | M | fixed | French elisions (`l'ecole`, `j'espere`, `l'hopital`, `jusqu'a`) never received accent correction | UX audit | `c17d110`; `test_french_elision_accent_autocorrection`; E2E `l'école ` |
+| F-37 | M | fixed | `auto_capitalize` rewrote raw typed lowercase characters instead of only suggestions | UX audit | `c17d110`; extended `test_auto_capitalize_only_at_sentence_start` |
+| F-38 | H | fixed | Correctly spelled valid French words (`mange`, `regarde`, `sais`, `la`, `ou`, `a`) were silently autocorrected to accented homographs (`mangé`, `là`, `où`…) | UX audit probe | `f4adf0e`; `test_valid_french_words_are_not_silently_accented`; E2E `je mange ` unchanged |
+| F-39 | L | fixed | English pronoun `i` was not capitalized to `I` | UX audit | `f4adf0e`; `test_english_pronoun_i_is_capitalized`; E2E `I ` |
+| F-40 | L | fixed | Sentence-start capitalization missed after opening/closing quotes and brackets (`"`, `(Hello.) `) | UX audit | `2cc9942`, `ea6d100`; `test_sentence_start_ignores_opening_quotes_and_brackets` |
+| F-41 | L | fixed | GUI duplicated `auto_capitalize` and `start_at_login`, had a misleading completion subtitle, and kept the suffix colour picker enabled for non-colour styles | UX audit | `1feeabd`, `2cc9942`; GUI functional 119/119 (duplicate-key skips removed by deletion; colour sensitivity checks) |
+| F-42 | L | fixed | Deleting a trailing space into edit mode and pressing Space again re-learned the word, inflating frequencies | UX audit | `3eecd5a`; `test_restoring_trailing_space_in_place_does_not_relearn_word` |
+| F-43 | L | fixed | Quoted words (`'hello'`) were learned/contextualised with outer apostrophes | UX audit | `19e8628`; `test_quoted_word_is_learned_without_surrounding_quotes` |
+| F-44 | L | fixed | Unhandled keys left in-place edit state active | UX audit | `0cc3beb`; `test_unhandled_key_exits_inplace_edit_cleanly` |
+| F-45 | L | fixed (harness) | Rapid typing E2E failed at 1 ms xdotool delay; diagnosed as test predicate returning before preedit signal cleared, not dropped characters | UX audit rerun | `52a3b11`; strengthened wait predicate; `evidence/final/e2e_delay1.log` 40/40 passes |
 
 ## Verified strengths (baseline and final)
 
 * Real GTK4 IBus E2E flow (Xvfb + openbox + D-Bus + real IBus daemon/panel):
   completion, Space acceptance, next word, selection mode, autocorrection,
-  mouse click on suggestion, password/terminal fields, global shortcuts, app
-  exclusion, live hot-reload, mid-composition transitions — 33 checks pass.
-* Unit suite: 104 tests pass; adapter tests cover key release bookkeeping, panel
-  lifecycle, native lookup push and Wayland mode selection.
-* Functional suites: GUI 116 checks, CLI 30, X11 panel 10, tray 11, focused-app 9.
-* 20 MB import: 2,580,938 tokens in 6.77 s (381,213 tokens/s), importer RSS 21 MB,
-  DB 0.6 MB, live engine probes median 0.02 ms / max 0.97 ms.
-* Typing latency (158-char passage): median 0.124 ms, p95 0.604 ms, p99 0.759 ms,
-  max 0.814 ms; warmed repeated typing max 1.02 ms (baseline 36.8 ms).
-* High-diversity rollback after fixes: 2.1 MB → 0.13 s; 6.3 MB → 0.30 s.
+  French elision/valid-word safety, English pronoun capitalisation, in-place
+  edit replacement, numeric-field passthrough, mouse click on suggestion,
+  password/terminal fields, global shortcuts, app exclusion, live hot-reload,
+  mid-composition transitions — **40 checks pass**, including **40/40 at 1 ms
+  key delay**.
+* Unit suite: **125 tests pass**; adapter tests cover key release bookkeeping,
+  panel lifecycle, native lookup push, Wayland mode selection and
+  DeleteSurroundingText ordering.
+* Functional suites: GUI **119** checks, CLI 30, X11 panel 10, tray 11,
+  focused-app 9.
+* 20 MB import: 2,580,938 tokens in 6.82 s (378,429 tokens/s), importer RSS 21 MB,
+  DB 0.6 MB, live engine probes median 0.02 ms / max 0.86 ms.
+* Typing latency (158-char passage): median 0.139 ms, p95 0.541 ms, p99 0.702 ms,
+  max 0.767 ms; warmed repeated typing max 1.08 ms (baseline 36.8 ms).
+* High-diversity rollback after fixes: 2.1 MB → 0.12 s; 6.3 MB → 0.29 s.

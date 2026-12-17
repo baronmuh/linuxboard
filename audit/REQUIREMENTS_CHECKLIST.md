@@ -24,7 +24,7 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 2.3 | Next-word prediction | V | V | E2E; unit tests; explicit-selection rule |
 | 2.4 | Intelligent autocorrection | V | V | `recieve`→`receive` E2E; threshold/bias tests |
 | 2.5 | Typographical error detection | F→V | V | `adn`→`and`; independent toggle fixed (F-07) and tested (`test_correction_kind_toggles_are_independent`) |
-| 2.6 | Context-aware spelling & accent correction (EN/FR) | V | V | `etre`/`recu`→`être`/`reçu`; `resume` context; unit tests |
+| 2.6 | Context-aware spelling & accent correction (EN/FR) | V | V | `etre`/`recu`→`être`/`reçu`; `l'ecole`→`l'école`; `resume` context; valid words (`mange`, `la`, `ou`, `a`) never silently accented (F-38); unit/E2E |
 | 2.7 | Personalized vocabulary | V | V | Store + dictionary + import tests; GUI/CLI functional |
 | 2.8 | Continuous learning from writing habits | V | V | Typing ledger unit tests; E2E normal vs private mode |
 | 2.9 | Learn frequencies, word combinations, sentence patterns, style | V | V | words/ngrams/assoc/corrections/style tables; importer + engine tests; rare contexts pruned per batch (documented) |
@@ -42,10 +42,10 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 4.3 | Next-word predictions never auto-inserted by Space; explicit selection | V | V | E2E double-Space stays `I would like to  `; Tab/Enter chooses |
 | 4.4 | `recieve`+Space→`receive ` when enabled & confidence threshold met | V | V | E2E; unit threshold/disabled tests |
 | 4.5 | Space behaves normally when nothing active | V | V | E2E double space; unit empty-buffer native key test |
-| 4.6 | All automatic acceptance behaviors configurable | F→V | V | F-04/F-07 fixed: `show_predictions_after_space`, `max_candidates`, independent typo/accent toggles; GUI 116-check exercise covers every switch/combo/spin |
-| 5.1 | Import large `.txt` datasets | V | V | 20 MB: 2,580,938 tokens, 6.77 s (381k tok/s), 21 MB RSS; CLI/GUI import tests (`final/bench_import.log`) |
+| 4.6 | All automatic acceptance behaviors configurable | F→V | V | F-04/F-07 fixed: `show_predictions_after_space`, `max_candidates`, independent typo/accent toggles; hidden inline completion never auto-accepted (F-32); GUI 119-check exercise covers every switch/combo/spin |
+| 5.1 | Import large `.txt` datasets | V | V | 20 MB: 2,580,938 tokens, 6.82 s (378k tok/s), 21 MB RSS; CLI/GUI import tests (`final/bench_import.log`) |
 | 5.2 | Learn vocab/frequencies/sequences/context/probabilities/expressions/sentence structures/style/terminology | V | V | Importer payload tables; unit import assertions; `photobioreactor` completion; per-batch top-N bound (`test_import_bounds_rare_ngram_explosion`) |
-| 5.3 | Efficient incremental processing, no memory blowup/freeze | F→V | V | F-22 fixed: baseline 2.1 MB random text → 86 MB DB / >45 s rollback; final 1.7 MB / 0.13 s. 20 MB live-engine probes median 0.02 ms, max 0.97 ms |
+| 5.3 | Efficient incremental processing, no memory blowup/freeze | F→V | V | F-22 fixed: baseline 2.1 MB random text → 86 MB DB / >45 s rollback; final 1.7 MB / 0.12 s. 20 MB live-engine probes median 0.02 ms, max 0.86 ms |
 | 5.4 | Combine imports with continuous learning | V | V | Unit forget-window/import + typing tests; E2E learning |
 | 5.5 | Support user-generated training datasets (any UTF-8 text) | V | V | Plain `.txt` import; docs sample; cancellation rollback |
 | 6.1 | Customizable global shortcut toggle | V | V | E2E shortcuts; unit hotkeys; GUI validation; config normalization test |
@@ -58,7 +58,7 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 6.8 | Restore normal keyboard behavior immediately | V | V | E2E pass-through `hi`; unit disabled tests |
 | 6.9 | Configure start at login | V | V | GUI autostart switch functional test; CLI `autostart` test |
 | 6.10 | Global activation respects app exclusions | V | V | App exclusion gate independent of enabled; E2E add/remove; apps functional 9/9 |
-| 7.1 | Searchable vocabulary manager: view/search/filter/sort/frequency/dates | F→V | V | Dataset date fixed (F-06); GUI 116-check suite; CLI 30-check suite; blocked-only words now searchable (F-24) |
+| 7.1 | Searchable vocabulary manager: view/search/filter/sort/frequency/dates | F→V | V | Dataset date fixed (F-06); GUI 119-check suite; CLI 30-check suite; blocked-only words now searchable (F-24) |
 | 7.2 | Delete single/multi, reset per-word stats, remove associations/context/correction prefs | V | V | Unit `delete_words`; GUI functional single/bulk; store cleanup tests |
 | 7.3 | Block words separately; per language; base dictionary untouched when deleting stats | V | V | Unit tests; GUI dictionary/blocked tests; CLI search shows blocked |
 | 7.4 | Time forgetting 5/15/30/60/custom reverses all recent learning incl. imports/corrections/ngrams | F→V | V | F-03 fixed (`lang` filter, counts, CLI); tests in `ForgetAndImportTests`; 20 MB forget 0.06 s |
@@ -80,31 +80,40 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 8.13 | Every feature independently enabled/disabled/customized | F→V | V | Independent toggles fixed (F-07); every switch/combo/spin/colour exercised in `final/gui_functional.log` |
 | 9.1 | Clean native GTK4/Adwaita visual design, light/dark, hierarchy, no AI clichés | V | V | 10-page screenshots reviewed earlier; final key screenshots in `final/screenshots/` and `docs/screenshots/`; widget exercise passes |
 | 9.2 | Sensible defaults, advanced separated, labels/descriptions/feedback | V | V | Defaults tests; Advanced page; toasts/status; external refresh and custom retention label checks |
-| 10.1 | Near-instant predictions/corrections, no perceptible latency | V | V | Final typing median 0.124 ms, p95 0.604 ms, p99 0.759 ms, max 0.814 ms; warmed repeated max 1.02 ms vs 36.8 ms baseline; cold unique prefix 5–7 ms vs 6.7–15.1 ms baseline (`final/bench_prediction.txt`) |
-| 10.2 | Minimal CPU/RAM, efficient algorithms | V | V | Benchmark process peak RSS 80.4 MB (baseline 87.1 MB); profile 239,679 calls / 0.147 s vs 350,637 / 0.190 s baseline; importer 21 MB |
-| 10.3 | Incremental reversible learning, timestamped storage | V | V | Ledger/events; retention pruning invoked; memory stress: 97,119 key events, RSS +1.8 MB after warmup |
-| 10.4 | Non-blocking background processing (imports/rollback) | F→V | V | F-05/F-22 fixed: rollback 0.06 s (20 MB), 0.13 s (2.1 MB random), 0.30 s (6.3 MB random); GUI import thread; live probes during import |
-| 10.5 | Fast startup | V | V | Cold start 42.8 ms (single sample; baseline 35.9 ms); base models lazy + idle prewarm; startup test |
+| 10.1 | Near-instant predictions/corrections, no perceptible latency | V | V | Final typing median 0.139 ms, p95 0.541 ms, p99 0.702 ms, max 0.767 ms; warmed repeated max 1.077 ms vs 36.8 ms baseline; cold unique prefix 4.8–7.6 ms vs 7.5–15.1 ms baseline (`final/bench_prediction.txt`) |
+| 10.2 | Minimal CPU/RAM, efficient algorithms | V | V | Benchmark process peak RSS 80.2 MB (baseline 87.1 MB); profile 243,759 calls / 0.150 s vs 350,637 / 0.190 s baseline; importer 21 MB |
+| 10.3 | Incremental reversible learning, timestamped storage | V | V | Ledger/events; retention pruning invoked; memory stress: 97,119 key events, RSS +3.1 MB after warmup |
+| 10.4 | Non-blocking background processing (imports/rollback) | F→V | V | F-05/F-22 fixed: rollback 0.06 s (20 MB), 0.12 s (2.1 MB random), 0.29 s (6.3 MB random); GUI import thread; live probes during import |
+| 10.5 | Fast startup | V | V | Cold start 40.6 ms (single sample; baseline 35.9 ms); base models lazy + idle prewarm; startup test |
 | 10.6 | Stable, graceful fallback on unsupported apps/failure | V | V | Engine per-key try/except returns False; panel fallback; engine init fallback; CLI clean errors; config fuzz total |
 | 10.7 | Fully local/offline, no transmission/API | V | V | `security_scan.log`: no network imports in runtime; IBus/D-Bus only; no API keys/credentials |
 | 10.8 | No unnecessary raw text; configurable retention | V | V | Compressed token/short-context deltas only (no full sentences); `history_days` pruning at startup/periodic/settings change; storage measured ~0.35 KB/committed word; files owner-only 0600/0700 |
-| 10.9 | Learning/import/forgetting never interrupt typing | V | V | Live-engine probes during 20 MB import median 0.02 ms, max 0.97 ms; rollback 0.06–0.30 s bounded; mode switches/keystrokes continue (E2E) |
+| 10.9 | Learning/import/forgetting never interrupt typing | V | V | Live-engine probes during 20 MB import median 0.02 ms, max 0.86 ms; rollback 0.06–0.29 s bounded; mode switches/keystrokes continue (E2E) |
 | 11.1 | Powerful without complicated, intelligent without intrusive, complete user control | V | V | Feature/UX review; 10 GUI pages; explicit limitations in README/final report |
+| 12.1 | Editing already committed text adapts suggestions and replaces safely (e.g. `maman`→Backspace twice→`mam`→Space) | — | V | In-place edit via surrounding text + native DeleteSurroundingText; panel-only suggestions; Tab/arrows/Enter/click/Space; unit `InPlaceEditingTests`, adapter ordering test, real E2E checks 36–37; no relearn on trailing-space restore (F-33/F-34/F-42) |
+| 12.2 | Context and cursor preservation: mid-word edits literal, no insertable predictions at word end, quiet cleared fields/blank sentence starts, context stops at sentence boundaries | — | V | `test_mid_word_typing_is_literal…`, `test_cursor_inside_existing_word…`, `test_clearing_field_hides_predictions`, `test_context_resets_at_sentence_boundary_and_quiet_start`; F-35 |
+| 12.3 | French natural typing: elisions accent-corrected, valid words protected from silent accent changes | — | V | `l'ecole`→`l'école`; `je mange` untouched; panel still offers homographs; `test_french_elision_accent_autocorrection`, `test_valid_french_words_are_not_silently_accented`, E2E (F-36/F-38) |
+| 12.4 | Capitalization intelligence: display-only auto-capitalization, quotes/brackets sentence start, English `i`→`I` | — | V | Extended `test_auto_capitalize_only_at_sentence_start`, `test_sentence_start_ignores_opening_quotes_and_brackets`, `test_english_pronoun_i_is_capitalized`, E2E `I ` (F-37/F-39/F-40) |
+| 12.5 | Technical/non-prose fields pass through untouched | — | V | Numeric/phone/URL/email purposes no preedit/panel/no auto-accept; E2E F11 `42.5`→`42.5 `; F-33 |
+| 12.6 | Learning quality: no double counting / quote punctuation pollution | — | V | `test_restoring_trailing_space_in_place_does_not_relearn_word`, `test_quoted_word_is_learned_without_surrounding_quotes`; F-42/F-43 |
+| 12.7 | Configuration clarity/discoverability | — | V | Duplicate switches removed, completion labels clarified, colour picker only enabled for Grey-text style; GUI functional 119/119 (F-41) |
+| 12.8 | Fast typing reliability | — | V | Real E2E 40/40 at 2 ms and 40/40 at 1 ms synthetic key delay; harness race fixed (`e2e_delay1.log`); F-45 |
 
 ## Verification summary (final evidence)
 
 | Suite / benchmark | Result | Evidence |
 |---|---|---|
-| Unit + adapter tests | **104 passed** | `evidence/final/unittest.log` |
-| Real desktop E2E (GTK4 + IBus + Xvfb + openbox) | **33 checks passed** | `evidence/final/e2e.log` |
-| GUI functional (real GTK4 window, all controls) | **116 checks passed** | `evidence/final/gui_functional.log` |
+| Unit + adapter tests | **125 passed** | `evidence/final/unittest.log` |
+| Real desktop E2E (GTK4 + IBus + Xvfb + openbox) | **40 checks passed** | `evidence/final/e2e.log` |
+| Real desktop E2E at 1 ms key delay | **40 checks passed** | `evidence/final/e2e_delay1.log` |
+| GUI functional (real GTK4 window, all controls) | **119 checks passed** | `evidence/final/gui_functional.log` |
 | CLI functional (every subcommand) | **30 checks passed** | `evidence/final/cli_functional.log` |
 | X11 panel functional | **10 checks passed** | `evidence/final/panel_functional.log` |
 | Tray functional | **11 checks passed** | `evidence/final/tray_functional.log` |
 | Focused-app X11 functional | **9 checks passed** | `evidence/final/apps_functional.log` |
-| Typing benchmark | median 0.124 ms, p99 0.759 ms, max 0.814 ms | `evidence/final/bench_prediction.txt` |
-| 20 MB import | 381,213 tok/s, 21 MB RSS, live max 0.97 ms | `evidence/final/bench_import.log` |
+| Typing benchmark | median 0.139 ms, p99 0.702 ms, max 0.767 ms; warmed repeated max 1.077 ms | `evidence/final/bench_prediction.txt` |
+| 20 MB import | 378,429 tok/s, 21 MB RSS, live max 0.86 ms | `evidence/final/bench_import.log` |
 | 20 MB timeout rollback | 0.06 s | `evidence/final/bench_forget.log` |
-| High-diversity scaling | 2.1 MB → 1.7 MB/0.13 s; 6.3 MB → 3.6 MB/0.30 s | `evidence/final/import_scaling_2mb.log`, `_6mb.log` |
-| Memory stress (12k words / 97k keys) | median 0.139 ms, RSS +1.8 MB after warmup | `evidence/final/stress_typing_memory.log` |
+| High-diversity scaling | 2.1 MB → 1.7 MB/0.12 s; 6.3 MB → 3.6 MB/0.29 s | `evidence/final/import_scaling_2mb.log`, `_6mb.log` |
+| Memory stress (12k words / 97k keys) | median 0.142 ms, RSS +3.1 MB after warmup, DB 4.15 MB | `evidence/final/stress_typing_memory.log` |
 | Security scan | no network/synthetic-input/clipboard APIs; private modes | `evidence/final/security_scan.log` |

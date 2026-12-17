@@ -10,11 +10,11 @@ except the platform limits listed in `FINAL_REPORT.md`.
 cd /workspace/gboard-linux
 source /workspace/gboard/build/env.sh      # private user sysroot (no root needed)
 
-# 104 unit + adapter tests
+# 125 unit + adapter tests
 /usr/bin/python3 -m unittest discover -s tests -v
 
 # Functional suites (each needs a display; prefix xvfb-run in headless shells)
-xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py   # 116 checks
+xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py   # 119 checks
 /usr/bin/python3 tests/e2e/cli_functional.py                                          # 30 checks
 xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/panel_functional.py  # 10 checks
 xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/tray_functional.py   # 11 checks
@@ -22,7 +22,8 @@ xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/apps_functiona
 
 # Self-contained real desktop E2E: Xvfb + openbox + D-Bus + IBus daemon with
 # real GTK panel + Gboard engine + real GTK4 IBus client + xdotool typing.
-bash tests/e2e/run_e2e.sh                                                             # 33 checks
+bash tests/e2e/run_e2e.sh                                                             # 40 checks
+GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh                                      # 40 checks at 1 ms key delay
 
 # Installer lifecycle in a throwaway prefix
 bash scripts/install.sh --prefix /tmp/gb_install_final && /tmp/gb_install_final/bin/gboard doctor
@@ -47,8 +48,8 @@ git worktree add /tmp/gboard-baseline 6d6dfd0
 
 * `REQUIREMENTS_CHECKLIST.md` — every requirement ID from the specification,
   baseline vs final status, evidence pointer.
-* `FINDINGS.md` — F-01…F-30 with severity, reproduction evidence, fix commit
-  and regression test.
+* `FINDINGS.md` — F-01…F-45 with severity, reproduction evidence, fix commit
+  and regression test (includes F-32…F-45 from the UX audit).
 * `FINAL_REPORT.md` — concise final report: before/after metrics, changes,
   tests, limitations.
 * `scripts/` — benchmark, stress and scaling scripts used for the numbers.
@@ -59,30 +60,48 @@ git worktree add /tmp/gboard-baseline 6d6dfd0
 ## Commit trail (baseline → final)
 
 ```
-87cfdd9 fix(config): make settings validation total and type-safe
-2936de2 fix(store): exact aggregate rollback, language filters, case-normalised word API
-5c33d87 fix(cli): accurate forget summary, validated durations, learned sort
-5488787 fix(prediction): honour candidate depth, independent correction toggles, weighted totals
-3ab3edf fix(engine): honour predictions-after-space setting and fix sentence length tracking
-481a2d1 perf(base): prepare lookup indexes during idle prewarm; close base connections
-b337d81 fix(ibus): swallow only releases of consumed keys; ignore post-key reset re-render
-22389f4 fix(gui): correct dataset dates, dictionary validation, cancel state and external refresh
-d4c3854 fix(panel): apply size changes live and release CSS on close
-ffbf48a perf(tray): cache settings by mtime instead of parsing JSON every poll
-fb64ed0 fix(importer): roll back partial data on any failure; restore cache size
-5c4c329 fix(apps): correct X11 ctypes signatures and resolve reparented WM frames
-c616746 security: keep personal model, config dirs and exports owner-only
-c4a63d7 perf(importer): bound rare n-gram and association explosion per batch
-626bfd3 perf(store): rollback through temp-table joins, avoiding per-chunk scans
-b740877 refactor: remove dead helpers, imports and unused attributes
-2f4936f refactor: settings cache keyed by inode; remove unused imports
-6fc2e26 fix(gui): suppress combo signal during language rebuild; expand full-control checks
-5120325 fix(cli): list blocked words in search; clean CLI errors; add CLI functional suite
-d13e5e0 fix(config): normalize and validate shortcut specs, falling back safely
-e48a090 fix(ibus): close custom overlay before switching to native lookup; add adapter tests
-7192041 security: discard in-progress preedit on focus-out/sensitive fields instead of leaking it into the next widget
-46a476b test(e2e): verify direct-click password isolation and live panel hot-reload
+19e8628 ux: learn and contextualise quoted words without their outer apostrophes
+52a3b11 test(e2e): wait for preedit clear in rapid typing; allow delay override (1 ms passes)
+0cc3beb ux: exit in-place edit mode cleanly on unhandled keys
+ea6d100 ux: treat closing brackets/quotes after a full stop as sentence start
+3eecd5a ux: avoid relearning a committed word when only its trailing space is restored
+1feeabd ux(gui): remove duplicate settings and clarify completion labels
+8f410f0 ux: keep sentence context local to its sentence and stay quiet at blank starts
+2cc9942 ux: sentence-start capitalization after opening quotes; disable irrelevant suffix colour picker
+f4adf0e ux: protect valid French words from silent accent changes; capitalize English pronoun I
+c17d110 ux: autocorrect accented French elisions and keep auto-capitalization display-only
+096cc5d ux: edit committed words in place with native DeleteSurroundingText suggestions
+fd752a4 ux: never auto-accept a completion that is not shown inline; invalidate cache on visibility toggles
+8f5bba2 ux: pass numeric, phone, URL and email fields through untouched
+a2d169a docs: clarify ledger payload scope and RSS characterization
+5984bc1 fix(scripts): honour --prefix in uninstall.sh; verify install lifecycle
+8b9e316 docs(audit): close findings, update requirements checklist and final report
 1c1a452 fix(gui): reflect custom retention values; document audit-verified behaviour and evidence
+46a476b test(e2e): verify direct-click password isolation and live panel hot-reload
+7192041 security: discard in-progress preedit on focus-out/sensitive fields instead of leaking it into the next widget
+e48a090 fix(ibus): close custom overlay before switching to native lookup; add adapter tests
+d13e5e0 fix(config): normalize and validate shortcut specs, falling back safely
+5120325 fix(cli): list blocked words in search; clean CLI errors; add CLI functional suite
+6fc2e26 fix(gui): suppress combo signal during language rebuild; expand full-control checks
+2f4936f refactor: settings cache keyed by inode; remove unused imports
+b740877 refactor: remove dead helpers, imports and unused attributes
+626bfd3 perf(store): rollback through temp-table joins, avoiding per-chunk scans
+c4a63d7 perf(importer): bound rare n-gram and association explosion per batch
+c616746 security: keep personal model, config dirs and exports owner-only
+5c4c329 fix(apps): correct X11 ctypes signatures and resolve reparented WM frames
+fb64ed0 fix(importer): roll back partial data on any failure; restore cache size
+ffbf48a perf(tray): cache settings by mtime instead of parsing JSON every poll
+d4c3854 fix(panel): apply size changes live and release CSS on close
+22389f4 fix(gui): correct dataset dates, dictionary validation, cancel state and external refresh
+b337d81 fix(ibus): swallow only releases of consumed keys; ignore post-key reset re-render
+481a2d1 perf(base): prepare lookup indexes during idle prewarm; close base connections
+3ab3edf fix(engine): honour predictions-after-space setting and fix sentence length tracking
+5488787 fix(prediction): honour candidate depth, independent correction toggles, weighted totals
+5c33d87 fix(cli): accurate forget summary, validated durations, learned sort
+2936de2 fix(store): exact aggregate rollback, language filters, case-normalised word API
+87cfdd9 fix(config): make settings validation total and type-safe
+7e5b284 test: add rapid typing stress scenario to real E2E suite
+6362128 audit: capture baseline tests, benchmarks, checklist and findings
 ```
 
 ## Environment note

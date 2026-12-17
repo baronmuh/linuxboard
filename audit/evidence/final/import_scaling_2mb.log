@@ -1,2 +1,2 @@
-file 2.1 MB tokens 297,225 import 1.86s db 1.7 MB rss 39 MB words 2994 ngrams 9674
-forget_recent(300): 0.13s events=17 words=2994 ngrams=9674 datasets_left=0 ngrams_left=0 rss 39 MB
+file 2.1 MB tokens 297,240 import 2.03s db 1.7 MB rss 38 MB words 2994 ngrams 9618
+forget_recent(300): 0.12s events=17 words=2994 ngrams=9618 datasets_left=0 ngrams_left=0 rss 38 MB

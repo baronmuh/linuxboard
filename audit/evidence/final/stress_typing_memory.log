@@ -1,5 +1,5 @@
-typed 12000 words (97119 key events) in 20.49s; space commits=12000
-key latency ms: mean=0.172 median=0.139 p95=0.370 p99=0.425 max=1.661
-RSS MB over time (events, rss, wal MB): [(0, 35.6, 0.28), (2000, 36.4, 4.18), (4000, 37.2, 4.18), (6000, 37.9, 4.19), (8000, 39.0, 4.19), (10000, 39.8, 4.19)]
+typed 12000 words (97119 key events) in 21.24s; space commits=12000
+key latency ms: mean=0.177 median=0.142 p95=0.380 p99=0.440 max=2.468
+RSS MB over time (events, rss, wal MB): [(0, 33.9, 0.28), (2000, 33.9, 4.18), (4000, 35.2, 4.18), (6000, 36.5, 4.19), (8000, 38.0, 4.19), (10000, 39.6, 4.19)]
 final DB MB=4.15 summary={'words': 10, 'ngrams': 8026, 'typing_events': 12000, 'import_events': 0, 'manual_words': 0, 'blocked_words': 0}
-RSS growth after warmup: 1.8 MB
+RSS growth after warmup: 3.1 MB
