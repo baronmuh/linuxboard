@@ -215,7 +215,6 @@ Technical documentation lives in the repository:
 Run the test suites from a clone:
 
 ```bash
-source /workspace/gboard/build/env.sh   # only in the original development container; not needed on a normal desktop
 python3 -m unittest discover -s tests
 python3 tests/e2e/cli_functional.py
 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/e2e/gui_functional.py
