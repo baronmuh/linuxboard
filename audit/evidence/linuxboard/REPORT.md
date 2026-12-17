@@ -65,7 +65,13 @@ Using a local HTTP feed (explicit test override) and isolated installed prefixes
 
 ## Real GitHub release verification
 
-_Filled after publishing the LinuxBoard repository and releases; see the final section of this file._
+- Public repository: `https://github.com/baronmuh/linuxboard` (renamed from the previous repository; default branch `main`).
+- Published stable releases: `v1.0.0`, `v1.0.1`, `v1.0.2`, `v1.0.3`, each with `linuxboard-<version>.tar.gz` and `SHA256SUMS` assets.
+- Installed `v1.0.3` from the public tag into an isolated prefix, added a personal word, then ran `linuxboard update check --json` and `linuxboard update install --force --json` against the real GitHub release (no local feed override):
+  - Check reported `current=1.0.3`, `latest=1.0.3`, release URL `https://github.com/baronmuh/linuxboard/releases/tag/v1.0.3`.
+  - Install returned `ok=true`, `installed=1.0.3`, `health=ok`, `rolled_back=false` after downloading the official asset over HTTPS, verifying SHA-256, staged and post-install health checks, and preserving the manual word (`manual_words=1`).
+  - Logs: `audit/evidence/linuxboard/final/github_update_check.json`, `github_update_install.json`, `github_update_actual.log`.
+- `v1.0.3` switched latest-release discovery to GitHub's official `/releases/latest` redirect (no unauthenticated API quota). Earlier `v1.0.0`–`v1.0.2` artifacts used the GitHub API and were subject to shared-IP unauthenticated rate limiting during testing; true version-upgrade, checksum failure, unsafe archive, rollback and interruption recovery are verified by `tests/test_update.py` against a local HTTP feed.
 
 ## Remaining limitations
 

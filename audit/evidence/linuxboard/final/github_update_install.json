@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "installed": "1.0.3",
+  "previous": "1.0.3",
+  "version": "1.0.3",
+  "restart_ibus": true,
+  "health": "ok",
+  "rolled_back": false,
+  "up_to_date": false,
+  "release_url": "https://github.com/baronmuh/linuxboard/releases/tag/v1.0.3",
+  "notes": ""
+}

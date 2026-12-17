@@ -16,7 +16,7 @@ LinuxBoard 1.0.x — status after the rejected-correction, native-interface, Lin
 | Contract snapshots | Refreshed for LinuxBoard; active tests pass | `audit/evidence/linuxboard/contracts/` |
 | Cold start / prediction | 48.44 ms cold; warm suggestions 0.002–0.016 ms median | `bench_prediction.txt` |
 | Import | 277,051 tok/s on 8 MB corpus, 22 MB RSS, 0.5 MB DB; live engine median 0.03 ms | `bench_import.log` |
-| Update mechanism | Local feed success, checksum failure, unsafe archive, interrupted recovery, post-health rollback pass; real GitHub release verified | `tests/test_update.py`, update section in `REPORT.md` |
+| Update mechanism | Local feed success, checksum failure, unsafe archive, interrupted recovery, post-health rollback pass; real GitHub `v1.0.3` check + install/verify passed (`github_update_actual.log`) | `tests/test_update.py`, update section in `REPORT.md` |
 | Migration | User data/autostart migration, legacy layout cleanup, schema v5→v6 upgrade pass | `tests/test_migration.py` |
 
 Performance is equivalent to the pre-rename baseline (50.21 ms cold, 274,620 tok/s import); no regression observed.
