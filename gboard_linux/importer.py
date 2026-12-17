@@ -36,7 +36,7 @@ class ImportCancelled(Exception):
 class _ImportBuilder:
     def __init__(self, batch_tokens: int = 20000):
         self.batch_tokens = batch_tokens
-        self.payload: dict = {"w": {}, "n": {}, "a": {}, "s": {}}
+        self.payload: dict = {"w": {}, "n": {}, "a": {}, "s": {}, "k": {}}
         self.tokens_in_batch = 0
         self.total_tokens = 0
         self.total_words = 0
@@ -121,6 +121,13 @@ class _ImportBuilder:
         sd["words"] = sd.get("words", 0) + 1
         if capitalized:
             sd["capitalized_words"] = sd.get("capitalized_words", 0) + 1
+        kd = payload["k"]
+        pair = kd.get(w)
+        if pair is None:
+            kd[w] = [1 if capitalized else 0, 1]
+        else:
+            pair[0] += 1 if capitalized else 0
+            pair[1] += 1
         last3[0] = p2
         last3[1] = p1
         last3[2] = w
@@ -173,7 +180,7 @@ class _ImportBuilder:
         toks = self.tokens_in_batch
         self.total_words += len(payload.get("w", {}))
         self.total_ngrams += len(payload.get("n", []))
-        self.payload = {"w": {}, "n": {}, "a": {}, "s": {}}
+        self.payload = {"w": {}, "n": {}, "a": {}, "s": {}, "k": {}}
         self.tokens_in_batch = 0
         return payload, toks
 

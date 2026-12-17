@@ -396,6 +396,29 @@ class CliAndAutostartTests(unittest.TestCase):
         st.close()
 
 
+class StatisticalBaseModelTests(unittest.TestCase):
+    def test_generic_folded_and_compact_lexicon_indexes(self):
+        from gboard_linux.base import BaseModel
+        en = BaseModel("en")
+        fr = BaseModel("fr")
+        try:
+            # Folded keys are built from Unicode decomposition for any language.
+            self.assertIn("mangé", [r[0] for r in fr.alias_variants(0, "mange")])
+            self.assertIn("être", [r[0] for r in fr.alias_variants(0, "etre")])
+            self.assertIn("l'école", [r[0] for r in fr.alias_variants(0, "l'ecole")])
+            # Compact keys restore apostrophes/hyphens without language rules.
+            self.assertIn("don't", [r[0] for r in en.alias_variants(1, "dont")])
+            # Alphabet and character model are learned from the data.
+            self.assertTrue({"a", "e", "t"} <= set(en.alphabet()))
+            self.assertIn("é", fr.alphabet())
+            valid = en.spelling_logprob("development")
+            gibberish = en.spelling_logprob("xzqvjkw")
+            self.assertGreater(valid, gibberish)
+        finally:
+            en.close()
+            fr.close()
+
+
 class ImportSafetyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gbimp-")

@@ -28,7 +28,7 @@ from typing import Any, Callable, Iterable
 
 from . import paths
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(
@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS words(
     learn_count INTEGER NOT NULL DEFAULT 0,
     first_seen INTEGER NOT NULL DEFAULT 0,
     last_used INTEGER NOT NULL DEFAULT 0,
+    caps_count INTEGER NOT NULL DEFAULT 0,
+    corpus_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(lang, word)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS words_lang_last ON words(lang, last_used);
@@ -137,6 +139,7 @@ def decode_payload(blob: bytes) -> dict:
 #   a: [[a, b, delta], ...]
 #   c: [[wrong, right, delta], ...]      # +1 accepted, -1 rejected at commit
 #   s: {style_key: delta}
+#   k: {word: [caps_delta, corpus_delta]} # learned casing observations
 def merge_payload(dst: dict, src: dict) -> None:
     w = dst.setdefault("w", {})
     for k, v in src.get("w", {}).items():
@@ -156,6 +159,10 @@ def merge_payload(dst: dict, src: dict) -> None:
     s = dst.setdefault("s", {})
     for k, v in src.get("s", {}).items():
         s[k] = s.get(k, 0) + v
+    kd = dst.setdefault("k", {})
+    for word, pair in src.get("k", {}).items():
+        cur = kd.get(word, [0, 0])
+        kd[word] = [cur[0] + int(pair[0]), cur[1] + int(pair[1])]
 
 
 def finalize_payload(p: dict) -> dict:
@@ -180,6 +187,12 @@ def finalize_payload(p: dict) -> dict:
         out["c"] = [[x, y, v] for x, y, v in c]
     if p.get("s"):
         out["s"] = p["s"]
+    k = p.get("k")
+    if k:
+        if isinstance(k, dict):
+            out["k"] = {w: [int(v[0]), int(v[1])] for w, v in k.items() if int(v[0]) or int(v[1])}
+        else:
+            out["k"] = [[w, int(v[0]), int(v[1])] for w, v in k if int(v[0]) or int(v[1])]
     return out
 
 
@@ -232,6 +245,11 @@ class PersonalStore:
                 self.con.execute("ALTER TABLE datasets ADD COLUMN words_learned INTEGER DEFAULT 0")
             if "ngrams_learned" not in dcols:
                 self.con.execute("ALTER TABLE datasets ADD COLUMN ngrams_learned INTEGER DEFAULT 0")
+            wcols = {r[1] for r in self.con.execute("PRAGMA table_info(words)")}
+            if "caps_count" not in wcols:
+                self.con.execute("ALTER TABLE words ADD COLUMN caps_count INTEGER NOT NULL DEFAULT 0")
+            if "corpus_count" not in wcols:
+                self.con.execute("ALTER TABLE words ADD COLUMN corpus_count INTEGER NOT NULL DEFAULT 0")
             self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
             self.con.execute("COMMIT")
 
@@ -300,6 +318,40 @@ class PersonalStore:
         if not r:
             return 0, 0
         return int(r["import_count"]), int(r["learn_count"])
+
+    def word_case_stats(self, lang: str, word: str) -> tuple[int, int]:
+        r = self.con.execute(
+            "SELECT caps_count, corpus_count FROM words WHERE lang=? AND word=?",
+            (lang, word)).fetchone()
+        if not r:
+            return 0, 0
+        return int(r["caps_count"]), int(r["corpus_count"])
+
+    def words_case_batch(self, lang: str, words: Iterable[str]) -> dict[str, tuple[int, int]]:
+        words = list(words)
+        out: dict[str, tuple[int, int]] = {}
+        for i in range(0, len(words), 400):
+            chunk = words[i:i + 400]
+            q = ",".join("?" * len(chunk))
+            for r in self.con.execute(
+                    f"SELECT word, caps_count, corpus_count FROM words WHERE lang=? AND word IN ({q})",
+                    (lang, *chunk)):
+                out[r["word"]] = (int(r["caps_count"]), int(r["corpus_count"]))
+        return out
+
+    def top_words(self, lang: str, limit: int = 80) -> list[tuple[str, float]]:
+        """Top learned/imported words by weighted frequency (for LM smoothing)."""
+        rows = self.con.execute(
+            "SELECT word, import_count, learn_count, last_used FROM words WHERE lang=? "
+            "AND (import_count+learn_count)>0 ORDER BY (import_count+learn_count) DESC LIMIT ?",
+            (lang, int(limit))).fetchall()
+        return [(r["word"], float(int(r["import_count"]) + int(r["learn_count"]))) for r in rows]
+
+    def unigram_total(self, lang: str) -> tuple[int, int]:
+        r = self.con.execute(
+            "SELECT COALESCE(SUM(import_count),0) AS imp, COALESCE(SUM(learn_count),0) AS lrn "
+            "FROM words WHERE lang=?", (lang,)).fetchone()
+        return (int(r["imp"]), int(r["lrn"])) if r else (0, 0)
 
     def prefix_words(self, lang: str, prefix: str, limit: int = 4000) -> list[tuple[str, int, int, int]]:
         """Return (word, import_count, learn_count, last_used) for words with prefix."""
@@ -466,6 +518,18 @@ class PersonalStore:
                 "INSERT INTO style(lang,key,value) VALUES(?,?,?) "
                 "ON CONFLICT(lang,key) DO UPDATE SET value=style.value+excluded.value",
                 rows)
+        case = payload.get("k")
+        if case:
+            if isinstance(case, dict):
+                items = case.items()
+            else:
+                items = ((row[0], [row[1], row[2]]) for row in case)
+            rows = [(lang, w, int(pair[0]), int(pair[1])) for w, pair in items]
+            con.executemany(
+                "INSERT INTO words(lang,word,caps_count,corpus_count) VALUES(?,?,?,?) "
+                "ON CONFLICT(lang,word) DO UPDATE SET "
+                "caps_count=words.caps_count+excluded.caps_count, "
+                "corpus_count=words.corpus_count+excluded.corpus_count", rows)
 
     def _apply_correction_delta(self, lang: str, wrong: str, right: str, delta: int, ts: int) -> None:
         if delta == 0:
@@ -536,6 +600,7 @@ class PersonalStore:
         learn_n: dict[tuple[str, int, str, str], int] = {}
         imp_a: dict[tuple[str, str, str], int] = {}
         learn_a: dict[tuple[str, str, str], int] = {}
+        case_removed: dict[tuple[str, str], list[int]] = {}
         corr_acc: dict[tuple[str, str, str], int] = {}
         corr_rej: dict[tuple[str, str, str], int] = {}
         style_rem: dict[tuple[str, str], int] = {}
@@ -594,8 +659,17 @@ class PersonalStore:
                     key = (l, k)
                     style_rem[key] = style_rem.get(key, 0) + int(d)
                     touched_s.add(key)
+                case = payload.get("k")
+                if case:
+                    citems = case.items() if isinstance(case, dict) else (
+                        (row[0], [row[1], row[2]]) for row in case)
+                    for w, pair in citems:
+                        cur = case_removed.setdefault((l, w), [0, 0])
+                        cur[0] += int(pair[0])
+                        cur[1] += int(pair[1])
 
             self._reverse_word_deltas(imp_w, learn_w)
+            self._reverse_case_deltas(case_removed)
             self._reverse_ngram_deltas(imp_n, learn_n)
             self._reverse_assoc_deltas(imp_a, learn_a)
             self._reverse_correction_deltas(corr_acc, corr_rej)
@@ -661,6 +735,23 @@ class PersonalStore:
                         "UPDATE words SET import_count=?, learn_count=? WHERE lang=? AND word=?", zero)
                 if deletes:
                     self.con.executemany("DELETE FROM words WHERE lang=? AND word=?", deletes)
+
+    def _reverse_case_deltas(self, removed: dict) -> None:
+        if not removed:
+            return
+        updates = []
+        for (l, w), (caps_d, corp_d) in removed.items():
+            r = self.con.execute(
+                "SELECT caps_count, corpus_count FROM words WHERE lang=? AND word=?",
+                (l, w)).fetchone()
+            if r is None:
+                continue
+            caps = max(0, int(r["caps_count"]) - int(caps_d))
+            corp = max(0, int(r["corpus_count"]) - int(corp_d))
+            updates.append((caps, corp, l, w))
+        if updates:
+            self.con.executemany(
+                "UPDATE words SET caps_count=?, corpus_count=? WHERE lang=? AND word=?", updates)
 
     def _reverse_ngram_deltas(self, imp: dict, learn: dict) -> None:
         keys = set(imp) | set(learn)
@@ -875,8 +966,17 @@ class PersonalStore:
                 if len(new_c) != len(p["c"]):
                     changed = True
                 p["c"] = new_c
+            if "k" in p:
+                kd = p.get("k")
+                if isinstance(kd, dict):
+                    new_k = {w: v for w, v in kd.items() if w not in words}
+                else:
+                    new_k = [row for row in kd if row[0] not in words]
+                if len(new_k) != len(kd):
+                    changed = True
+                p["k"] = new_k
             if changed:
-                if p.get("w") or p.get("n") or p.get("a") or p.get("c") or p.get("s"):
+                if p.get("w") or p.get("n") or p.get("a") or p.get("c") or p.get("s") or p.get("k"):
                     self.con.execute("UPDATE events SET payload=? WHERE id=?", (encode_payload(finalize_payload(p)), ev["id"]))
                 else:
                     self.con.execute("DELETE FROM events WHERE id=?", (ev["id"],))

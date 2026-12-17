@@ -602,7 +602,8 @@ class TypingSession:
 
     def _learn_commit(self, word: str, typed: str, context: list[str], lang: str,
                       correction: tuple[str, str, int] | None = None,
-                      style: dict[str, int] | None = None) -> None:
+                      style: dict[str, int] | None = None,
+                      surface: str | None = None) -> None:
         """Record one committed word as a reversible learning event."""
         if not self.learning_enabled() or not word:
             return
@@ -616,6 +617,9 @@ class TypingSession:
         payload: dict[str, Any] = {}
         if lrn.get("learn_words", True):
             payload["w"] = {w: 1}
+        if lrn.get("learn_style", True) or lrn.get("learn_words", True):
+            obs = surface if surface is not None else (typed or word)
+            payload["k"] = {w: [1 if obs[:1].isupper() else 0, 1]}
         if lrn.get("learn_context", True):
             n = []
             for ord_ in (2, 3, 4):
@@ -751,18 +755,19 @@ class TypingSession:
             lang = active_comp.get("lang")
             display = active_comp["text"]
             self._learn_commit(word, typed=typed, context=context_before, lang=lang,
-                               style={"completions_accepted": 1})
+                               style={"completions_accepted": 1}, surface=display)
         elif active_corr is not None:
             word = active_corr["word"]
             lang = active_corr.get("lang")
             display = active_corr["text"]
             self._learn_commit(word, typed=typed, context=context_before, lang=lang,
-                               correction=(typed, word, 1), style={"corrections_accepted": 1})
+                               correction=(typed, word, 1), style={"corrections_accepted": 1},
+                               surface=display)
         else:
             word = typed
             lang = self.predict.guess_lang(typed, context_before, langs, self.primary)
             display = typed
-            self._learn_commit(word, typed=typed, context=context_before, lang=lang)
+            self._learn_commit(word, typed=typed, context=context_before, lang=lang, surface=display)
         self._finish_word_state(word, typed, lang)
         self._simple_reset_ui()
         return {"word": word, "display": display, "lang": lang, "typed": typed}
@@ -1194,7 +1199,7 @@ class TypingSession:
         elif kind == "prediction":
             style_extra["predictions_accepted"] = 1
         self._learn_commit(word, typed=typed or word, context=context_before, lang=lang,
-                           correction=correction, style=style_extra)
+                           correction=correction, style=style_extra, surface=text)
         self.buffer = ""
         self.edit_word = ""
         self._edit_pending = False

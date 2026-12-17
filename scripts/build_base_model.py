@@ -13,12 +13,13 @@ import re
 import sqlite3
 import sys
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gboard_linux.tokenizer import tokenize, deaccent_key, normalize_apostrophes  # noqa: E402
+from gboard_linux.tokenizer import tokenize, deaccent_key, normalize_apostrophes, fold_key, compact_key, char_ngrams  # noqa: E402
 
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "gboard_linux" / "data"
@@ -86,6 +87,53 @@ def process_text(text: str, uni, caps, ngrams, sentences_counter=None):
         if len(toks) >= 1:
             # trailing fragment still counts as a sentence for model purposes
             count_sentence(toks, uni, caps, ngrams)
+
+
+def build_auxiliary_tables(con) -> dict:
+    """Build generic, data-driven auxiliary indexes from the word table.
+
+    * aliases: folded (diacritic-insensitive) and compact (punctuation-insensitive)
+      lexicon keys for candidate generation in any language.
+    * alphabet: character inventory with corpus weights.
+    * char_ngrams: smoothed character 1/2/3-gram spelling model.
+    """
+    for t in ("aliases", "alphabet", "char_ngrams"):
+        con.execute(f"DROP TABLE IF EXISTS {t}")
+    con.execute("CREATE TABLE aliases(kind INTEGER NOT NULL, key TEXT NOT NULL, word TEXT NOT NULL, "
+                "PRIMARY KEY(kind,key,word)) WITHOUT ROWID")
+    con.execute("CREATE TABLE alphabet(ch TEXT PRIMARY KEY, weight REAL NOT NULL) WITHOUT ROWID")
+    con.execute("CREATE TABLE char_ngrams(n INTEGER NOT NULL, ngram TEXT NOT NULL, count REAL NOT NULL, "
+                "PRIMARY KEY(n,ngram)) WITHOUT ROWID")
+    aliases = set()
+    alpha = Counter()
+    char_counts = Counter()
+    for word, freq in con.execute("SELECT word, freq FROM words"):
+        fk = fold_key(word)
+        if fk != word:
+            aliases.add((0, fk, word))
+        ck = compact_key(word)
+        if ck != word:
+            aliases.add((1, ck, word))
+        weight = min(4.0, 1.0 + math.log10(1.0 + max(0.0, float(freq))))
+        for ch in word:
+            if ch.isalpha():
+                alpha[ch] += weight
+        for n, gram in char_ngrams(word):
+            char_counts[(n, gram)] += weight
+    if aliases:
+        con.executemany("INSERT INTO aliases(kind,key,word) VALUES(?,?,?)", sorted(aliases))
+    # Keep the learned character inventory to Latin letters attested with
+    # non-trivial corpus weight (drops stray Greek/Cyrillic/symbol noise while
+    # preserving every accented Latin letter the data actually uses).
+    if alpha:
+        maxw = max(alpha.values())
+        alpha = Counter({ch: wt for ch, wt in alpha.items()
+                         if unicodedata.name(ch, "").startswith("LATIN") and wt >= maxw * 0.0003})
+        con.executemany("INSERT INTO alphabet(ch,weight) VALUES(?,?)", alpha.items())
+    if char_counts:
+        con.executemany("INSERT INTO char_ngrams(n,ngram,count) VALUES(?,?,?)",
+                        [(n, gram, float(c)) for (n, gram), c in char_counts.items()])
+    return {"aliases": len(aliases), "alphabet": len(alpha), "char_ngrams": len(char_counts)}
 
 
 def load_freq(lang, prior):
@@ -167,9 +215,12 @@ def build(lang: str):
     con.executemany("INSERT INTO ngrams(ord,ctx,word,count) VALUES(?,?,?,?)",
                     [(k[0], k[1], k[2], float(v)) for k, v in kept.items()])
     con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+    aux = build_auxiliary_tables(con)
     con.executemany("INSERT INTO meta(key,value) VALUES(?,?)", [
         ("lang", lang), ("built", time.strftime("%Y-%m-%d")),
         ("words", str(len(words))), ("ngrams", str(len(kept))),
+        ("aliases", str(aux["aliases"])), ("alphabet", str(aux["alphabet"])),
+        ("char_ngrams", str(aux["char_ngrams"])),
         ("thresholds", "2:3,3:3,4:3"), ("sources", "Project Gutenberg; hermitdave/FrequencyWords; curated seed corpus"),
     ])
     con.commit()
@@ -186,6 +237,23 @@ def build(lang: str):
     con.close()
 
 
+def char_only(lang: str):
+    out = OUT / f"base_{lang}.db"
+    con = sqlite3.connect(out)
+    aux = build_auxiliary_tables(con)
+    for k, v in aux.items():
+        con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (k, str(v)))
+    con.commit()
+    con.execute("VACUUM")
+    con.close()
+    print(f"[{lang}] auxiliary tables rebuilt: {aux} size={out.stat().st_size/1e6:.1f} MB")
+
+
 if __name__ == "__main__":
-    for lang in (sys.argv[1:] or ["en", "fr"]):
-        build(lang)
+    args = sys.argv[1:]
+    if args and args[0] == "--char-only":
+        for lang in (args[1:] or ["en", "fr"]):
+            char_only(lang)
+    else:
+        for lang in (args or ["en", "fr"]):
+            build(lang)

@@ -32,6 +32,31 @@ def deaccent_key(word: str) -> str:
     return strip_accents(normalize_word(word))
 
 
+def fold_key(word: str) -> str:
+    """Generic diacritic-insensitive key (Unicode decomposition, any language)."""
+    return strip_accents(normalize_word(word))
+
+
+def compact_key(word: str) -> str:
+    """Diacritic- and apostrophe/hyphen-insensitive key for spelling variants."""
+    return re.sub(r"['\-]", "", fold_key(word))
+
+
+def char_ngrams(word: str):
+    """Yield (n, ngram) character n-grams of a boundary-padded word.
+
+    Boundary markers let the statistical spelling model learn prefixes/suffixes
+    and word-shape preferences from a lexicon without language-specific rules.
+    """
+    padded = "^^" + normalize_word(word) + "$$"
+    for i, ch in enumerate(padded):
+        yield 1, ch
+        if i >= 1:
+            yield 2, padded[i - 1:i + 1]
+        if i >= 2:
+            yield 3, padded[i - 2:i + 1]
+
+
 def tokenize(text: str):
     """Yield (normalised_word, was_capitalised) tuples from arbitrary text."""
     for m in WORD_RE.finditer(normalize_apostrophes(text)):

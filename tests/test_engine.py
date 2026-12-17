@@ -585,6 +585,25 @@ class InPlaceEditingTests(Base):
         self.assertEqual(self.store.word_counts("en", "'hello'"), (0, 0))
         self.assertEqual(ts.context_words, ["hello"])
 
+    def test_case_statistics_are_learned_and_rolled_back(self):
+        ts = self.session(now_fn=lambda: self.now[0])
+        self.type_word(ts, "Paris")
+        self.assertEqual(self.store.word_case_stats("en", "paris"), (1, 1))
+        self.type_word(ts, "paris")
+        self.assertEqual(self.store.word_case_stats("en", "paris"), (1, 2))
+        self.store.forget_recent(seconds=24 * 3600)
+        self.assertEqual(self.store.word_case_stats("en", "paris"), (0, 0))
+
+    def test_import_learns_word_casing_statistics(self):
+        p = Path(self.tmp) / "case.txt"
+        p.write_text(("Paris is a city. Paris is beautiful. The city is Paris.\n" * 5), encoding="utf-8")
+        res = import_text_file(p, "en", self.store, dataset_name="case")
+        caps, corpus = self.store.word_case_stats("en", "paris")
+        self.assertGreater(corpus, 0)
+        self.assertEqual(caps, corpus)
+        self.store.remove_dataset(res["dataset_id"])
+        self.assertEqual(self.store.word_case_stats("en", "paris"), (0, 0))
+
     def test_restoring_trailing_space_in_place_does_not_relearn_word(self):
         ts = self.session()
         ts.sync_surrounding("hello ", 6, 6)
