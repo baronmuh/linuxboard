@@ -22,8 +22,6 @@ class BaseModel:
         self.total_freq = 0.0
         self._sorted: list[str] | None = None
         self._ranks: list[float] | None = None
-        self._deaccent: dict[str, list[tuple[str, float]]] | None = None
-        self._apostrophe: dict[str, list[tuple[str, float, int]]] | None = None
         self._alphabet: str | None = None
         self._top_words: list[str] | None = None
         self._char: dict[int, dict[str, float]] | None = None
