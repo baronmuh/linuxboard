@@ -1,0 +1,613 @@
+{
+  "en": {
+    "language": "en",
+    "base": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1275,
+          "top5": 0.1917,
+          "mrr": 0.1512,
+          "latency_median_ms": 0.0647,
+          "latency_p95_ms": 0.1941
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 11293,
+          "keystroke_savings": 0.121,
+          "completion_words": 694,
+          "word_accuracy": 0.9949,
+          "latency_median_ms": 0.0582,
+          "latency_p95_ms": 0.3386
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 3,
+          "false_correction_rate": 0.0125,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 3,
+          "examples": [
+            [
+              "florets",
+              "flores",
+              "typo"
+            ],
+            [
+              "distinguishes",
+              "distinguished",
+              "typo"
+            ],
+            [
+              "inflection",
+              "infection",
+              "typo"
+            ]
+          ]
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 182,
+          "wrong": 8,
+          "missed": 50,
+          "accuracy_given_correction": 0.9579,
+          "recall": 0.7583,
+          "latency_median_ms": 0.3209,
+          "examples": [
+            [
+              "sall",
+              "shall",
+              "all",
+              "typo"
+            ],
+            [
+              "closd",
+              "closed",
+              "close",
+              "typo"
+            ],
+            [
+              "abbly",
+              "ably",
+              "abby",
+              "typo"
+            ],
+            [
+              "staet",
+              "state",
+              "start",
+              "typo"
+            ],
+            [
+              "extraordinarly",
+              "extraordinarily",
+              "extraordinary",
+              "typo"
+            ],
+            [
+              "jrws",
+              "jaws",
+              "jews",
+              "typo"
+            ],
+            [
+              "tennds",
+              "tends",
+              "tennis",
+              "typo"
+            ],
+            [
+              "geneua",
+              "genera",
+              "geneva",
+              "typo"
+            ]
+          ]
+        }
+      },
+      "expectations": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1292,
+          "top5": 0.2917,
+          "mrr": 0.1877,
+          "latency_median_ms": 0.0736,
+          "latency_p95_ms": 0.2279
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 1293,
+          "baseline_keys": 6634,
+          "typed_keys": 5766,
+          "keystroke_savings": 0.1308,
+          "completion_words": 457,
+          "word_accuracy": 0.9969,
+          "latency_median_ms": 0.0533,
+          "latency_p95_ms": 0.3105
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 193,
+          "wrong": 15,
+          "missed": 32,
+          "accuracy_given_correction": 0.9279,
+          "recall": 0.8042,
+          "latency_median_ms": 0.2939,
+          "examples": [
+            [
+              "mde",
+              "made",
+              "me",
+              "typo"
+            ],
+            [
+              "parihs",
+              "parish",
+              "paris",
+              "typo"
+            ],
+            [
+              "astraction",
+              "abstraction",
+              "attraction",
+              "typo"
+            ],
+            [
+              "fom",
+              "from",
+              "for",
+              "typo"
+            ],
+            [
+              "walsk",
+              "walks",
+              "walk",
+              "typo"
+            ],
+            [
+              "wnt",
+              "went",
+              "want",
+              "typo"
+            ],
+            [
+              "tosk",
+              "task",
+              "took",
+              "typo"
+            ],
+            [
+              "milers",
+              "millers",
+              "miles",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "imported": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1458,
+          "top5": 0.2333,
+          "mrr": 0.1774,
+          "latency_median_ms": 0.0853,
+          "latency_p95_ms": 0.2094
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 11229,
+          "keystroke_savings": 0.1259,
+          "completion_words": 706,
+          "word_accuracy": 0.9963,
+          "latency_median_ms": 0.069,
+          "latency_p95_ms": 0.4133
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 3,
+          "false_correction_rate": 0.0125,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 3,
+          "examples": [
+            [
+              "florets",
+              "flores",
+              "typo"
+            ],
+            [
+              "distinguishes",
+              "distinguished",
+              "typo"
+            ],
+            [
+              "inflection",
+              "infection",
+              "typo"
+            ]
+          ]
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 185,
+          "wrong": 5,
+          "missed": 50,
+          "accuracy_given_correction": 0.9737,
+          "recall": 0.7708,
+          "latency_median_ms": 0.4002,
+          "examples": [
+            [
+              "closd",
+              "closed",
+              "close",
+              "typo"
+            ],
+            [
+              "staet",
+              "state",
+              "start",
+              "typo"
+            ],
+            [
+              "extraordinarly",
+              "extraordinarily",
+              "extraordinary",
+              "typo"
+            ],
+            [
+              "jrws",
+              "jaws",
+              "jews",
+              "typo"
+            ],
+            [
+              "tennds",
+              "tends",
+              "tennis",
+              "typo"
+            ]
+          ]
+        }
+      },
+      "expectations": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.13,
+          "top5": 0.295,
+          "mrr": 0.1904,
+          "latency_median_ms": 0.0947,
+          "latency_p95_ms": 0.2579
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 1293,
+          "baseline_keys": 6634,
+          "typed_keys": 5767,
+          "keystroke_savings": 0.1307,
+          "completion_words": 456,
+          "word_accuracy": 0.9969,
+          "latency_median_ms": 0.0583,
+          "latency_p95_ms": 0.3784
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "typo_correction": {
+          "items": 240,
+          "correct": 193,
+          "wrong": 15,
+          "missed": 32,
+          "accuracy_given_correction": 0.9279,
+          "recall": 0.8042,
+          "latency_median_ms": 0.3547,
+          "examples": [
+            [
+              "mde",
+              "made",
+              "me",
+              "typo"
+            ],
+            [
+              "parihs",
+              "parish",
+              "paris",
+              "typo"
+            ],
+            [
+              "astraction",
+              "abstraction",
+              "attraction",
+              "typo"
+            ],
+            [
+              "fom",
+              "from",
+              "for",
+              "typo"
+            ],
+            [
+              "walsk",
+              "walks",
+              "walk",
+              "typo"
+            ],
+            [
+              "wnt",
+              "went",
+              "want",
+              "typo"
+            ],
+            [
+              "tosk",
+              "task",
+              "took",
+              "typo"
+            ],
+            [
+              "milers",
+              "millers",
+              "miles",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "typed_words": 928,
+    "typed": {
+      "origin": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1342,
+          "top5": 0.21,
+          "mrr": 0.1625,
+          "latency_median_ms": 0.0827,
+          "latency_p95_ms": 0.2144
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 2169,
+          "baseline_keys": 12847,
+          "typed_keys": 11264,
+          "keystroke_savings": 0.1232,
+          "completion_words": 699,
+          "word_accuracy": 0.9949,
+          "latency_median_ms": 0.0671,
+          "latency_p95_ms": 0.3826
+        }
+      }
+    }
+  },
+  "fr": {
+    "language": "fr",
+    "base": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1167,
+          "top5": 0.2525,
+          "mrr": 0.166,
+          "latency_median_ms": 0.0669,
+          "latency_p95_ms": 0.2126
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4289,
+          "keystroke_savings": 0.1279,
+          "completion_words": 273,
+          "word_accuracy": 0.9918,
+          "latency_median_ms": 0.0744,
+          "latency_p95_ms": 0.4811
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "accent_restoration": {
+          "items": 220,
+          "correct": 160,
+          "wrong": 7,
+          "missed": 53,
+          "recall": 0.7273,
+          "clear_items": 191,
+          "clear_correct": 159,
+          "clear_wrong": 7,
+          "clear_missed": 25,
+          "clear_recall": 0.8325,
+          "clear_accuracy_given_correction": 0.9578,
+          "homograph_preserved": 28,
+          "examples": [
+            [
+              "emu",
+              "ému",
+              "eu",
+              "typo"
+            ],
+            [
+              "paleur",
+              "pâleur",
+              "valeur",
+              "typo"
+            ],
+            [
+              "subjugue",
+              "subjugué",
+              "subjuguer",
+              "typo"
+            ],
+            [
+              "fecond",
+              "fécond",
+              "second",
+              "typo"
+            ],
+            [
+              "inanimes",
+              "inanimés",
+              "unanimes",
+              "typo"
+            ],
+            [
+              "surchauffee",
+              "surchauffée",
+              "surchauffe",
+              "typo"
+            ],
+            [
+              "portee",
+              "portée",
+              "porte",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "imported": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1317,
+          "top5": 0.2825,
+          "mrr": 0.1859,
+          "latency_median_ms": 0.0851,
+          "latency_p95_ms": 0.2227
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4268,
+          "keystroke_savings": 0.1322,
+          "completion_words": 284,
+          "word_accuracy": 0.9976,
+          "latency_median_ms": 0.0882,
+          "latency_p95_ms": 0.5941
+        },
+        "false_corrections": {
+          "words": 240,
+          "false_corrections": 0,
+          "false_correction_rate": 0.0,
+          "false_accent_corrections": 0,
+          "false_typo_corrections": 0,
+          "examples": []
+        },
+        "accent_restoration": {
+          "items": 220,
+          "correct": 160,
+          "wrong": 8,
+          "missed": 52,
+          "recall": 0.7273,
+          "clear_items": 191,
+          "clear_correct": 159,
+          "clear_wrong": 8,
+          "clear_missed": 24,
+          "clear_recall": 0.8325,
+          "clear_accuracy_given_correction": 0.9521,
+          "homograph_preserved": 28,
+          "examples": [
+            [
+              "emu",
+              "ému",
+              "eu",
+              "typo"
+            ],
+            [
+              "paleur",
+              "pâleur",
+              "valeur",
+              "typo"
+            ],
+            [
+              "subjugue",
+              "subjugué",
+              "subjuguer",
+              "typo"
+            ],
+            [
+              "metropolitaine",
+              "métropolitaine",
+              "métropolitaine",
+              "typo"
+            ],
+            [
+              "fecond",
+              "fécond",
+              "second",
+              "typo"
+            ],
+            [
+              "inanimes",
+              "inanimés",
+              "unanimes",
+              "typo"
+            ],
+            [
+              "surchauffee",
+              "surchauffée",
+              "surchauffe",
+              "typo"
+            ],
+            [
+              "portee",
+              "portée",
+              "porte",
+              "typo"
+            ]
+          ]
+        }
+      }
+    },
+    "typed_words": 992,
+    "typed": {
+      "tour": {
+        "next_word": {
+          "tokens": 1200,
+          "top1": 0.1275,
+          "top5": 0.2683,
+          "mrr": 0.1789,
+          "latency_median_ms": 0.0844,
+          "latency_p95_ms": 0.2294
+        },
+        "keystrokes": {
+          "sentences": 60,
+          "words": 850,
+          "baseline_keys": 4918,
+          "typed_keys": 4273,
+          "keystroke_savings": 0.1312,
+          "completion_words": 285,
+          "word_accuracy": 0.9918,
+          "latency_median_ms": 0.0873,
+          "latency_p95_ms": 0.5699
+        }
+      }
+    }
+  },
+  "elapsed_s": 10.77,
+  "cpu_s": 10.55,
+  "peak_rss_mb": 48.9
+}
