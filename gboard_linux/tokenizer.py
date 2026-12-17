@@ -23,10 +23,10 @@ import unicodedata
 from functools import lru_cache
 
 APOSTROPHES = "'’‘`´ʼ"
-HYPHENS = "-‐‑‒–—−"
+HYPHENS = "-‐‑"  # word-internal hyphens; dashes (en/em/minus) stay punctuation
 CONNECTORS = APOSTROPHES + HYPHENS
 _PUNCT_MAP = {ord(c): "'" for c in APOSTROPHES if c != "'"}
-_PUNCT_MAP.update({ord(c): "-" for c in HYPHENS if c != "-" and c not in "–—"})
+_PUNCT_MAP.update({ord(c): "-" for c in HYPHENS if c != "-"})
 SENTENCE_END = ".!?…؟۔।॥。！？"
 # Generic Unicode punctuation that terminates/closes a token or clause.
 BOUNDARY_PUNCT = set(",.;:!?)]}\\\"'…،؛؟۔।॥。！？；：、）】」』》〉”’")
@@ -137,15 +137,30 @@ def graphemes(text: str) -> list[str]:
 
 
 def is_mark(ch: str) -> bool:
-    return bool(ch) and unicodedata.category(ch[0]).startswith("M")
+    if not ch:
+        return False
+    c = ch[0]
+    if c.isascii():
+        return False
+    return unicodedata.category(c).startswith("M")
 
 
 def is_letter(ch: str) -> bool:
-    return bool(ch) and unicodedata.category(ch[0]).startswith("L")
+    if not ch:
+        return False
+    c = ch[0]
+    if c.isascii():
+        return ("a" <= c <= "z") or ("A" <= c <= "Z")
+    return unicodedata.category(c).startswith("L")
 
 
 def is_cased(ch: str) -> bool:
-    return bool(ch) and ch[0].lower() != ch[0].upper()
+    if not ch:
+        return False
+    c = ch[0]
+    if c.isascii():
+        return ("a" <= c <= "z") or ("A" <= c <= "Z")
+    return c.lower() != c.upper()
 
 
 def is_connector(ch: str) -> bool:
@@ -153,7 +168,12 @@ def is_connector(ch: str) -> bool:
 
 
 def is_digit(ch: str) -> bool:
-    return bool(ch) and ch[0].isdigit()
+    if not ch:
+        return False
+    c = ch[0]
+    if c.isascii():
+        return "0" <= c <= "9"
+    return c.isdigit()
 
 
 def _yield_word_mode(gs: list[str]):
@@ -216,6 +236,10 @@ def _yield_continuous_mode(gs: list[str]):
             i += 1
 
 
+_ASCII_WORD_TOKEN_RE = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*")
+_ASCII_TRAIL_TOKEN_RE = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*$")
+
+
 def tokenize(text: str, mode: str = "word"):
     """Yield ``(normalised_unit, was_capitalised)`` tuples from arbitrary text.
 
@@ -223,6 +247,14 @@ def tokenize(text: str, mode: str = "word"):
     ``"continuous"`` (grapheme tokens for uncased scripts without spaces).
     """
     text = normalize_text(text)
+    if mode == "word" and text.isascii():
+        # Fast path: ASCII-only word text (the common case for large English
+        # corpora) uses a C-level regex and avoids per-character Unicode work.
+        for m in _ASCII_WORD_TOKEN_RE.finditer(text):
+            w = m.group(0)
+            if len(w) <= 64:
+                yield w.lower(), ("a" <= w[0] <= "z") is False and ("A" <= w[0] <= "Z")
+        return
     gs = graphemes(text)
     it = _yield_continuous_mode(gs) if mode == "continuous" else _yield_word_mode(gs)
     for unit, cap in it:
@@ -276,7 +308,12 @@ def trailing_token_len(text: str, mode: str = "word") -> int:
     """Number of characters in the trailing letter/connector token."""
     if not text:
         return 0
-    gs = graphemes(text)
+    if text.isascii() and mode != "continuous":
+        m = _ASCII_TRAIL_TOKEN_RE.search(text)
+        return len(m.group(0)) if m else 0
+    # Only the trailing token can be in flight; bound the Unicode scan.
+    tail = text[-256:]
+    gs = graphemes(tail)
     if not gs:
         return 0
     if mode == "continuous" and is_letter(gs[-1][0]) and not is_cased(gs[-1][0]):

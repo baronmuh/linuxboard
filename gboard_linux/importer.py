@@ -32,13 +32,28 @@ _HORIZONTAL_SPACE = set(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u20
 
 def _profile_sample(text: str) -> dict[str, int]:
     """Count whitespace/chunk statistics that determine tokenization mode."""
-    gs = graphemes(text)
-    letters = sum(1 for g in gs if g and is_letter(g[0]))
-    cased = sum(1 for g in gs if g and is_letter(g[0]) and is_cased(g[0]))
+    if text.isascii():
+        letters = sum(1 for c in text if ("a" <= c <= "z") or ("A" <= c <= "Z"))
+        cased = letters
+    else:
+        letters = cased = 0
+        for c in text:
+            if c.isascii():
+                if ("a" <= c <= "z") or ("A" <= c <= "Z"):
+                    letters += 1
+                    cased += 1
+            elif c.isalpha():
+                letters += 1
+                if c.lower() != c.upper():
+                    cased += 1
     spaces = sum(1 for ch in text if ch in _HORIZONTAL_SPACE)
     chunks = [c for c in re.split(r"\s+", text) if any(ch.isalpha() for ch in c)]
     long_chunks = 0
     for c in chunks:
+        if c.isascii():
+            if len(c) >= 8:
+                long_chunks += 1
+            continue
         cg = graphemes(c)
         if sum(1 for g in cg if g and is_letter(g[0])) >= 8:
             long_chunks += 1

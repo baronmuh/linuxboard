@@ -1222,7 +1222,7 @@ class PersonalStore:
 
     def vocabulary_chars(self, lang: str, limit: int = 4000) -> list[str]:
         """Grapheme/character inventory learned from the personal vocabulary."""
-        from .tokenizer import graphemes
+        from .tokenizer import graphemes, is_letter, CONNECTORS
         seen: dict[str, float] = {}
         rows = self.con.execute(
             "SELECT word, import_count+learn_count AS c FROM words WHERE lang=? "
@@ -1230,7 +1230,7 @@ class PersonalStore:
         for r in rows:
             c = float(r["c"] or 1)
             for g in graphemes(r["word"]):
-                if g and g[0].isalpha():
+                if g and (is_letter(g[0]) or g[0] in CONNECTORS):
                     seen[g] = seen.get(g, 0.0) + c
         return [g for g, _ in sorted(seen.items(), key=lambda kv: (-kv[1], kv[0]))]
 

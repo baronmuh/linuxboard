@@ -1221,7 +1221,7 @@ class ConfigWindow(Adw.ApplicationWindow):
         self.dict_add.set_text("")
         self._refresh_dictionary()
         self._refresh_after_data_change()
-        self.toast(f"Added “{w}” to your {'English' if lang == 'en' else 'French'} dictionary")
+        self.toast(f"Added “{w}” to the {self._language_label(lang)} dictionary")
 
     def _dict_remove_word(self, lang, word):
         self.store.remove_manual_word(lang, word)

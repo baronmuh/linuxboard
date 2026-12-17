@@ -366,8 +366,12 @@ def cmd_language(args) -> int:
                         langs.append(code)
                     if args.disable and code in langs and len(langs) > 1:
                         langs.remove(code)
+                    if args.primary and code in langs:
+                        langs = [code] + [l for l in langs if l != code]
                     cfg["languages"] = langs
-                    if args.primary or cfg.get("primary_language") not in langs:
+                    if args.primary and code in langs:
+                        cfg["primary_language"] = code
+                    elif cfg.get("primary_language") not in langs:
                         cfg["primary_language"] = langs[0]
                 config.update_settings(mut)
             print(f"Updated language {code}")

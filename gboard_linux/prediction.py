@@ -38,6 +38,7 @@ CONTEXT_WEIGHT = 0.6
 VARIANT_COST = 0.15
 VALID_VARIANT_COST = 0.85
 OOV_KEEP_SCORE = 0.15
+OOV_KEEP_SCORE_NO_BASE = 0.55
 CAP_MIN_PROB = 0.80
 CAP_MIN_EVIDENCE = 4.0
 
@@ -787,10 +788,6 @@ class PredictionEngine:
                     seen.append(g); chars.add(g)
         except Exception:
             pass
-        # Connectors are technical word-joining symbols, not vocabulary.
-        for c in ("'", "-"):
-            if c not in chars:
-                seen.append(c); chars.add(c)
         alpha = "".join(seen)
         self._alphabet_cache[key] = alpha
         return alpha
@@ -1089,8 +1086,13 @@ class PredictionEngine:
         else:
             # Unseen/unknown input competes with an OOV floor derived from the
             # same log-evidence scale as the correction scores: plausible rare
-            # lexicon words cannot trigger confident replacement.
-            keep_mass = math.exp(max(-30.0, OOV_KEEP_SCORE - maxs))
+            # lexicon words cannot trigger confident replacement.  Import-only
+            # languages have a sparser vocabulary (and no base lexicon), so an
+            # unseen word is more likely a genuine held-out word; raise the
+            # floor accordingly to keep false corrections low.
+            has_base = any(getattr(self.base(l), "total_freq", 0.0) > 0 for l in langs)
+            oov_floor = OOV_KEEP_SCORE if has_base else OOV_KEEP_SCORE_NO_BASE
+            keep_mass = math.exp(max(-30.0, oov_floor - maxs))
         denom = corr_mass + keep_mass
         by_lang: dict[str, list[str]] = {}
         for c in scored:
