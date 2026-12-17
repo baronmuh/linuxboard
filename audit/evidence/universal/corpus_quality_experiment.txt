@@ -1,0 +1,6 @@
+natural        top1=0.127 top5=0.260 mrr=0.175 keys=0.292 typo_p=0.907 typo_r=0.500
+word_list      top1=0.000 top5=0.000 mrr=0.000 keys=0.223 typo_p=1.000 typo_r=0.010
+repetitive     top1=0.082 top5=0.167 mrr=0.115 keys=0.162 typo_p=0.851 typo_r=0.408
+shuffled       top1=0.066 top5=0.142 mrr=0.092 keys=0.297 typo_p=0.920 typo_r=0.469
+rare_heavy     top1=0.003 top5=0.150 mrr=0.059 keys=0.284 typo_p=0.902 typo_r=0.378
+low_diversity  top1=0.004 top5=0.057 mrr=0.022 keys=0.007 typo_p=1.000 typo_r=0.061

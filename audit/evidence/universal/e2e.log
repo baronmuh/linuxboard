@@ -1,0 +1,43 @@
+client window 8388612; activate rc=0 err=''
+PASS  GTK4 IBus client focused
+PASS  typing dev shows inline completion 'development'
+PASS  suggestion bar is positioned above the entry line — bar y=167 h=38, entry y=213
+PASS  suggestion bar visible on screen — id=0x600002 geom=455x38+392+167
+PASS  Space accepts completion and inserts normal trailing space
+PASS  entry cleared
+PASS  next-word predictions offered after space — expected see/know/understand candidates
+PASS  Space never auto-inserts a next-word prediction (only a space is added)
+PASS  next-word predictions stay available after removing the extra space
+PASS  Tab enters suggestion-selection mode — preedit='see'
+PASS  arrow keys navigate suggestions
+PASS  Enter accepts the highlighted next-word suggestion
+PASS  autocorrection candidate 'receive' offered
+PASS  Space applies confident autocorrection 'receive '
+PASS  English pronoun 'i' is corrected to 'I' — 'I '
+PASS  clicking a suggestion commits it (focus is not stolen)
+PASS  typing continues in the entry after clicking the panel
+PASS  password field: text arrived, no suggestions, nothing learned — password='secret '
+PASS  terminal-purpose field: normal raw input, no learning
+PASS  number field: no preedit or prediction panel while typing — number='42.5' preedit=''
+PASS  number field: Space is left to the application exactly once — '42.5 '
+PASS  global shortcut toggles private typing mode
+PASS  private mode predicts but learns nothing — (0, 0)
+PASS  leaving private mode resumes learning — (0, 1)
+PASS  global shortcut disables assistant; keys pass through untouched
+PASS  assistant re-enables instantly without restarting the application
+PASS  per-application exclusion (GTK app id) turns assistance off — abc
+PASS  removing the exclusion restores assistance immediately
+PASS  Escape outside selection mode leaves the typed word untouched and passes Escape through
+PASS  panel.size hot-reloads while composing — 453 -> 400
+PASS  switching panel mode to native closes the overlay and keeps the composition in the app — 'language'
+PASS  returning to auto recreates the overlay with the live composition
+PASS  moving from active composition into password discards the preedit and never leaks it — main='' password='secret ' lang=(0, 0)
+PASS  direct click into password discards composition without leaking or committing it — main='' password='' preedit=''
+PASS  disabling the assistant mid-composition commits plain text and hides the panel
+PASS  French elision gets accent correction on Space — "l'école "
+PASS  valid French word 'mange' is not silently accent-corrected — 'je mange '
+PASS  backspacing into a committed word offers in-place suggestions — main='mam' preedit=''
+PASS  Space replaces the edited committed word with its completion once — 'maman '
+PASS  rapid typing loses/duplicates nothing — main='the quick brown fox jumps over the lazy dog ' preedit=''
+
+All end-to-end checks passed. Real screenshots are in /tmp/gboard_e2e_run/screenshots

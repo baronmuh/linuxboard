@@ -6,7 +6,7 @@ It is implemented as a native **IBus input-method engine**, so it works inside
 GTK, Qt, Electron and browser applications without keyboard interception,
 keyloggers, simulated keystrokes or clipboard editing.
 
-* English and French, with automatic accent correction and context-aware language detection
+* **Language-agnostic**: English is the only bundled/default language; add any language (Arabic, Chinese, Japanese, Korean, Hindi, Thai, Swahili, Turkish, German, …) through the configuration app or `gboard language add`, then teach it from `.txt` imports — no source changes or per-language rules
 * Inline completion with a visually distinct uncommitted suffix (`dev` → `develo**pment**`)
 * Next-word predictions that are never auto-inserted by Space
 * Confident autocorrection on Space and punctuation, with rejection learning
@@ -35,8 +35,8 @@ physical keyboard
       ▼
 IBus daemon ──► Gboard engine process (Python)
                      │  TypingSession state machine
-                     │  PredictionEngine ── read-only base dictionaries (SQLite, en/fr)
-                     │                   └ personal model (SQLite, XDG data dir)
+                     │  PredictionEngine ── optional read-only base models (SQLite; English bundled)
+                     │                   └ import-only language models + personal model (SQLite, XDG data dir)
                      │  SuggestionPanel (GTK3 override-redirect overlay, X11 only)
                      ▼
       native IBus preedit + CommitText + lookup table / panel window
@@ -54,7 +54,7 @@ GTK / Qt / Electron / browser app  (uses the text it already displays)
   through.
 * **One process, two frontends.** `gboard_linux/engine.py` is a pure state
   machine; `ibus_engine.py` is a thin IBus adapter, and the same state machine is
-  driven directly by the 67 unit/integration tests.
+  driven directly by the 143 unit/integration tests.
 
 ## Installation
 
@@ -121,7 +121,11 @@ gboard enable | disable | toggle
 gboard private on|off|toggle
 gboard forget 5m|15m|30m|60m      undo all learning from that window
 gboard forget --minutes 7         custom duration
-gboard import FILE.txt --lang en --name "My notes"
+gboard import FILE.txt --lang any-code --name "My notes"   # auto-enables the language
+gboard language list
+gboard language add ar --name Arabic --direction rtl
+gboard language set ar --name العربية --script Arabic --direction rtl --mode auto --enable --primary
+gboard language remove ar [--purge]      # without --purge learned data is preserved
 gboard datasets list|remove ID
 gboard word add|remove|block|unblock|reset|delete WORD --lang en
 gboard search [query] [--lang en] [--sort recent|freq|alpha]
@@ -140,7 +144,8 @@ gboard doctor
 `gboard gui` opens a native libadwaita preferences window with ten sidebar
 sections:
 
-* **Assistant** — master switch, private mode, live status, English/French and
+* **Assistant** — master switch, private mode, live status, dynamic language
+  manager (add/remove/switch/configure any language) and
   primary language, start at login.
 * **Suggestions** — independent switches for suggestions, autocompletion, Space
   acceptance, inline completion, next-word prediction, autocorrect, typo
@@ -156,13 +161,14 @@ sections:
 * **Learned vocabulary** — search, filter by language, sort by recency,
   frequency, alphabetically or learned count; per-word reset/block/delete and
   multi-select delete/block; usage counts and last-used dates.
-* **Training data** — **Personalized dataset assistant**: configure target
-  language, dataset size and personalization preferences, preview and copy a
-  ready-to-use prompt for ChatGPT or another AI assistant (it interviews you
-  first and requests natural, diverse `.txt` text matched to this engine's
-  n-gram/character/casing learner), with plain import instructions. Also
-  background `.txt` import with progress, cancellation and exact rollback;
-  dataset list with removal.
+* **Training data** — **Personalized dataset assistant** for any language:
+  choose target language, dialect/regional variety, dataset size and
+  personalization preferences; preview and copy a prompt that interviews the
+  user first, adapts to the language's script/direction/spacing/casing and asks
+  for natural, batch-generated `.txt` text (word-frequency realism, morphology,
+  idioms, registers, repeated collocations in varied contexts, no word lists),
+  with plain import instructions. Also background `.txt` import with progress,
+  cancellation and exact rollback; dataset list with removal.
 * **Applications** — blacklist ("everywhere except…") or whitelist ("only…")
   modes, application IDs / window classes, terminal exclusion.
 * **Shortcuts and startup** — global shortcut entries with validation, tray
@@ -248,9 +254,11 @@ immediately.
 
 ## Performance notes
 
-* Bundled base models: English 56 k words / 135 k n-grams (3.9 MB), French 62 k
-  words / 81 k n-grams (3.1 MB); loaded lazily and kept in memory for the life of
-  the engine process.
+* Bundled base model: English only (`base_en.db`); other languages are learned
+  entirely from imports and typing. Models are loaded lazily and kept in memory
+  for the engine process. The legacy French base is kept only as a test fixture
+  (`tests/fixtures/base_fr.db`), not installed; existing French personal data
+  remains usable.
 * Warm suggestion pipeline (completion + correction + next-word): well under a
   millisecond for cached words; cold prefix search is a few milliseconds.
 * Engine/benchmark process RSS with both base dictionaries loaded: ~80 MB in
@@ -312,7 +320,8 @@ listed above are all that is needed.
 gboard_linux/
   engine.py       framework-independent typing/selection state machine
   prediction.py   completions, next-word prediction, corrections, confidence
-  base.py         read-only Sqlite base models (en/fr)
+  base.py         optional read-only SQLite base models (English bundled; empty
+                  base for import-only languages)
   store.py        personal model, timestamped event ledger, exact rollback, export
   importer.py     incremental chunked .txt import, pruning and failure rollback
   tokenizer.py    punctuation/apostrophe/elision-aware tokenization

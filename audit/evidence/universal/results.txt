@@ -1,0 +1,15 @@
+en English            word       tok= 35040  128310 tok/s db= 0.63MB top1=0.127 top5=0.260 mrr=0.175 p50=0.084ms keys=0.289 false=0.000 typo_p=0.908 typo_r=0.515
+fr French             word       tok= 31898   84029 tok/s db= 0.74MB top1=0.141 top5=0.268 mrr=0.185 p50=0.095ms keys=0.281 false=0.006 typo_p=0.867 typo_r=0.437
+ar Arabic             word       tok= 20741   52681 tok/s db= 0.99MB top1=0.087 top5=0.159 mrr=0.112 p50=0.092ms keys=0.188 false=0.013 typo_p=0.880 typo_r=0.331
+zh Chinese            continuous tok= 96604  108937 tok/s db= 0.80MB top1=0.174 top5=0.309 mrr=0.226 p50=0.091ms commit_ok=True
+ja Japanese           continuous tok=101285  140114 tok/s db= 0.59MB top1=0.246 top5=0.459 mrr=0.327 p50=0.098ms commit_ok=True
+ko Korean             word       tok= 29476   58796 tok/s db= 1.22MB top1=0.034 top5=0.057 mrr=0.043 p50=0.090ms keys=0.076 false=0.037 typo_p=0.684 typo_r=0.128
+hi Hindi              word       tok= 23685   69287 tok/s db= 0.77MB top1=0.140 top5=0.266 mrr=0.181 p50=0.088ms keys=0.100 false=0.013 typo_p=0.792 typo_r=0.328
+th Thai               continuous tok= 84150  176785 tok/s db= 0.48MB top1=0.492 top5=0.682 mrr=0.565 p50=0.110ms commit_ok=True
+sw Swahili            word       tok= 16764   89361 tok/s db= 0.58MB top1=0.073 top5=0.164 mrr=0.105 p50=0.084ms keys=0.230 false=0.013 typo_p=0.900 typo_r=0.317
+tr Turkish            word       tok= 26114   61055 tok/s db= 0.95MB top1=0.062 top5=0.119 mrr=0.081 p50=0.093ms keys=0.203 false=0.013 typo_p=0.902 typo_r=0.377
+de German             word       tok= 29692   76962 tok/s db= 0.76MB top1=0.069 top5=0.162 mrr=0.099 p50=0.089ms keys=0.276 false=0.006 typo_p=0.867 typo_r=0.451
+es Spanish            word       tok= 32526   70080 tok/s db= 0.77MB top1=0.093 top5=0.223 mrr=0.139 p50=0.094ms keys=0.226 false=0.006 typo_p=0.833 typo_r=0.304
+ru Russian            word       tok= 30264   57432 tok/s db= 1.08MB top1=0.072 top5=0.144 mrr=0.098 p50=0.096ms keys=0.222 false=0.006 typo_p=0.885 typo_r=0.380
+vi Vietnamese         word       tok= 25890   69507 tok/s db= 0.50MB top1=0.148 top5=0.272 mrr=0.194 p50=0.078ms keys=0.160 false=0.006 typo_p=0.867 typo_r=0.533
+peak_rss_mb=227.8

@@ -152,8 +152,8 @@ discounting was not better. K sensitivity is flat (K=1–8).
 | Component | Evidence |
 |---|---|
 | Skip-gram association term | Improves top-1/top-5/MRR on FR, TR, SW, DE, AR; EN top-5 .2578→.2600, FR top-1 .1344→.1411, DE MRR .0947→.0992. Kept. |
-| Character n-gram spelling model | Typo recall EN .485→.560, FR .387→.471, TR .336→.411, AR .286→.384, DE .451→.493; precision mostly up. Kept. |
-| Context PMI for completion ranking | Neutral/slightly negative in the tiny Tatoeba import-only check (EN savings .291→.288, DE .279→.276); retained at a small weight (.5) for contextual domain adaptation, with this trade-off disclosed. |
+| Character n-gram spelling model | Typo recall EN .455→.515, FR .353→.437, TR .288→.377, AR .248→.331, DE .410→.451; precision mostly stable/up (TR .875→.902, FR .857→.867; AR/DE slightly lower). Kept. |
+| Context PMI for completion ranking | Neutral/slightly negative in the tiny Tatoeba import-only check (EN savings .291→.288, DE .279→.276); retained at a small weight (.6) for contextual domain adaptation, with this trade-off disclosed. |
 | Learned casing + valid-word posterior + OOV floor | False-correction rate EN 0%, FR .6–.8%, DE 0%, AR/TR ~1.3–1.9% on import-only corpora; existing en/fr held-out evaluation has EN .8% and FR 0%. |
 
 ### 3.6 Corpus characteristics experiment (what the prompt should ask for)
@@ -164,12 +164,12 @@ same held-out file:
 
 | Corpus variant | Next top1 | Next top5 | MRR | Completion key savings | Typo recall |
 |---|---:|---:|---:|---:|---:|
-| **Natural varied sentences** | **.127** | **.260** | **.175** | **.292** | **.541** |
-| Repetitive small subset | .082 | .166 | .115 | .162 | .408 |
-| Shuffled words (no syntax) | .066 | .142 | .092 | .297 | .510 |
-| Rare-heavy invented words | .003 | .150 | .059 | .284 | .449 |
-| Word list only | .000 | .000 | .000 | .223 | .061 |
-| Low-diversity template | .004 | .012 | .006 | .007 | .082 |
+| **Natural varied sentences** | **.127** | **.260** | **.175** | **.292** | **.500** |
+| Repetitive small subset | .082 | .167 | .115 | .162 | .408 |
+| Shuffled words (no syntax) | .066 | .142 | .092 | .297 | .469 |
+| Rare-heavy invented words | .003 | .150 | .059 | .284 | .378 |
+| Word list only | .000 | .000 | .000 | .223 | .010 |
+| Low-diversity template | .004 | .057 | .022 | .007 | .061 |
 
 Conclusion: coherent, varied natural running text with realistic word
 frequency, repeated collocations in different contexts, and diverse sentence

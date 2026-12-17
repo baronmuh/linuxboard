@@ -9,6 +9,14 @@ evaluation, current latency/memory trade-offs and evidence in
 All findings are fixed and re-tested, except the platform limits listed in
 `FINAL_REPORT.md`.
 
+**Universal language phase (latest):** see `RESEARCH.md` for the literature
+review and method comparisons; `UNIVERSAL_REPORT.md` for the language-agnostic
+architecture, multilingual evaluation, corpus-quality experiments, regression
+evidence and limitations; raw results in `evidence/universal/` and trimmed
+Tatoeba-derived corpora with hashes in `data/multilingual/`. English is the only
+bundled/default language; the legacy French base dictionary lives only in
+`tests/fixtures/base_fr.db` for historical regression tests.
+
 ## Reproduce everything
 
 ```bash

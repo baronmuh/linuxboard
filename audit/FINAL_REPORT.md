@@ -5,7 +5,20 @@ commit `6d6dfd0`. This report distinguishes verified, partially verified and
 untested requirements. Every number below comes from a log under
 `audit/evidence/`; commands are in `audit/README.md`.
 
-> **Latest architecture phase (read together with this report):** the
+> **Latest universal-language phase (authoritative over earlier phases):**
+> English is now the only bundled/default language; any language can be added
+> and learned from `.txt` imports with no source changes (import-only Unicode
+> word/grapheme engine, RTL/combining/continuous-script support), the GUI/CLI
+> language manager and the language-adaptive dataset assistant are complete.
+> Current suites: **143 unit**, **133 GUI**, CLI 30, panel 10, tray 11, apps 9,
+> real E2E 40/40 at both 2 ms and 1 ms delay. Research and comparisons are in
+> `audit/RESEARCH.md`; full multilingual evidence, benchmarks, architecture and
+> limitations are in **`audit/UNIVERSAL_REPORT.md`** and
+> `audit/evidence/universal/`. Where this file differs from the universal
+> report (e.g. French in the default install or old counts), the universal
+> report is authoritative.
+>
+> **Previous architecture phase (historical, read together with this report):** the
 > data-driven learning rewrite and personalized dataset assistant are complete
 > in commits `65e6e21`, `0116cbb`, `a3c5512`, `d37b181`, `b03e77b`, `c0dd68e`.
 > Current suites: **133 unit**, **127 GUI**, CLI 30, panel 10, tray 11, apps 9,

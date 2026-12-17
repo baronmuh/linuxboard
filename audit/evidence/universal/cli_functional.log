@@ -1,0 +1,43 @@
+PASS  status --json returns state — {'enabled': True, 'private_mode': False, 'languages': ['en'], 'primary_language': 'en', 'engine': 'not selected', 'setti
+PASS  settings dumps valid validated JSON
+PASS  set boolean
+PASS  set dotted key
+PASS  disable
+PASS  enable
+PASS  toggle
+PASS  toggle back
+PASS  private on
+PASS  private off
+PASS  private toggle
+PASS  word add + search finds manual word — climanualword	en	total 0 (typing 0, imported 0)	last never	manual
+
+PASS  word block + search shows blocked — cliblockedword	en	total 0 (typing 0, imported 0)	last never	blocked
+
+PASS  word unblock
+PASS  word reset/delete/remove commands ran
+PASS  import supports file/lang/name — 
+Importing: 100.0%  4,500 tokens  batch 1
+Imported cli-corpus.txt (en) as “cli-corpus”: 4,500 tokens, 1 batches, 0.03 s, 136,697 tokens/s, 0.1 MB
+
+PASS  datasets list shows import — #1  cli-corpus  [en]  4,500 tokens  0.1 MB  2026-12-17 20:43
+
+PASS  imported word searchable — clitrainingword	en	total 900 (typing 0, imported 900)	last just now
+
+PASS  export-model creates file
+PASS  reset clears learned stats
+PASS  import-model restores exported model
+PASS  datasets remove rolls back one import
+PASS  forget recent rolls back new import — moved 1 events; restored 5 words, 18 phrases, 3 associations, 0 correction adjustments; 1 recent dataset(s) rolled back
+
+PASS  forget --minutes alias
+PASS  autostart writes XDG entry
+PASS  autostart --off removes entry
+PASS  doctor returns diagnostics — Gboard for Linux health check
+  settings: /workspace/hermes/cache/scratch/gbcli-1mcm91s8/config/settings.json (OK)
+  personal data: /workspace/hermes/cache/scra
+PASS  import missing file fails cleanly — File not found: /workspace/hermes/cache/scratch/gbcli-1mcm91s8/does-not-exist.txt
+
+PASS  invalid numeric setting is clamped, not crashed
+PASS  no stray traceback on errors
+
+30/30 CLI checks passed

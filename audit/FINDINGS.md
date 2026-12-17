@@ -58,6 +58,12 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
 | F-49 | M | fixed | Base frequency prior truncated at 40k entries, leaving real words unattested and causing false corrections (`distinguishes`→`distinguished`, `inflection`→`infection`) | `evidence/architecture/evaluate_intelligence_after.*` (baseline false examples) | `0116cbb`, `c0dd68e`; full 50k lists + rebuilt `base_en.db`/`base_fr.db`; false-correction rate EN .013 → .008, FR 0 |
 | F-50 | M | fixed | Initial statistical rewrite increased per-key latency/RSS and peak memory through per-candidate SQL and uncached context evaluation | benchmark runs during implementation | `0116cbb` caching/batch-query/context-model optimizations; typing p99 1.98 ms, 133 unit tests, benchmark logs in `evidence/architecture/bench_prediction.txt`; residual latency/RSS trade-off disclosed in `ARCHITECTURE_REPORT.md` §5–6 |
 | F-51 | — | implemented | No guided way for users to create high-quality personalized `.txt` datasets for the actual n-gram/character/casing learner | requirements review | `a3c5512`; `gboard_linux/dataset_prompt.py` + **Personalized dataset assistant** section in Training data; `tests/test_dataset_prompt.py` (4), GUI functional 127/127, `evidence/architecture/dataset_prompt_sample.txt` |
+| F-52 | H | fixed | Engine/import/config/GUI hardcoded English+French only (`"unsupported language"`, checkbox pairs, fixed combos) and required a bundled base dictionary for every language | requirements review 2026 universal phase | English-only default; optional/missing base models (`EmptyBaseModel`); import accepts any BCP-47-like code and auto-registers; GUI/CLI language manager adds/configures/switches/removes/deletes; legacy French base only in `tests/fixtures/base_fr.db`, existing personal data preserved; `test_default_install_ships_english_only`, `test_import_only_arbitrary_language_corrects_and_predicts`, GUI functional 133/133 |
+| F-53 | H | fixed | Tokenizer regex excluded combining marks and could not segment space-free scripts (Chinese/Japanese/Thai) or mixed scripts; engine rejected marks; completions rejected marks | universal phase | `tokenizer.py` NFC + UAX#29-style grapheme clusters + word/continuous mode learned from corpus profile; engine commits continuous graphemes directly and predicts next grapheme without spaces; `test_unicode_grapheme_and_token_segmentation`, `test_continuous_script_direct_commit_and_next_grapheme_prediction`, universal evaluation zh/ja/th |
+| F-54 | H | fixed | Dataset prompt was an English-oriented template that did not adapt to script/direction/spacing/casing/dialects or multi-batch generation, and did not encode empirically validated corpus guidance | universal phase | `dataset_prompt.py` redesigned: interview about dialect/region/script/conventions; conditional RTL/no-space/no-case/script brief; coherent batches with `---`; empirically validated corpus-quality instructions (45/20/15/10/10 registers, morphology, idioms, collocations); 8 prompt tests + GUI 133/133; corpus-quality experiment evidence |
+| F-55 | M | fixed | Language detection ignored single personal/import-only word evidence (weight capped at .3 < .5 threshold), so mixed-language typing fell back to primary language | universal phase | `guess_lang` personal evidence weighted 0.55–1.0, threshold .25; context votes updated; `qaa`/ar+en code-switch completion verified |
+| F-56 | M | fixed | Small single-script imports (e.g. one Chinese sentence) were misclassified as word mode and discarded long tokens; no corpus profile persisted/overridable | universal phase | Profile stats store `cased_chars`/spaces/chunks; small-corpus heuristic; user override in language profile; `test_continuous_script...`, small Chinese import verified |
+| F-57 | M | fixed | Import-only corrections over-corrected unseen clean words (Arabic 5.7%, Korean 4.4%) and already-attested single-occurrence words were treated OOV | universal phase | Attestation threshold conditioned on presence of a base lexicon; separate OOV floor `OOV_KEEP_SCORE_NO_BASE=.55`; Korean false 4.4%→1.4%, German 0%, Arabic ~1.3–2.9%; typo recall trade-off disclosed |
 
 ## Verified strengths (baseline and final)
 
@@ -68,12 +74,19 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
   password/terminal fields, global shortcuts, app exclusion, live hot-reload,
   mid-composition transitions — **40 checks pass**, including **40/40 at 1 ms
   key delay**.
-* Unit suite: **133 tests pass** after the data-driven architecture and dataset
-  assistant work (125 before that phase); adapter tests cover key release bookkeeping,
+* Unit suite: **143 tests pass** after the universal language phase (133 after the
+  data-driven EN/FR phase; 125 before); adapter tests cover key release bookkeeping,
   panel lifecycle, native lookup push, Wayland mode selection and
   DeleteSurroundingText ordering.
-* Functional suites: GUI **127**, CLI 30, X11 panel 10, tray 11,
-  focused-app 9.
+* Functional suites: GUI **133**, CLI 30, X11 panel 10, tray 11,
+  focused-app 9; real E2E passes at 2 ms and 1 ms key delay.
+* Universal held-out evaluation: 14 languages imported **with no bundled base
+  dictionary** (English, French, Arabic, Chinese, Japanese, Korean, Hindi, Thai,
+  Swahili, Turkish, German, Spanish, Russian, Vietnamese); next-token top-5
+  .057–.682, latency median .077–.110 ms, import 45k–152k tok/s, DB 0.48–1.22 MB;
+  Chinese/Japanese/Thai continuous grapheme direct-commit verified; learning
+  curves and large-corpus scaling show additional data improves top-1/top-5;
+  see `audit/UNIVERSAL_REPORT.md` and `evidence/universal/`.
 * Data-driven intelligence (held-out evaluation, `evidence/architecture/`):
   EN completion/keystroke savings +7–34% relative, EN imported next-word top-5
   .233 → .257, FR base next-word top-5 .253 → .262, false corrections EN
