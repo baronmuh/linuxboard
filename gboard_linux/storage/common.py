@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterable
 
 from .. import paths
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(
@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS corrections(
     PRIMARY KEY(lang, wrong, right)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS corrections_right ON corrections(lang, right);
+CREATE TABLE IF NOT EXISTS correction_rejections(
+    lang TEXT NOT NULL, wrong TEXT NOT NULL, right TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(lang, wrong, right)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blocked(
     lang TEXT NOT NULL, word TEXT NOT NULL, added_at INTEGER NOT NULL,
     PRIMARY KEY(lang, word)
@@ -143,6 +149,10 @@ def merge_payload(dst: dict, src: dict) -> None:
     for x, y, v in src.get("c", []):
         key = (x, y)
         c[key] = c.get(key, 0) + v
+    r = dst.setdefault("r", {})
+    for x, y, v in src.get("r", []):
+        key = (x, y)
+        r[key] = r.get(key, 0) + v
     s = dst.setdefault("s", {})
     for k, v in src.get("s", {}).items():
         s[k] = s.get(k, 0) + v
@@ -171,6 +181,11 @@ def finalize_payload(p: dict) -> dict:
         out["c"] = [[x, y, v] for (x, y), v in c.items()]
     elif c:
         out["c"] = [[x, y, v] for x, y, v in c]
+    r = p.get("r")
+    if isinstance(r, dict):
+        out["r"] = [[x, y, v] for (x, y), v in r.items()]
+    elif r:
+        out["r"] = [[x, y, v] for x, y, v in r]
     if p.get("s"):
         out["s"] = p["s"]
     k = p.get("k")

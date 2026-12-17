@@ -39,6 +39,7 @@ class DatasetMixin:
             self.con.execute("DELETE FROM ngrams WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM assoc WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM corrections WHERE lang=?", (lang,))
+            self.con.execute("DELETE FROM correction_rejections WHERE lang=?", (lang,))
             self.con.execute("DELETE FROM style WHERE lang=?", (lang,))
             rows = self.con.execute(
                 "SELECT ts, lang, source, payload FROM events WHERE lang=? ORDER BY ts ASC, id ASC", (lang,)).fetchall()

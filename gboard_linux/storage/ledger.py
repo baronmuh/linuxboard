@@ -90,6 +90,14 @@ class LedgerMixin:
                 "ON CONFLICT(lang,wrong,right) DO UPDATE SET accepted=corrections.accepted+excluded.accepted, "
                 "rejected=corrections.rejected+excluded.rejected, updated_at=excluded.updated_at",
                 rows)
+        delib = payload.get("r", [])
+        if delib:
+            rows = [(lang, wrong, right, int(d), ts) for wrong, right, d in delib if int(d) > 0]
+            con.executemany(
+                "INSERT INTO correction_rejections(lang,wrong,right,count,updated_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(lang,wrong,right) DO UPDATE SET count=correction_rejections.count+excluded.count, "
+                "updated_at=excluded.updated_at",
+                rows)
         style = payload.get("s", {})
         if style:
             rows = [(lang, k, int(d)) for k, d in style.items()]
@@ -171,6 +179,7 @@ class LedgerMixin:
         case_removed: dict[tuple[str, str], list[int]] = {}
         corr_acc: dict[tuple[str, str, str], int] = {}
         corr_rej: dict[tuple[str, str, str], int] = {}
+        delib_rem: dict[tuple[str, str, str], int] = {}
         style_rem: dict[tuple[str, str], int] = {}
         touched_w: set[tuple[str, str]] = set()
         touched_n: set[tuple[str, int, str, str]] = set()
@@ -223,6 +232,9 @@ class LedgerMixin:
                         corr_acc[key] = corr_acc.get(key, 0) + d
                     else:
                         corr_rej[key] = corr_rej.get(key, 0) - d
+                for wrong, right, d in payload.get("r", []):
+                    key = (l, wrong, right)
+                    delib_rem[key] = delib_rem.get(key, 0) + int(d)
                 for k, d in payload.get("s", {}).items():
                     key = (l, k)
                     style_rem[key] = style_rem.get(key, 0) + int(d)
@@ -241,6 +253,7 @@ class LedgerMixin:
             self._reverse_ngram_deltas(imp_n, learn_n)
             self._reverse_assoc_deltas(imp_a, learn_a)
             self._reverse_correction_deltas(corr_acc, corr_rej)
+            self._reverse_correction_rejections(delib_rem)
             self._reverse_style_deltas(style_rem)
 
             for i in range(0, len(ids), 500):
@@ -423,6 +436,23 @@ class LedgerMixin:
                     self.con.executemany("DELETE FROM corrections WHERE lang=? AND wrong=? AND right=?", deletes)
 
 
+    def _reverse_correction_rejections(self, removed: dict) -> None:
+        for (lang, wrong, right), d in removed.items():
+            r = self.con.execute(
+                "SELECT count FROM correction_rejections WHERE lang=? AND wrong=? AND right=?",
+                (lang, wrong, right)).fetchone()
+            if r is None:
+                continue
+            left = max(0, int(r["count"]) - int(d))
+            if left == 0:
+                self.con.execute(
+                    "DELETE FROM correction_rejections WHERE lang=? AND wrong=? AND right=?",
+                    (lang, wrong, right))
+            else:
+                self.con.execute(
+                    "UPDATE correction_rejections SET count=? WHERE lang=? AND wrong=? AND right=?",
+                    (left, lang, wrong, right))
+
     def _reverse_style_deltas(self, removed: dict) -> None:
         by_lang: dict[str, list[tuple[str, int]]] = {}
         for (l, k), d in removed.items():
@@ -539,6 +569,17 @@ class LedgerMixin:
                 if len(new_c) != len(p["c"]):
                     changed = True
                 p["c"] = new_c
+            r = p.get("r")
+            if isinstance(r, list):
+                new_r = [row for row in r if row[0] not in words and row[1] not in words]
+                if len(new_r) != len(r):
+                    changed = True
+                p["r"] = new_r
+            elif isinstance(r, dict):
+                new_r = {k: v for k, v in r.items() if k[0] not in words and (len(k) < 2 or k[1] not in words)}
+                if len(new_r) != len(r):
+                    changed = True
+                p["r"] = new_r
             if "k" in p:
                 kd = p.get("k")
                 if isinstance(kd, dict):
@@ -549,7 +590,7 @@ class LedgerMixin:
                     changed = True
                 p["k"] = new_k
             if changed:
-                if p.get("w") or p.get("n") or p.get("a") or p.get("c") or p.get("s") or p.get("k"):
+                if p.get("w") or p.get("n") or p.get("a") or p.get("c") or p.get("r") or p.get("s") or p.get("k"):
                     self.con.execute("UPDATE events SET payload=? WHERE id=?", (encode_payload(finalize_payload(p)), ev["id"]))
                 else:
                     self.con.execute("DELETE FROM events WHERE id=?", (ev["id"],))
@@ -566,6 +607,7 @@ class LedgerMixin:
             (lang, word, word, esc + " %", "% " + esc, "% " + esc + " %"))
         self.con.execute("DELETE FROM assoc WHERE lang=? AND (a=? OR b=?)", (lang, word, word))
         self.con.execute("DELETE FROM corrections WHERE lang=? AND (wrong=? OR right=?)", (lang, word, word))
+        self.con.execute("DELETE FROM correction_rejections WHERE lang=? AND (wrong=? OR right=?)", (lang, word, word))
 
 
     @staticmethod
@@ -646,6 +688,7 @@ class LedgerMixin:
             self.con.execute("DELETE FROM ngrams")
             self.con.execute("DELETE FROM assoc")
             self.con.execute("DELETE FROM corrections")
+            self.con.execute("DELETE FROM correction_rejections")
             self.con.execute("DELETE FROM style")
             self.con.execute("DELETE FROM events")
             self.con.execute("DELETE FROM datasets")

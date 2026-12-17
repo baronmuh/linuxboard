@@ -238,6 +238,7 @@ class CorrectionMixin:
                 imp, learn, last = pers.get(w, (0, 0, 0))
                 self._counts_cache[(lang, w, self._cache_version)] = (int(imp), int(learn), int(last))
             biases = self.store.correction_bias_batch(lang, typed, allw)
+            deliberate = self.store.deliberate_correction_rejections_batch(lang, typed, allw)
             prelim: list[dict] = []
             for w, meta in cands.items():
                 if w in blocked:
@@ -254,8 +255,8 @@ class CorrectionMixin:
                 if meta["why"] == "capitalization":
                     freq = max(freq, self._word_base_score(lang, typed, settings, now, manual=manual))
                 acc, rej = biases.get(w, (0, 0))
-                if rej >= 2 and acc == 0:
-                    continue
+                delib = deliberate.get(w, 0)
+                auto_ok = delib == 0 and not (rej >= 2 and acc == 0)
                 bias = 0.25 * min(acc, 8) - 0.22 * min(rej, 8)
                 if typed_spell is None:
                     typed_spell = self._spell_logprob(lang, typed)
@@ -270,7 +271,8 @@ class CorrectionMixin:
                 prelim.append({"word": w, "lang": lang, "score": float(base_score),
                                "cost": float(meta["cost"]), "why": meta["why"],
                                "freq": float(freq), "bias": float(bias),
-                               "accepted": acc, "rejected": rej, "base": bool(info)})
+                               "accepted": acc, "rejected": rej, "base": bool(info),
+                               "deliberate_rejected": delib, "auto_ok": bool(auto_ok)})
             prelim.sort(key=lambda c: c["score"], reverse=True)
             for ent in prelim[:12]:
                 if context:
@@ -327,7 +329,7 @@ class CorrectionMixin:
                 "confidence": float(conf), "why": c["why"], "cost": float(c["cost"]),
                 "text": self.display_word(c["word"], c["lang"], sentence_start,
                                           buffer if buffer[:1].isupper() else None),
-                "kind": "correction",
+                "kind": "correction", "auto_ok": bool(c.get("auto_ok", True)),
             })
         self._correction_cache[key] = out
         if len(self._correction_cache) > 300:
@@ -376,11 +378,15 @@ class CorrectionMixin:
             cands.append(dict(c))
         out["candidates"] = cands[:maxs]
         strong_corr = None
-        if corrs and settings.get("autocorrect", True):
-            topc = corrs[0]
+        auto_corrs = [c for c in corrs if c.get("auto_ok", True)]
+        if corrs and self.store.deliberate_rejection_for_wrong(langs, buffer.lower()):
+            auto_corrs = []
+        if auto_corrs and settings.get("autocorrect", True):
+            topc = auto_corrs[0]
             out["active_correction"] = {
                 "word": topc["word"], "text": topc["text"], "lang": topc["lang"],
                 "confidence": topc["confidence"], "why": topc["why"], "kind": "correction",
+                "auto_ok": True,
             }
             if topc["confidence"] + 1e-9 >= float(settings.get("autocorrect_threshold", 0.72)):
                 strong_corr = topc
@@ -410,6 +416,8 @@ class CorrectionMixin:
         if active.get("kind") == "completion":
             return active if settings.get("accept_completion_on_space", True) \
                 and settings.get("inline_completion", True) else None
+        if not active.get("auto_ok", True):
+            return None
         th = float(settings.get("autocorrect_threshold", 0.72))
         if active.get("confidence", 0.0) + 1e-9 >= th and active.get("confidence", 0.0) >= float(
                 settings.get("panel", {}).get("min_confidence", 0.0)):

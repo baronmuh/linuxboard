@@ -168,6 +168,31 @@ class QueryMixin:
         return out
 
 
+    def deliberate_rejection_for_wrong(self, langs: Iterable[str], wrong: str) -> bool:
+        langs = [str(l) for l in langs if l]
+        if not langs:
+            return False
+        q = ",".join("?" * len(langs))
+        row = self.con.execute(
+            f"SELECT 1 FROM correction_rejections WHERE wrong=? AND lang IN ({q}) LIMIT 1",
+            (wrong, *langs)).fetchone()
+        return bool(row)
+
+
+    def deliberate_correction_rejections_batch(self, lang: str, wrong: str,
+                                                rights: Iterable[str]) -> dict[str, int]:
+        rights = list(rights)
+        out: dict[str, int] = {}
+        for i in range(0, len(rights), 400):
+            chunk = rights[i:i + 400]
+            q = ",".join("?" * len(chunk))
+            for r in self.con.execute(
+                    f"SELECT right, count FROM correction_rejections WHERE lang=? AND wrong=? AND right IN ({q})",
+                    (lang, wrong, *chunk)):
+                out[r["right"]] = int(r["count"])
+        return out
+
+
     def style_counts(self, lang: str) -> dict[str, int]:
         return {r["key"]: int(r["value"]) for r in self.con.execute("SELECT key, value FROM style WHERE lang=?", (lang,))}
 

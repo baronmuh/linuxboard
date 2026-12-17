@@ -457,6 +457,128 @@ class AutocorrectTests(Base):
         self.assertEqual(r["commit"], "recieve ")
 
 
+class RejectedCorrectionTests(Base):
+    def _auto_correct_then_retype(self, ts, wrong, right, prefix=""):
+        ts.sync_surrounding(prefix, len(prefix), len(prefix))
+        for ch in wrong:
+            ts.handle_char(ch)
+        ac = ts._suggestion.get("active_correction")
+        self.assertIsNotNone(ac, f"no automatic correction for {wrong!r}")
+        self.assertEqual(ac["word"], right)
+        res = ts.handle_space()
+        committed = res["commit"]
+        self.assertEqual(committed, ac["text"] + " ")
+        ts.note_commit(committed, 0)
+        text = prefix + committed
+        cursor = len(text)
+        for _ in range(len(committed)):
+            ts.handle_backspace()
+            text = text[:cursor - 1]
+            cursor -= 1
+            ts.sync_surrounding(text, cursor, cursor)
+        for ch in wrong:
+            ts.handle_char(ch)
+        res2 = ts.handle_space()
+        self.assertEqual(res2["commit"], wrong + " ")
+        return res, res2
+
+    def test_retyping_original_after_autocorrect_is_learned_rejection(self):
+        ts = self.session()
+        self._auto_correct_then_retype(ts, "recieve", "receive", prefix="I really ")
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (1, 1))
+        self.assertEqual(
+            self.store.deliberate_correction_rejections_batch("en", "recieve", ["receive"]),
+            {"receive": 1})
+        self.assertGreater(self.store.word_counts("en", "recieve")[1], 0)
+        assoc = [r["b"] for r in self.store.associations_after("en", "i")]
+        self.assertIn("recieve", assoc)
+        ts2 = self.session()
+        for ch in "recieve":
+            ts2.handle_char(ch)
+        self.assertIsNone(ts2._suggestion.get("active_correction"))
+        self.assertEqual(ts2.handle_space()["commit"], "recieve ")
+        ts3 = self.session()
+        for ch in "recieve":
+            ts3.handle_char(ch)
+        self.assertIsNone(ts3._suggestion.get("active_correction"))
+
+    def test_deliberate_rejection_is_reversible_by_forget_and_word_delete(self):
+        ts = self.session()
+        self._auto_correct_then_retype(ts, "recieve", "receive")
+        self.store.forget_recent(seconds=7200)
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (0, 0))
+        self.assertEqual(
+            self.store.deliberate_correction_rejections_batch("en", "recieve", ["receive"]), {})
+        self.assertEqual(self.store.word_counts("en", "recieve"), (0, 0))
+        ts = self.session()
+        self._auto_correct_then_retype(ts, "recieve", "receive")
+        self.store.delete_words("en", ["recieve"])
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (0, 0))
+        self.assertFalse(self.store.deliberate_rejection_for_wrong(["en"], "recieve"))
+
+    def test_private_mode_does_not_persist_rejection_feedback(self):
+        private = config.validate({**self.settings, "private_mode": True})
+        ts = self.session(private)
+        self._auto_correct_then_retype(ts, "recieve", "receive")
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (0, 0))
+        self.assertEqual(self.store.word_counts("en", "recieve"), (0, 0))
+        self.assertFalse(self.store.deliberate_rejection_for_wrong(["en"], "recieve"))
+        self.assertIn(("en", "recieve", "receive"), ts._session_rejected)
+
+    def test_ordinary_editing_is_not_mistaken_for_rejection(self):
+        ts = self.session()
+        ts.sync_surrounding("", 0, 0)
+        for ch in "recieve":
+            ts.handle_char(ch)
+        res = ts.handle_space()
+        ts.note_commit(res["commit"], 0)
+        text = res["commit"]
+        for _ in range(len(res["commit"])):
+            ts.handle_backspace()
+            text = text[:-1]
+            ts.sync_surrounding(text, len(text), len(text))
+        for ch in "other":
+            ts.handle_char(ch)
+        self.assertEqual(ts.handle_space()["commit"], "other ")
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (1, 0))
+        self.assertFalse(self.store.deliberate_rejection_for_wrong(["en"], "recieve"))
+
+    def test_partial_retyping_does_not_feed_back_before_full_replacement(self):
+        ts = self.session()
+        ts.sync_surrounding("", 0, 0)
+        for ch in "recieve":
+            ts.handle_char(ch)
+        res = ts.handle_space()
+        ts.note_commit(res["commit"], 0)
+        ts.handle_backspace()
+        ts.handle_backspace()
+        ts.sync_surrounding("recei", 5, 5)
+        for ch in "ved":
+            ts.handle_char(ch)
+        ts.handle_space()
+        self.assertEqual(self.store.correction_bias("en", "recieve", "receive"), (1, 0))
+        self.assertFalse(self.store.deliberate_rejection_for_wrong(["en"], "recieve"))
+
+    def test_rejection_works_in_french_fixture_and_import_only_spanish(self):
+        fr = self.session(langs=["fr"])
+        self._auto_correct_then_retype(fr, "etre", "être")
+        self.assertEqual(self.store.correction_bias("fr", "etre", "être"), (1, 1))
+        self.assertEqual(
+            self.store.deliberate_correction_rejections_batch("fr", "etre", ["être"]),
+            {"être": 1})
+        corpus = Path(self.tmp) / "spanish.txt"
+        corpus.write_text(("La canción suena bien en la radio. La canción es muy bonita. "
+                           "Me gusta la canción cada mañana. ") * 30, encoding="utf-8")
+        import_text_file(corpus, "es", store=self.store, dataset_name="spanish-corpus")
+        es = self.session(langs=["es"])
+        self._auto_correct_then_retype(es, "cancion", "canción", prefix="La ")
+        self.assertEqual(self.store.correction_bias("es", "cancion", "canción"), (1, 1))
+        self.assertEqual(
+            self.store.deliberate_correction_rejections_batch("es", "cancion", ["canción"]),
+            {"canción": 1})
+        self.assertGreater(self.store.word_counts("es", "cancion")[1], 0)
+
+
 class InPlaceEditingTests(Base):
     def _fr_session(self):
         s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})

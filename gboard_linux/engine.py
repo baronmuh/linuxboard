@@ -54,6 +54,8 @@ class TypingSession:
         self.edit_word: str = ""
         self._edit_pending = False
         self._edit_dirty = False
+        self._pending_rejection: dict | None = None
+        self._session_rejected: set[tuple[str, str, str]] = set()
 
     def _update_gate(self) -> None:
         s = self.settings
@@ -207,6 +209,7 @@ class TypingSession:
             return
         sug = self.predict.suggest(self.edit_word, list(self.context_words),
                                    self.sentence_start, self.settings, self.primary)
+        self._suppress_rejected_suggestion(sug, self.edit_word)
         if not self.settings.get("show_suggestions", True):
             sug = dict(_EMPTY_SUGGESTION)
         self._suggestion = sug
@@ -249,6 +252,156 @@ class TypingSession:
         new_text = text or ""
         new_cursor = start + len(new_text)
         self._last_surrounding = (t[:start] + new_text + t[c:], new_cursor, new_cursor)
+        self._capture_rejection_baseline()
+
+    def _norm_correction_word(self, text: str) -> str:
+        return unicodedata.normalize("NFC", str(text or "")).casefold()
+
+    def _arm_rejection(self, typed: str, right: str, display: str, lang: str,
+                       context: list[str], committed: str) -> None:
+        wrong = self._norm_correction_word(typed)
+        right_norm = self._norm_correction_word(right)
+        if not wrong or not right_norm or wrong == right_norm:
+            self._pending_rejection = None
+            return
+        self._pending_rejection = {
+            "wrong": wrong, "right": right_norm, "right_surface": display,
+            "committed": committed, "lang": lang, "context": list(context),
+            "ts": float(self._now()), "base_text": None, "base_cursor": 0,
+            "right_start": 0, "right_end": 0, "removed_right": False,
+            "backspaces": 0, "needed_backspaces": max(1, len(committed)),
+        }
+        self._capture_rejection_baseline()
+
+    def _capture_rejection_baseline(self) -> None:
+        p = self._pending_rejection
+        if not p or self._last_surrounding is None:
+            return
+        text, cursor, anchor = self._last_surrounding
+        if cursor != anchor or not isinstance(text, str):
+            return
+        committed = p["committed"]
+        if cursor < len(committed) or text[cursor - len(committed):cursor] != committed:
+            return
+        right_surface = p["right_surface"]
+        offset = committed.find(right_surface)
+        if offset < 0:
+            offset = 0
+        start = cursor - len(committed) + offset
+        p["base_text"] = text
+        p["base_cursor"] = cursor
+        p["right_start"] = start
+        p["right_end"] = start + len(right_surface)
+
+    def _observe_rejection_surrounding(self, text: str, cursor: int, anchor: int) -> None:
+        p = self._pending_rejection
+        if not p:
+            return
+        if float(self._now()) - p["ts"] > 45.0:
+            self._pending_rejection = None
+            return
+        if p["base_text"] is None:
+            if self._last_surrounding is None:
+                self._last_surrounding = (text, cursor, anchor)
+            self._capture_rejection_baseline()
+            if p["base_text"] is None:
+                return
+        if p["removed_right"] or cursor != anchor or not isinstance(text, str):
+            return
+        base = p["base_text"]
+        start = p["right_start"]
+        end = p["right_end"]
+        limit = min(len(base), len(text))
+        prefix = 0
+        while prefix < limit and base[prefix] == text[prefix]:
+            prefix += 1
+        if prefix < start:
+            self._pending_rejection = None
+            return
+        if prefix >= end:
+            return
+        if prefix <= start and text[start:start + len(p["right_surface"])] != p["right_surface"]:
+            p["removed_right"] = True
+
+    def _observe_rejection_progress(self) -> None:
+        p = self._pending_rejection
+        if not p or p["base_text"] is None or self._last_surrounding is None:
+            return
+        text, cursor, anchor = self._last_surrounding
+        self._observe_rejection_surrounding(text, cursor, anchor)
+
+    def _observe_rejection_backspace(self) -> None:
+        p = self._pending_rejection
+        if not p or p["removed_right"]:
+            return
+        if float(self._now()) - p["ts"] > 45.0:
+            self._pending_rejection = None
+            return
+        p["backspaces"] = int(p.get("backspaces", 0)) + 1
+        needed = int(p.get("needed_backspaces", 1))
+        if p["backspaces"] >= needed:
+            p["removed_right"] = True
+        elif p["backspaces"] > needed + 2:
+            self._pending_rejection = None
+
+    def _rejection_match(self, word: str) -> dict | None:
+        p = self._pending_rejection
+        if not p or not p.get("removed_right"):
+            return None
+        if float(self._now()) - p["ts"] > 45.0:
+            self._pending_rejection = None
+            return None
+        if self._norm_correction_word(word) != p["wrong"]:
+            self._pending_rejection = None
+            return None
+        return p
+
+    def _apply_pending_rejection(self, raw: str, lang: str | None = None) -> bool:
+        p = self._rejection_match(raw)
+        if p is None:
+            return False
+        self._pending_rejection = None
+        self._session_rejected.add((p["lang"], p["wrong"], p["right"]))
+        self.context_words = list(p.get("context") or self.context_words)
+        lang = p.get("lang") or lang or self.primary
+        self._learn_commit(raw, typed=raw, context=list(self.context_words), lang=lang,
+                           correction=(p["wrong"], p["right"], -1),
+                           style={"corrections_rejected": 1}, surface=raw,
+                           deliberate_reject=True)
+        self._finish_word_state(raw, raw, lang)
+        return True
+
+    def _suppress_rejected_suggestion(self, sug: dict, typed: str) -> None:
+        if not typed:
+            return
+        norm = self._norm_correction_word(typed)
+        p = self._pending_rejection
+        if not p or not p.get("removed_right") or norm != p["wrong"]:
+            if sug.get("active_correction"):
+                ac = sug["active_correction"]
+                key = (ac.get("lang"), self._norm_correction_word(typed),
+                       self._norm_correction_word(ac.get("word", "")))
+                if key in self._session_rejected:
+                    sug["active_correction"] = None
+            return
+        ac = sug.get("active_correction")
+        if ac and self._norm_correction_word(ac.get("word", "")) == p["right"]:
+            sug["active_correction"] = None
+        comp = sug.get("active_completion")
+        if comp and self._norm_correction_word(comp.get("word", "")) != p["wrong"]:
+            sug["active_completion"] = None
+
+    def _suppress_active_correction(self, active: dict | None, typed: str) -> dict | None:
+        if not active:
+            return active
+        norm = self._norm_correction_word(typed)
+        key = (active.get("lang"), norm, self._norm_correction_word(active.get("word", "")))
+        if key in self._session_rejected:
+            return None
+        p = self._pending_rejection
+        if p and p.get("removed_right") and norm == p["wrong"] and key[2] == p["right"]:
+            return None
+        return active
 
     def _expect_backspace_context(self):
         if self._last_surrounding is None:
@@ -289,17 +442,20 @@ class TypingSession:
             return None
         old = self._last_surrounding
         self._last_surrounding = key
+        self._observe_rejection_surrounding(text, cursor, anchor)
         commit = None
         if old is not None and self.buffer:
             commit = self.buffer
             raw = self.buffer
-            self._learn_commit(raw, typed=raw, context=list(self.context_words),
-                               lang=self.predict.guess_lang(raw, self.context_words,
-                                                            list(self.settings.get("languages", ["en"])), self.primary))
-            tok = self._context_token(raw)
-            if tok:
-                self.context_words = (self.context_words + [tok])[-4:]
-            self.sentence_len += 1
+            rejected = self._apply_pending_rejection(raw)
+            if not rejected:
+                self._learn_commit(raw, typed=raw, context=list(self.context_words),
+                                   lang=self.predict.guess_lang(raw, self.context_words,
+                                                                list(self.settings.get("languages", ["en"])), self.primary))
+                tok = self._context_token(raw)
+                if tok:
+                    self.context_words = (self.context_words + [tok])[-4:]
+                self.sentence_len += 1
             self.buffer = ""
             self.selection_mode = False
             self._clear_dead()
@@ -385,6 +541,7 @@ class TypingSession:
         self.edit_word = ""
         self._edit_pending = False
         self._edit_dirty = False
+        self._pending_rejection = None
 
     def reset(self) -> str | None:
         commit = None
@@ -404,10 +561,12 @@ class TypingSession:
         self.edit_word = ""
         self._edit_pending = False
         self._edit_dirty = False
+        self._pending_rejection = None
         return commit
 
     def focus_out(self) -> str | None:
         self.discard()
+        self._pending_rejection = None
         self.context_words = []
         self.sentence_start = True
         self.sentence_len = 0
@@ -428,6 +587,7 @@ class TypingSession:
         langs = self._langs()
         self._suggestion = self.predict.suggest(self.buffer, list(self.context_words),
                                                 self.sentence_start, self.settings, self.primary)
+        self._suppress_rejected_suggestion(self._suggestion, self.buffer)
         cands = list(self._suggestion.get("candidates", []))
         if not self.settings.get("show_suggestions", True):
             cands = []
@@ -517,7 +677,8 @@ class TypingSession:
     def _learn_commit(self, word: str, typed: str, context: list[str], lang: str,
                       correction: tuple[str, str, int] | None = None,
                       style: dict[str, int] | None = None,
-                      surface: str | None = None) -> None:
+                      surface: str | None = None,
+                      deliberate_reject: bool = False) -> None:
         if not self.learning_enabled() or not word:
             return
         lrn = self.settings.get("learning", {})
@@ -543,6 +704,8 @@ class TypingSession:
         if correction and lrn.get("learn_corrections", True) and self.learning_allowed:
             wrong, right, delta = correction
             payload["c"] = [[wrong.lower(), right.lower(), int(delta)]]
+            if deliberate_reject:
+                payload["r"] = [[wrong.lower(), right.lower(), 1]]
         if lrn.get("learn_style", True):
             st = {"words": 1}
             if typed[:1].isupper():
@@ -595,6 +758,9 @@ class TypingSession:
     def _commit_raw_word(self, raw: str, record: bool = True) -> str:
         langs = self._langs()
         lang = self.predict.guess_lang(raw, self.context_words, langs, self.primary)
+        if record and self._apply_pending_rejection(raw, lang):
+            return raw
+        self._pending_rejection = None
         if record:
             self._learn_commit(raw, typed=raw, context=list(self.context_words), lang=lang)
         self._finish_word_state(raw, raw, lang)
@@ -624,6 +790,8 @@ class TypingSession:
         if not self.active:
             self._update_gate()
             return self._result(False)
+        if self._pending_rejection and not self._pending_rejection.get("removed_right"):
+            self._pending_rejection = None
         if self.edit_word:
             self._leave_edit_mode()
         if self.selection_mode:
@@ -649,11 +817,18 @@ class TypingSession:
                 and self.settings.get("accept_completion_on_space", True):
             active_comp = sug.get("active_completion")
         active_corr = None
+        typed = self.buffer
         if self.settings.get("autocorrect", True):
             active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings)
-        typed = self.buffer
+        active_corr = self._suppress_active_correction(active_corr, typed)
+        pending_now = self._pending_rejection
+        if pending_now and pending_now.get("removed_right") and self._norm_correction_word(typed) == pending_now["wrong"]:
+            active_comp = None
+            active_corr = None
         context_before = list(self.context_words)
         lang = None
+        arm_rejection = None
+        already_finished = False
         if active_comp is not None:
             word = active_comp["word"]
             lang = active_comp.get("lang")
@@ -664,6 +839,8 @@ class TypingSession:
             word = active_corr["word"]
             lang = active_corr.get("lang")
             display = active_corr["text"]
+            arm_rejection = (typed, word, display, lang, list(context_before),
+                             display + (punct or ""))
             self._learn_commit(word, typed=typed, context=context_before, lang=lang,
                                correction=(typed, word, 1), style={"corrections_accepted": 1},
                                surface=display)
@@ -671,8 +848,15 @@ class TypingSession:
             word = typed
             lang = self.predict.guess_lang(typed, context_before, langs, self.primary)
             display = typed
-            self._learn_commit(word, typed=typed, context=context_before, lang=lang, surface=display)
-        self._finish_word_state(word, typed, lang)
+            already_finished = self._apply_pending_rejection(typed, lang)
+            if not already_finished:
+                self._pending_rejection = None
+                self._learn_commit(word, typed=typed, context=context_before, lang=lang, surface=display)
+        if not already_finished:
+            self._finish_word_state(word, typed, lang)
+        if arm_rejection is not None:
+            self._arm_rejection(*arm_rejection)
+            self._capture_rejection_baseline()
         self._simple_reset_ui()
         return {"word": word, "display": display, "lang": lang, "typed": typed}
 
@@ -683,6 +867,8 @@ class TypingSession:
         ch = normalize_apostrophes(ch)
         if not ch:
             return self._result(False)
+        if self._pending_rejection and not self._pending_rejection.get("removed_right"):
+            self._pending_rejection = None
         if self.pending_dead_combining:
             combining = self.pending_dead_combining
             spacing = self.pending_dead_spacing
@@ -773,6 +959,7 @@ class TypingSession:
                 self._last_surrounding = None
                 return self._result(False, commit)
         if is_boundary:
+            self._pending_rejection = None
             if ch in SENTENCE_END:
                 self._record_sentence_end(ch)
                 self.context_words = []
@@ -780,6 +967,7 @@ class TypingSession:
                 self.sentence_start = True
                 self._refresh()
             return self._result(False)
+        self._pending_rejection = None
         self._simple_reset_ui()
         return self._result(False)
 
@@ -794,12 +982,34 @@ class TypingSession:
                 self.buffer += self.pending_dead_spacing
             self._clear_dead()
         if self.edit_word:
+            pending_match = self._rejection_match(self.edit_word)
             sug = self._suggestion
-            active_comp = sug.get("active_completion") if self.settings.get("autocomplete", True) \
+            active_comp = None if pending_match else (
+                sug.get("active_completion") if self.settings.get("autocomplete", True) \
                 and self.settings.get("accept_completion_on_space", True) \
-                and self.settings.get("inline_completion", True) else None
-            active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
-                if self.settings.get("autocorrect", True) else None
+                and self.settings.get("inline_completion", True) else None)
+            active_corr = None if pending_match else (
+                self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
+                if self.settings.get("autocorrect", True) else None)
+            active_corr = self._suppress_active_correction(active_corr, self.edit_word)
+            active_comp = active_comp if active_corr is None else active_comp
+            if pending_match is not None:
+                word = self.edit_word
+                lang = pending_match.get("lang") or self.primary
+                rejected = self._apply_pending_rejection(word, lang)
+                self.edit_word = ""
+                self._edit_pending = False
+                self._edit_dirty = False
+                self._simple_reset_ui()
+                if not rejected:
+                    tok = self._context_token(word)
+                    if tok:
+                        self.context_words = (self.context_words + [tok])[-4:]
+                    self.sentence_len += 1
+                self.sentence_start = False
+                self._note_local_insert(" ")
+                self._refresh_after_space()
+                return self._result(False)
             if active_comp is not None:
                 return self._commit_edit_choice(active_comp, add_space=True)
             if active_corr is not None:
@@ -823,6 +1033,8 @@ class TypingSession:
             self._refresh_after_space()
             return self._result(False)
         if not self.buffer:
+            if self._pending_rejection and not self._pending_rejection.get("removed_right"):
+                self._pending_rejection = None
             if self._last_surrounding is not None:
                 t, cur, anc = self._last_surrounding
                 kind, _, _ = self._caret_word_context(t, cur, anc)
@@ -831,11 +1043,16 @@ class TypingSession:
                     return self._result(False)
             self._refresh_after_space()
             return self._result(False)
+        pending_match = self._rejection_match(self.buffer)
         sug = self._suggestion
-        active_comp = sug.get("active_completion") if self.settings.get("autocomplete", True) \
-            and self.settings.get("accept_completion_on_space", True) else None
-        active_corr = self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
-            if self.settings.get("autocorrect", True) else None
+        active_comp = None if pending_match else (
+            sug.get("active_completion") if self.settings.get("autocomplete", True) \
+            and self.settings.get("accept_completion_on_space", True) else None)
+        active_corr = None if pending_match else (
+            self.predict.accept_autocorrect(sug.get("active_correction"), self.settings) \
+            if self.settings.get("autocorrect", True) else None)
+        active_corr = self._suppress_active_correction(active_corr, self.buffer)
+        active_comp = None if (active_corr is not None or self._pending_rejection and self._pending_rejection.get("removed_right")) else active_comp
         if active_comp is not None or active_corr is not None:
             info = self._commit_with_correction(" ")
             self._refresh_after_space()
@@ -870,6 +1087,7 @@ class TypingSession:
             self._edit_dirty = True
             self.edit_word = self.edit_word[:-1]
             self._note_local_backspace()
+            self._observe_rejection_progress()
             if self.edit_word:
                 self._refresh_edit_suggestions()
             else:
@@ -893,18 +1111,21 @@ class TypingSession:
             kind, word, prefix, new_text, new_cursor, deleted_word_char = ctx
             if kind == "end" and word:
                 self._last_surrounding = (new_text, new_cursor, new_cursor)
+                self._observe_rejection_progress()
                 self._begin_edit_context(word, prefix, dirty=deleted_word_char)
                 return self._result(False)
             if kind == "mid":
                 self._set_context_from_prefix(prefix)
                 self._hide_suggestions()
                 self._last_surrounding = (new_text, new_cursor, new_cursor)
+                self._observe_rejection_progress()
                 return self._result(False)
             if kind == "selection":
                 self._hide_suggestions()
                 return self._result(False)
             self._edit_pending = False
             self._last_surrounding = (new_text, new_cursor, new_cursor)
+            self._observe_rejection_progress()
         self.selection_mode = False
         self.selected_index = -1
         self._clear_dead()
@@ -912,6 +1133,8 @@ class TypingSession:
         if self._last_surrounding is not None:
             text, cursor, _anchor = self._last_surrounding
             after_space = text[:cursor].endswith(" ")
+        if ctx is None and self._last_surrounding is None:
+            self._observe_rejection_backspace()
         if after_space:
             self._refresh_after_space()
         elif ctx is None:
@@ -954,7 +1177,7 @@ class TypingSession:
         if self.buffer:
             ac = self._suggestion.get("active_correction")
             recorded = False
-            if ac and self.settings.get("autocorrect", True):
+            if ac and self.settings.get("autocorrect", True) and ac.get("auto_ok", True):
                 langs = self._langs()
                 lang = ac.get("lang") or self.predict.guess_lang(self.buffer, self.context_words, langs, self.primary)
                 self._learn_commit(self.buffer, typed=self.buffer, context=list(self.context_words), lang=lang,
@@ -965,6 +1188,7 @@ class TypingSession:
             self._simple_reset_ui()
             return self._result(False, raw)
         self._simple_reset_ui()
+        self._pending_rejection = None
         self._last_surrounding = None
         return self._result(False)
 
@@ -996,6 +1220,7 @@ class TypingSession:
         if self.buffer:
             raw = self.buffer
             self._commit_raw_word(raw, record=True)
+            self._pending_rejection = None
             self._simple_reset_ui()
             self.sentence_start = True
             self.context_words = []
@@ -1003,6 +1228,7 @@ class TypingSession:
             self._last_surrounding = None
             return self._result(False, raw)
         self._simple_reset_ui()
+        self._pending_rejection = None
         self.sentence_start = True
         self.context_words = []
         self.sentence_len = 0
@@ -1021,6 +1247,7 @@ class TypingSession:
             self._commit_raw_word(raw, record=True)
             self._simple_reset_ui()
             return self._result(False, raw)
+        self._pending_rejection = None
         if self.edit_word or self.selection_mode or self.candidates:
             self._simple_reset_ui()
         return self._result(False)
@@ -1036,14 +1263,17 @@ class TypingSession:
         if self.buffer:
             raw = self.buffer
             self._commit_raw_word(raw, record=True)
+            self._pending_rejection = None
             self._simple_reset_ui()
             self.sentence_start = False
             return self._result(False, raw)
+        self._pending_rejection = None
         if self.edit_word or self.selection_mode or self.candidates:
             self._simple_reset_ui()
         return self._result(False)
 
     def _finish_choice(self, c: dict, add_space: bool, typed: str, delete_before: int = 0) -> dict:
+        self._pending_rejection = None
         kind = c.get("kind")
         word = c.get("word", "")
         text = c.get("text") or word
@@ -1101,4 +1331,13 @@ class TypingSession:
         c = dict(active)
         if not c.get("kind"):
             c["kind"] = "correction"
-        return self._finish_choice(c, add_space, self.edit_word, len(self.edit_word))
+        typed = self.edit_word
+        context_before = list(self.context_words)
+        res = self._finish_choice(c, add_space, typed, len(typed))
+        if c.get("kind") == "correction":
+            display = c.get("text") or c.get("word") or typed
+            lang = c.get("lang") or self.primary
+            self._arm_rejection(typed, c.get("word") or "", display, lang,
+                                context_before, res.get("commit") or display + (" " if add_space else ""))
+            self._capture_rejection_baseline()
+        return res
