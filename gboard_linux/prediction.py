@@ -539,6 +539,8 @@ class PredictionEngine:
                 # A word that is already valid is normally left alone.  The two
                 # safe exceptions are French accent restoration (context-gated)
                 # and English contractions whose apostrophe was dropped.
+                if lang == "en" and typed == "i" and settings.get("autocorrect", True):
+                    cands["i"] = {"cost": 0.0, "why": "capitalization"}
                 if accent_mode:
                     for w, freq in base.deaccent_variants(typed, 16):
                         if w != typed:
@@ -577,7 +579,7 @@ class PredictionEngine:
                     continue
                 if not info and not (imp or learn) and not is_manual:
                     continue
-                if w == typed:
+                if w == typed and meta["why"] != "capitalization":
                     continue
                 freq = 0.0
                 if info:
@@ -585,8 +587,23 @@ class PredictionEngine:
                 freq += self._personal_score(imp, learn, last, settings)
                 if is_manual:
                     freq = max(freq, 1.0)
-                if freq <= 0:
+                if freq <= 0 and meta["why"] != "capitalization":
                     continue
+                ambiguous = False
+                if valid_by_lang.get(lang, False) and meta.get("why") == "accent":
+                    # The typed form is itself a word in this language (e.g.
+                    # "mange", "la", "ou", "sais").  Offering the accented
+                    # homograph is helpful in the panel, but silently replacing
+                    # a correctly spelled word corrupts ordinary sentences.
+                    # Only auto-accept when the unaccented form is effectively
+                    # absent from the French corpus and the accented form is
+                    # clearly established (être, déjà, ça, l'école…).
+                    tinfo = base.word_info(typed)
+                    vinfo = base.word_info(w)
+                    tcorpus = int(tinfo[2]) if tinfo else 0
+                    vcorpus = int(vinfo[2]) if vinfo else 0
+                    if tcorpus > 0 and not (tcorpus <= 2 and vcorpus >= 20):
+                        ambiguous = True
                 acc, rej = self.store.correction_bias(lang, typed, w)
                 if rej >= 3 and acc == 0:
                     continue
@@ -595,7 +612,7 @@ class PredictionEngine:
                 score = logfreq - float(meta["cost"]) * 0.85 + bias
                 filtered[w] = {"word": w, "lang": lang, "cost": meta["cost"], "why": meta["why"],
                                "freq": freq, "bias": bias, "score": score, "accepted": acc, "rejected": rej,
-                               "base": bool(info)}
+                               "base": bool(info), "ambiguous": ambiguous}
             if filtered:
                 collect.append((lang, filtered))
         return collect
@@ -603,7 +620,7 @@ class PredictionEngine:
     def corrections(self, buffer: str, context: list[str], langs: list[str], settings: dict,
                     limit: int = 5, sentence_start: bool = False, primary: str = "en") -> list[dict]:
         typed = buffer.lower()
-        if len(typed) < 2 or not self._correction_word_like(typed):
+        if not typed or (len(typed) < 2 and typed != "i") or not self._correction_word_like(typed):
             return []
         if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
                 or settings.get("typo_correction", True)):
@@ -637,6 +654,9 @@ class PredictionEngine:
         out = []
         for c in scored:
             conf = c["_mass"] / total if total > 0 else 0.0
+            if c.get("ambiguous"):
+                # Keep it selectable in the panel, never auto-applied on Space.
+                conf = 0.0
             out.append({
                 "word": c["word"], "lang": c["lang"], "score": float(c["score"]),
                 "confidence": float(conf), "why": c["why"], "cost": float(c["cost"]),

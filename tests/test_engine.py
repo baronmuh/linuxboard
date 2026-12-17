@@ -92,6 +92,20 @@ class CompletionAndSpaceTests(Base):
         self.assertEqual(r["commit"], "dev ")
         self.assertTrue(r["consume"])
 
+    def test_english_pronoun_i_is_capitalized(self):
+        ts = self.session()
+        ts.handle_char("i")
+        self.assertEqual(ts.ui()["preedit"], "i")  # no inline replacement shown
+        self.assertEqual(ts.ui()["candidates"][0]["text"], "I")
+        self.assertEqual(ts.ui()["candidates"][0]["kind"], "correction")
+        r = ts.handle_space()
+        self.assertEqual(r["commit"], "I ")
+        self.assertEqual(self.store.word_counts("en", "i"), (0, 1))
+        s_off = config.validate({**self.settings, "autocorrect": False})
+        ts2 = self.session(s_off)
+        ts2.handle_char("i")
+        self.assertEqual(ts2.handle_space()["commit"], "i ")
+
     def test_inline_completion_off_requires_explicit_selection(self):
         s = config.validate({**self.settings, "inline_completion": False})
         ts = self.session(s)
@@ -553,6 +567,30 @@ class LanguageTests(Base):
         for ch in "recu":
             ts2.handle_char(ch)
         self.assertEqual(ts2._suggestion["active_correction"]["word"], "reçu")
+
+    def test_valid_french_words_are_not_silently_accented(self):
+        s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})
+        predict = PredictionEngine(self.store)
+        for context, typed in ((["je"], "mange"), (["je"], "regarde"), (["je"], "sais"),
+                               (["il"], "la"), (["il"], "ou"), (["il"], "a")):
+            r = predict.suggest(typed, context, False, s)
+            ac = r["active_correction"]
+            self.assertTrue(ac is None or ac["confidence"] == 0.0, f"{context} {typed}: {ac}")
+            ts = self.session(s)
+            for ch in typed:
+                ts.handle_char(ch)
+            r = ts.handle_space()
+            self.assertEqual(r["commit"], typed + " ", f"{context} {typed}")
+        # Still offered as an explicit panel choice for a homograph.
+        rows = predict.corrections("mange", ["je"], ["fr"], s)
+        self.assertIn("mangé", [c["word"] for c in rows])
+        self.assertTrue(all(c["confidence"] == 0.0 for c in rows if c["word"] == "mangé"))
+        # Clearly misspelled unaccented forms remain confident corrections.
+        for typed, expected in (("ca", "ça"), ("tres", "très"), ("deja", "déjà"),
+                                ("recu", "reçu"), ("etre", "être"), ("voila", "voilà")):
+            r = predict.suggest(typed, [], False, s)
+            self.assertEqual(r["active_correction"]["word"], expected, typed)
+            self.assertGreaterEqual(r["active_correction"]["confidence"], 0.72, typed)
 
     def test_french_elision_accent_autocorrection(self):
         s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr"})

@@ -297,6 +297,12 @@ def main() -> int:
         key("space")
         s = wait_state(lambda s: s.get("main") == "receive ", what="autocorrect on Space")
         check("Space applies confident autocorrection 'receive '", s["main"] == "receive ")
+        clear_main()
+        key("i", pause=0.15)
+        wait_state(lambda s: s.get("preedit") == "i", what="English pronoun composed")
+        key("space", pause=0.3)
+        s = wait_state(lambda s: s.get("main") == "I ", what="English pronoun capitalised")
+        check("English pronoun 'i' is corrected to 'I'", s["main"] == "I ", repr(s["main"]))
 
         # 4 -------------------------------------------------- mouse click candidate
         clear_main()
@@ -483,6 +489,15 @@ def main() -> int:
         key("space", pause=0.35)
         s = wait_state(lambda s: s.get("main") == "l'école ", what="French elision accent correction")
         check("French elision gets accent correction on Space", s["main"] == "l'école ", repr(s["main"]))
+        clear_main()
+        keys(["j", "e", "space"], pause=0.12)
+        wait_state(lambda s: s.get("main") == "je ", what="French context word")
+        keys(["m", "a", "n", "g", "e"], pause=0.1)
+        wait_state(lambda s: s.get("preedit") == "mange", what="valid French word composed")
+        key("space", pause=0.35)
+        s = wait_state(lambda s: s.get("main") == "je mange ", what="valid French word kept")
+        check("valid French word 'mange' is not silently accent-corrected", s["main"] == "je mange ",
+              repr(s["main"]))
         clear_main()
         keys(["m", "a", "m", "a", "n"], pause=0.12)
         wait_state(lambda s: s.get("main") == "" and s.get("preedit") == "maman",
