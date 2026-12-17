@@ -156,8 +156,13 @@ sections:
 * **Learned vocabulary** — search, filter by language, sort by recency,
   frequency, alphabetically or learned count; per-word reset/block/delete and
   multi-select delete/block; usage counts and last-used dates.
-* **Training data** — background `.txt` import with progress, cancellation and
-  exact rollback; dataset list with removal.
+* **Training data** — **Personalized dataset assistant**: configure target
+  language, dataset size and personalization preferences, preview and copy a
+  ready-to-use prompt for ChatGPT or another AI assistant (it interviews you
+  first and requests natural, diverse `.txt` text matched to this engine's
+  n-gram/character/casing learner), with plain import instructions. Also
+  background `.txt` import with progress, cancellation and exact rollback;
+  dataset list with removal.
 * **Applications** — blacklist ("everywhere except…") or whitelist ("only…")
   modes, application IDs / window classes, terminal exclusion.
 * **Shortcuts and startup** — global shortcut entries with validation, tray

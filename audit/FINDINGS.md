@@ -52,6 +52,12 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
 | F-43 | L | fixed | Quoted words (`'hello'`) were learned/contextualised with outer apostrophes | UX audit | `19e8628`; `test_quoted_word_is_learned_without_surrounding_quotes` |
 | F-44 | L | fixed | Unhandled keys left in-place edit state active | UX audit | `0cc3beb`; `test_unhandled_key_exits_inplace_edit_cleanly` |
 | F-45 | L | fixed (harness) | Rapid typing E2E failed at 1 ms xdotool delay; diagnosed as test predicate returning before preedit signal cleared, not dropped characters | UX audit rerun | `52a3b11`; strengthened wait predicate; `evidence/final/e2e_delay1.log` 40/40 passes |
+| F-46 | H | fixed | Linguistic intelligence depended on hardcoded alphabets, QWERTY/AZERTY adjacency tables, language-conditional edit costs and per-language accent/apostrophe lookup builders | `git show 65e6e21:gboard_linux/prediction.py` (`ALPHABET`, `FR_EXTRA`, `ADJ_EN`, `ADJ_FR`, `ACCENTED_CHARS`); `base.py` `_build_apostrophe`/`_build_deaccent` | `0116cbb`, `b03e77b`, `c0dd68e`; learned `alphabet()`/`spelling_logprob()`/`alias_variants()`; `StatisticalBaseModelTests`; `evidence/architecture/evaluate_intelligence_after.*` |
+| F-47 | H | fixed | English-only `i` capitalization rule and single-letter literal exception; casing had no learned model | `git show 65e6e21:gboard_linux/prediction.py` capitalization branch; `corrections()` `typed != "i"` | `65e6e21`, `0116cbb`, `d37b181`; `word_case_stats` + case posterior; `test_generalizes_accent_and_capitalization_to_unseen_imported_words`, `test_case_statistics_are_learned_and_rolled_back`, `test_english_pronoun_i_is_capitalized` |
+| F-48 | H | fixed | Next-word scoring was unsmoothed additive counts with fixed order priors and no backoff; no learned spelling/context evidence ranked corrections | `git show 65e6e21:gboard_linux/prediction.py` `next_words`/`_ctx_distribution` | `0116cbb`; pooled count mixture + recursive Witten-Bell interpolation + skip-gram association + character-model correction scoring; before/after tables in `audit/ARCHITECTURE_REPORT.md` |
+| F-49 | M | fixed | Base frequency prior truncated at 40k entries, leaving real words unattested and causing false corrections (`distinguishes`→`distinguished`, `inflection`→`infection`) | `evidence/architecture/evaluate_intelligence_after.*` (baseline false examples) | `0116cbb`, `c0dd68e`; full 50k lists + rebuilt `base_en.db`/`base_fr.db`; false-correction rate EN .013 → .008, FR 0 |
+| F-50 | M | fixed | Initial statistical rewrite increased per-key latency/RSS and peak memory through per-candidate SQL and uncached context evaluation | benchmark runs during implementation | `0116cbb` caching/batch-query/context-model optimizations; typing p99 1.98 ms, 133 unit tests, benchmark logs in `evidence/architecture/bench_prediction.txt`; residual latency/RSS trade-off disclosed in `ARCHITECTURE_REPORT.md` §5–6 |
+| F-51 | — | implemented | No guided way for users to create high-quality personalized `.txt` datasets for the actual n-gram/character/casing learner | requirements review | `a3c5512`; `gboard_linux/dataset_prompt.py` + **Personalized dataset assistant** section in Training data; `tests/test_dataset_prompt.py` (4), GUI functional 127/127, `evidence/architecture/dataset_prompt_sample.txt` |
 
 ## Verified strengths (baseline and final)
 
@@ -62,11 +68,18 @@ M medium, L low. The complete commit sequence is in `git log --oneline`.
   password/terminal fields, global shortcuts, app exclusion, live hot-reload,
   mid-composition transitions — **40 checks pass**, including **40/40 at 1 ms
   key delay**.
-* Unit suite: **125 tests pass**; adapter tests cover key release bookkeeping,
+* Unit suite: **133 tests pass** after the data-driven architecture and dataset
+  assistant work (125 before that phase); adapter tests cover key release bookkeeping,
   panel lifecycle, native lookup push, Wayland mode selection and
   DeleteSurroundingText ordering.
-* Functional suites: GUI **119** checks, CLI 30, X11 panel 10, tray 11,
+* Functional suites: GUI **127**, CLI 30, X11 panel 10, tray 11,
   focused-app 9.
+* Data-driven intelligence (held-out evaluation, `evidence/architecture/`):
+  EN completion/keystroke savings +7–33% relative, EN imported next-word top-5
+  .233 → .257, FR base next-word top-5 .253 → .262, false corrections EN
+  .013 → .008 and FR 0; 20 MB import ~369k tok/s and live-engine probes median
+  0.02 ms; `forget_recent` 0.06 s with exact rollback. Full before/after table,
+  trade-offs and commands: `audit/ARCHITECTURE_REPORT.md`.
 * 20 MB import: 2,580,938 tokens in 6.82 s (378,429 tokens/s), importer RSS 21 MB,
   DB 0.6 MB, live engine probes median 0.02 ms / max 0.86 ms.
 * Typing latency (158-char passage): median 0.139 ms, p95 0.541 ms, p99 0.702 ms,

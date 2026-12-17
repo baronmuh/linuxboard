@@ -5,6 +5,16 @@ commit `6d6dfd0`. This report distinguishes verified, partially verified and
 untested requirements. Every number below comes from a log under
 `audit/evidence/`; commands are in `audit/README.md`.
 
+> **Latest architecture phase (read together with this report):** the
+> data-driven learning rewrite and personalized dataset assistant are complete
+> in commits `65e6e21`, `0116cbb`, `a3c5512`, `d37b181`, `b03e77b`, `c0dd68e`.
+> Current suites: **133 unit**, **127 GUI**, CLI 30, panel 10, tray 11, apps 9,
+> real E2E all pass at 2 ms and 1 ms key delay. Held-out metrics, current
+> latency/memory numbers, trade-offs and reproduction commands are in
+> **`audit/ARCHITECTURE_REPORT.md`** and `audit/evidence/architecture/`; where
+> numbers differ from the historical UX-phase table below, the architecture
+> report is authoritative.
+
 ## 1. What the application is
 
 A local, native IBus input-method engine for Linux written in Python with
@@ -47,9 +57,11 @@ Xvfb 1280×800 container, same benchmark scripts; baseline logs in
 | Install → doctor → uninstall in temp prefix | uninstall ignored `--prefix` (F-31) | **fixed, user home untouched** | `evidence/final/install.log` |
 | High-diversity 2.1 MB random text: DB / import / rollback | 86.2 MB / 8.51 s / **timeout >45 s** | **1.7 MB / 2.03 s / 0.12 s** | bounded (F-22) |
 | High-diversity 6.3 MB random text: DB / import / rollback | exploratory: 256.7 MB / 42.9 s / timeout >77 s | **3.6 MB / 6.01 s / 0.29 s** | bounded |
-| Unit/adapter tests | 67 | **125** | +58 |
-| GUI functional checks | 25 | **119** | +94 |
+| Unit/adapter tests | 67 | **125** (historical UX phase); **133** current architecture phase | +58 / +66 |
+| GUI functional checks | 25 | **119** (historical UX phase); **127** current | +94 / +102 |
 | Real E2E checks | E2E baseline pass | **40** (also 40 at 1 ms key delay) | +new UX/edit coverage |
+| Held-out intelligence evaluation | baseline `evidence/intelligence_baseline/eval.txt` | **see `ARCHITECTURE_REPORT.md` §5.1** | completion keys +7–33%, EN imported top-5 .233→.257, FR base top-5 .253→.262, false corrections EN .013→.008/FR 0 |
+| Typing latency / RSS current phase | historical final 0.139 ms / 80.2 MB | 0.245 ms median, 1.979 ms p99 / 97.4 MB | trade-off disclosed in `ARCHITECTURE_REPORT.md` §5–6 |
 
 Memory stress (`final/stress_typing_memory.log`): 12,000 words / 97,119 key
 events in 21.24 s, median 0.142 ms, p95 0.380 ms, p99 0.440 ms, max 2.47 ms;
@@ -236,6 +248,17 @@ Screenshots: `evidence/final/screenshots/` and `docs/screenshots/`.
     typing. Both are deliberate daily-typing safety choices documented in
     `FINDINGS.md` (F-37/F-38).
 
+## 5b. Latest architecture phase
+
+The statistical learning architecture, pretraining improvements and
+personalized dataset assistant are documented in
+**`audit/ARCHITECTURE_REPORT.md`**. That report lists the removed hardcoded
+rules (alphabets, keyboard-adjacency tables, language accent branches, English
+`i` handling), the learned components, independent evaluation results,
+remaining trade-offs, current test counts and reproduction commands. Evidence
+is in `audit/evidence/architecture/`; baseline evaluation is in
+`audit/evidence/intelligence_baseline/`.
+
 ## 6. Independent verification
 
 ```bash
@@ -243,10 +266,13 @@ cd /workspace/gboard-linux
 source /workspace/gboard/build/env.sh
 /usr/bin/python3 -m unittest discover -s tests -v
 bash tests/e2e/run_e2e.sh
+GBOARD_E2E_KEY_DELAY=1 bash tests/e2e/run_e2e.sh
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
 /usr/bin/python3 tests/e2e/cli_functional.py
+/usr/bin/python3 audit/scripts/evaluate_intelligence.py --out /tmp/eval.txt --json /tmp/eval.json
 /usr/bin/python3 audit/scripts/bench_prediction.py --profile
-/usr/bin/python3 tests/bench_import.py 20
+/usr/bin/python3 tests/bench_import.py
+/usr/bin/python3 audit/scripts/bench_forget.py
 git log --oneline
 ```
 

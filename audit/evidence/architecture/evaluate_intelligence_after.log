@@ -1,0 +1,13 @@
+== EN ==
+  base     origin         nw_top1=0.128 nw_top5=0.206 mrr=0.155 keys=0.129 key_acc=0.997 nw_p50=0.105ms false_corr=0.008 typo_acc=0.978 typo_recall=0.746
+  base     expectations   nw_top1=0.130 nw_top5=0.297 mrr=0.190 keys=0.145 key_acc=0.997 nw_p50=0.131ms false_corr=0.000 typo_acc=0.921 typo_recall=0.775
+  imported origin         nw_top1=0.162 nw_top5=0.257 mrr=0.194 keys=0.147 key_acc=0.997 nw_p50=0.142ms false_corr=0.008 typo_acc=0.989 typo_recall=0.750
+  imported expectations   nw_top1=0.128 nw_top5=0.292 mrr=0.186 keys=0.145 key_acc=0.997 nw_p50=0.158ms false_corr=0.000 typo_acc=0.925 typo_recall=0.775
+  typed    origin         nw_top1=0.130 nw_top5=0.217 mrr=0.160 keys=0.138 key_acc=0.997 nw_p50=0.131ms
+  everyday typing corpus learned: 928 words
+== FR ==
+  base     tour           nw_top1=0.121 nw_top5=0.262 mrr=0.172 keys=0.165 key_acc=0.994 nw_p50=0.115ms false_corr=0.000 accent_clear_recall=0.811 accent_clear_precision=0.969 accent_all_recall=0.741
+  imported tour           nw_top1=0.131 nw_top5=0.275 mrr=0.184 keys=0.177 key_acc=0.999 nw_p50=0.146ms false_corr=0.000 accent_clear_recall=0.811 accent_clear_precision=0.969 accent_all_recall=0.746
+  typed    tour           nw_top1=0.127 nw_top5=0.266 mrr=0.178 keys=0.170 key_acc=0.994 nw_p50=0.134ms
+  everyday typing corpus learned: 992 words
+elapsed_s=31.71 cpu_s=31.49 peak_rss_mb=136.7

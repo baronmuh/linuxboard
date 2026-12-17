@@ -1,8 +1,13 @@
 # Engineering audit — evidence and reproduction
 
 Baseline commit: `6d6dfd0` ("baseline: initial Gboard for Linux implementation").
-Final state: see `git log --oneline`; all findings are fixed and re-tested,
-except the platform limits listed in `FINAL_REPORT.md`.
+Latest architecture phase: commits `65e6e21`, `0116cbb`, `a3c5512`, `d37b181`,
+`b03e77b`, `c0dd68e` — see **`ARCHITECTURE_REPORT.md`** for the data-driven
+learning architecture, personalized dataset assistant, held-out before/after
+evaluation, current latency/memory trade-offs and evidence in
+`evidence/architecture/` (baseline evaluation: `evidence/intelligence_baseline/`).
+All findings are fixed and re-tested, except the platform limits listed in
+`FINAL_REPORT.md`.
 
 ## Reproduce everything
 
@@ -10,11 +15,11 @@ except the platform limits listed in `FINAL_REPORT.md`.
 cd /workspace/gboard-linux
 source /workspace/gboard/build/env.sh      # private user sysroot (no root needed)
 
-# 125 unit + adapter tests
+# 133 unit + adapter tests (current architecture phase; 125 historical UX phase)
 /usr/bin/python3 -m unittest discover -s tests -v
 
 # Functional suites (each needs a display; prefix xvfb-run in headless shells)
-xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py   # 119 checks
+xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py   # 127 checks (incl. dataset assistant)
 /usr/bin/python3 tests/e2e/cli_functional.py                                          # 30 checks
 xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/panel_functional.py  # 10 checks
 xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/e2e/tray_functional.py   # 11 checks

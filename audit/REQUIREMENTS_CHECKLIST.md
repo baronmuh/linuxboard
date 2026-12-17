@@ -98,22 +98,28 @@ Evidence root: `audit/evidence/baseline/` (before fixes) and
 | 12.6 | Learning quality: no double counting / quote punctuation pollution | — | V | `test_restoring_trailing_space_in_place_does_not_relearn_word`, `test_quoted_word_is_learned_without_surrounding_quotes`; F-42/F-43 |
 | 12.7 | Configuration clarity/discoverability | — | V | Duplicate switches removed, completion labels clarified, colour picker only enabled for Grey-text style; GUI functional 119/119 (F-41) |
 | 12.8 | Fast typing reliability | — | V | Real E2E 40/40 at 2 ms and 40/40 at 1 ms synthetic key delay; harness race fixed (`e2e_delay1.log`); F-45 |
+| 13.1 | Prediction/autocorrection/personalization/learning architecture driven by statistical learning, not hardcoded linguistic rules | — | V | `prediction.py` rewritten to pooled/smoothed statistical LM; hardcoded alphabets/adjoining-key maps/language accent branches/English `i` literal removed (`0116cbb`, `d37b181`, `b03e77b`, `c0dd68e`); F-46/F-47/F-48; `ARCHITECTURE_REPORT.md` |
+| 13.2 | Learn vocabulary, frequencies, contextual probabilities, word sequences, spelling patterns, casing, accents, correction preferences from data / imports / typing | — | V | Base `words(freq,caps,corpus)`, 2–4-grams, `aliases`, learned `alphabet`, char n-gram spelling model, order-pooled smoothed context model with recency; personal `word_case_stats`, accepted/rejected bias, n-grams; `StatisticalBaseModelTests`, `ImportSafetyTests`, eval metrics in §5.1 |
+| 13.3 | Adapt to user's vocabulary/style/habits and imported corpora; imports + typed learning complement each other | — | P→V | Imported EN next-word top-5 .233→.257, FR base .253→.262; typed EN top-5 .210→.217; import weight/recency configurable; small FR imported/typed top-5 trade-offs disclosed in `ARCHITECTURE_REPORT.md` §5.2 |
+| 13.4 | Generalize to unseen words/expressions/situations, not predefined exceptions | — | V | Invented `zorglubé`/`Zephyrix` import test (`test_generalizes_accent_and_capitalization_to_unseen_imported_words`); held-out Gutenberg evaluation; generic Unicode folding/compact keys and learned alphabet edits |
+| 13.5 | Learn from accepted/rejected/manually corrected suggestions; distinguish intentional choices from typos; continuous learning with exact deletion/time forgetting | — | V | Posterior no-change hypothesis, OOV floor, valid-word protection; `test_rejected_correction_teaches_and_stops`, accepted bias tests, `test_case_statistics_are_learned_and_rolled_back`; `bench_forget.log`: 3.1M-token import rolled back in 0.06 s, old counts preserved |
+| 13.6 | Improve pretraining of `.txt` datasets: context extraction, n-grams, smoothing, frequency/recency weighting, spelling similarity, large-file efficiency, offline | — | V | Full 50k frequency lists + 16 Gutenberg books; count pooling, Witten-Bell interpolation, recency weighting, char trigram spelling model; 8 MB import 368,760 tok/s, 20 MB 371,551 tok/s, importer RSS 21 MB, live probes median 0.02 ms; `bench_import.log`, `bench_forget.log` |
+| 13.7 | Personalized dataset generation assistant: dedicated config section with configurable language/size/preferences, engineered copyable prompt (interview first, natural diverse text, statistically useful, clean `.txt`), clear instructions | — | V | `gboard_linux/dataset_prompt.py` + Training data section; language/size/profession/interests/style/switches; live preview + Copy prompt + 4-step instructions; `tests/test_dataset_prompt.py` (4), GUI functional 127/127, `architecture/dataset_prompt_sample.txt`; F-51 |
+| 13.8 | Preserve privacy/security: offline, no interception/keylogging/synthetic input/clipboard text insertion, password/private protections, no typed-text transmission | — | V | `architecture/security_scan.log`: no network imports; clipboard use only GUI user-requested Copy prompt (not insertion); E2E password/private/number checks pass in `architecture/e2e.log`/`e2e_delay1.log` |
+| 13.9 | Measure prediction/autocorrection accuracy, false correction, keystroke savings, latency, CPU/memory before/after on independent data; reproducible evidence; no regressions | — | V | `intelligence_baseline/eval.txt` vs `architecture/evaluate_intelligence_after.*`; 133 unit, 127 GUI, 30 CLI, 10 panel, 11 tray, 9 apps, E2E 2 ms + 1 ms; benchmarks show latency/RSS trade-offs disclosed in `ARCHITECTURE_REPORT.md` §6 |
 
 ## Verification summary (final evidence)
 
 | Suite / benchmark | Result | Evidence |
 |---|---|---|
-| Unit + adapter tests | **125 passed** | `evidence/final/unittest.log` |
-| Real desktop E2E (GTK4 + IBus + Xvfb + openbox) | **40 checks passed** | `evidence/final/e2e.log` |
-| Real desktop E2E at 1 ms key delay | **40 checks passed** | `evidence/final/e2e_delay1.log` |
-| GUI functional (real GTK4 window, all controls) | **119 checks passed** | `evidence/final/gui_functional.log` |
-| CLI functional (every subcommand) | **30 checks passed** | `evidence/final/cli_functional.log` |
-| X11 panel functional | **10 checks passed** | `evidence/final/panel_functional.log` |
-| Tray functional | **11 checks passed** | `evidence/final/tray_functional.log` |
-| Focused-app X11 functional | **9 checks passed** | `evidence/final/apps_functional.log` |
-| Typing benchmark | median 0.139 ms, p99 0.702 ms, max 0.767 ms; warmed repeated max 1.077 ms | `evidence/final/bench_prediction.txt` |
-| 20 MB import | 378,429 tok/s, 21 MB RSS, live max 0.86 ms | `evidence/final/bench_import.log` |
-| 20 MB timeout rollback | 0.06 s | `evidence/final/bench_forget.log` |
-| High-diversity scaling | 2.1 MB → 1.7 MB/0.12 s; 6.3 MB → 3.6 MB/0.29 s | `evidence/final/import_scaling_2mb.log`, `_6mb.log` |
-| Memory stress (12k words / 97k keys) | median 0.142 ms, RSS +3.1 MB after warmup, DB 4.15 MB | `evidence/final/stress_typing_memory.log` |
-| Security scan | no network/synthetic-input/clipboard APIs; private modes | `evidence/final/security_scan.log` |
+| Unit + adapter tests (architecture phase final) | **133 passed** | `evidence/architecture/unittest.log` |
+| Real desktop E2E (GTK4 + IBus + Xvfb + openbox) | **all checks passed** | `evidence/architecture/e2e.log` |
+| Real desktop E2E at 1 ms key delay | **all checks passed** | `evidence/architecture/e2e_delay1.log` |
+| GUI functional (real GTK4 window, all controls + dataset assistant) | **127 checks passed** | `evidence/architecture/gui_functional.log` |
+| CLI / panel / tray / apps functional | **30 / 10 / 11 / 9 passed** | `evidence/architecture/*_functional.log` |
+| Typing benchmark (architecture phase) | median 0.245 ms, p95 1.674, p99 1.979, max 2.011 ms; RSS 97.4 MB | `evidence/architecture/bench_prediction.txt` |
+| Import benchmark | 368,760–371,551 tok/s, importer RSS 21 MB, live median 0.02 ms | `evidence/architecture/bench_import.log` |
+| Rollback benchmark | `forget_recent(300)` 0.06 s, exact restore | `evidence/architecture/bench_forget.log` |
+| Held-out intelligence evaluation | before/after tables; elapsed 31.7 s; peak RSS 136.7 MB | `evidence/intelligence_baseline/eval.txt`, `evidence/architecture/evaluate_intelligence_after.*` |
+| Security scan | no network modules; user-requested prompt copy only; no synthetic input | `evidence/architecture/security_scan.log` |
+| Prior-phase suites (historical) | Unit 125 / GUI 119 / E2E 40 / CLI 30 / panel 10 / tray 11 / apps 9 | `evidence/final/` |
