@@ -22,6 +22,7 @@ from gi.repository import Gtk, Adw, Gio, GLib, Pango, Gdk  # noqa: E402
 
 from . import config, hotkeys, paths  # noqa: E402
 from .cli import autostart_apply  # noqa: E402
+from .dataset_prompt import LANGUAGE_NAMES, SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
 from .store import PersonalStore  # noqa: E402
 
 APP_ID = "com.gboardlinux.Config"
@@ -86,6 +87,7 @@ _CSS = """
 .preview-chip.large { font-size: 13pt; }
 .preview-caption { font-size: 9pt; }
 .vocab-word { font-weight: 600; }
+.prompt-view { font-size: 0.95rem; }
 .badge {
     font-size: 8.5pt;
     padding: 1px 6px;
@@ -1231,7 +1233,116 @@ class ConfigWindow(Adw.ApplicationWindow):
     # 7 ------------------------------------------------------------- Training data
     def _page_training(self):
         page = self._make_page("training")
-        page.set_description("Initialize the prediction engine with your own writing by importing .txt files — books, documentation, work notes or generated sample text. Importing is incremental and runs in the background.")
+        page.set_description("Personalize the prediction engine with your own writing. Use the dataset assistant to create tailored training text with an AI assistant, then import the resulting .txt files — books, documentation, work notes or generated sample text. Importing is incremental and runs in the background.")
+
+        g = self._group("Personalized dataset assistant",
+                        "Create a ready-to-copy prompt for ChatGPT or another AI assistant. It interviews you about your languages, work, interests and writing habits, then asks for natural, varied text that matches how this engine learns: word frequencies, 2–4-word context statistics, spelling patterns and capitalization.")
+        self.dataset_lang = Adw.ComboRow()
+        self.dataset_lang.set_title("Target language")
+        self.dataset_lang.set_subtitle("Language of the generated training text")
+        self.dataset_lang.set_model(Gtk.StringList.new([LANGUAGE_NAMES[k] for k in ("en", "fr")]))
+        primary = self.settings.get("primary_language", "en")
+        self.dataset_lang.set_selected(0 if primary != "fr" else 1)
+        self.dataset_lang.connect("notify::selected", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.dataset_lang)
+
+        self.dataset_size = Adw.ComboRow()
+        self.dataset_size.set_title("Dataset size")
+        self.dataset_size.set_subtitle("Larger files give the engine more examples of each phrase in context")
+        self.dataset_size.set_model(Gtk.StringList.new([label for label, _words in SIZE_PRESETS]))
+        self.dataset_size.set_selected(1)
+        self.dataset_size.connect("notify::selected", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.dataset_size)
+
+        self.ds_profession = Adw.EntryRow()
+        self.ds_profession.set_title("Profession or field (optional)")
+        self.ds_profession.set_show_apply_button(False)
+        self.ds_profession.connect("changed", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_profession)
+
+        self.ds_interests = Adw.EntryRow()
+        self.ds_interests.set_title("Interests, hobbies or topics (optional)")
+        self.ds_interests.set_show_apply_button(False)
+        self.ds_interests.connect("changed", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_interests)
+
+        self.ds_style = Adw.EntryRow()
+        self.ds_style.set_title("Writing style or habits (optional)")
+        self.ds_style.set_show_apply_button(False)
+        self.ds_style.connect("changed", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_style)
+
+        self.ds_conversations = Adw.SwitchRow()
+        self.ds_conversations.set_title("Conversations and messages")
+        self.ds_conversations.set_subtitle("Chats, replies, email exchanges and short dialogues")
+        self.ds_conversations.set_active(True)
+        self.ds_conversations.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_conversations)
+
+        self.ds_professional = Adw.SwitchRow()
+        self.ds_professional.set_title("Professional terminology")
+        self.ds_professional.set_subtitle("Specialist vocabulary embedded in real sentences")
+        self.ds_professional.set_active(True)
+        self.ds_professional.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_professional)
+
+        self.ds_everyday = Adw.SwitchRow()
+        self.ds_everyday.set_title("Everyday expressions")
+        self.ds_everyday.set_subtitle("Common phrases, practical situations and natural collocations")
+        self.ds_everyday.set_active(True)
+        self.ds_everyday.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
+        g.add(self.ds_everyday)
+
+        self.dataset_prompt_summary = Gtk.Label(label="", xalign=0)
+        self.dataset_prompt_summary.add_css_class("dim-label")
+        self.dataset_prompt_summary.set_margin_top(6)
+        g.add(self.dataset_prompt_summary)
+
+        self.dataset_prompt_view = Gtk.TextView()
+        self.dataset_prompt_view.set_editable(False)
+        self.dataset_prompt_view.set_cursor_visible(False)
+        self.dataset_prompt_view.set_can_focus(False)
+        self.dataset_prompt_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.dataset_prompt_view.set_left_margin(10)
+        self.dataset_prompt_view.set_right_margin(10)
+        self.dataset_prompt_view.set_top_margin(8)
+        self.dataset_prompt_view.set_bottom_margin(8)
+        self.dataset_prompt_view.add_css_class("prompt-view")
+        prompt_scroll = Gtk.ScrolledWindow()
+        prompt_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        prompt_scroll.set_min_content_height(240)
+        prompt_scroll.set_max_content_height(380)
+        prompt_scroll.set_has_frame(True)
+        prompt_scroll.set_child(self.dataset_prompt_view)
+        g.add(prompt_scroll)
+
+        prompt_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        prompt_actions.set_margin_top(4)
+        self.dataset_copy_btn = Gtk.Button.new_with_label("Copy prompt")
+        self.dataset_copy_btn.add_css_class("suggested-action")
+        self.dataset_copy_btn.set_halign(Gtk.Align.START)
+        self.dataset_copy_btn.connect("clicked", self._copy_dataset_prompt)
+        prompt_actions.append(self.dataset_copy_btn)
+        self.dataset_prompt_status = Gtk.Label(label="", xalign=0)
+        self.dataset_prompt_status.add_css_class("dim-label")
+        prompt_actions.append(self.dataset_prompt_status)
+        g.add(prompt_actions)
+        page.add(g)
+
+        g = self._group("How to use the generated file",
+                        "The assistant asks for a clean text file that this engine can learn from directly.")
+        for title, sub in (
+            ("1. Copy the prompt", "Send it to ChatGPT or another AI assistant and answer its questions about your language, work, interests and writing habits."),
+            ("2. Save the text as .txt", "Ask the assistant for plain text only, save the reply as a UTF-8 .txt file and keep the text as one document."),
+            ("3. Import it here", "Choose the same language above under “Import a text file”, select your .txt file and let the import finish."),
+            ("4. Review and remove anytime", "Imported datasets appear below. Removing one rolls back exactly the statistics learned from it."),
+        ):
+            row = Adw.ActionRow()
+            row.set_title(title)
+            row.set_subtitle(sub)
+            g.add(row)
+        page.add(g)
+        self._refresh_dataset_prompt()
 
         g = self._group("Import a text file", "Plain UTF-8 text, any size. A large file is read in small batches; typing stays responsive and partial imports are rolled back if cancelled.")
         self.import_lang = Adw.ComboRow()
@@ -1265,6 +1376,49 @@ class ConfigWindow(Adw.ApplicationWindow):
         g.add(self.dataset_list)
         page.add(g)
         self._refresh_datasets()
+
+    def _dataset_prompt_text(self) -> str:
+        lang = "fr" if self.dataset_lang.get_selected() == 1 else "en"
+        idx = max(0, min(len(SIZE_PRESETS) - 1, int(self.dataset_size.get_selected())))
+        words = int(SIZE_PRESETS[idx][1])
+        return build_prompt(
+            lang=lang,
+            target_words=words,
+            profession=self.ds_profession.get_text() or "",
+            interests=self.ds_interests.get_text() or "",
+            style=self.ds_style.get_text() or "",
+            include_conversations=bool(self.ds_conversations.get_active()),
+            include_professional=bool(self.ds_professional.get_active()),
+            include_everyday=bool(self.ds_everyday.get_active()),
+        )
+
+    def _refresh_dataset_prompt(self):
+        if not hasattr(self, "dataset_prompt_view"):
+            return
+        try:
+            lang = "fr" if self.dataset_lang.get_selected() == 1 else "en"
+            idx = max(0, min(len(SIZE_PRESETS) - 1, int(self.dataset_size.get_selected())))
+            words = int(SIZE_PRESETS[idx][1])
+            self.dataset_prompt_summary.set_text(prompt_summary(lang, words))
+            self.dataset_prompt_view.get_buffer().set_text(self._dataset_prompt_text())
+            self.dataset_prompt_status.set_text("")
+        except Exception:
+            pass
+
+    def _copy_dataset_prompt(self, _btn=None):
+        try:
+            text = self._dataset_prompt_text()
+            display = self.get_display() or Gdk.Display.get_default()
+            clipboard = display.get_clipboard()
+            clipboard.set(text)
+            self.dataset_prompt_status.set_text("Copied — paste it into your AI assistant")
+            self.toast("Dataset prompt copied to the clipboard")
+        except Exception as e:
+            try:
+                self.dataset_prompt_status.set_text(f"Could not copy: {e}")
+            except Exception:
+                pass
+            self.toast("Could not copy the prompt to the clipboard")
 
     def _choose_import_file(self, _btn):
         if self._import_busy:

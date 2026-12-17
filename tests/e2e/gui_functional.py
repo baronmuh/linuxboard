@@ -416,6 +416,60 @@ st.close()
 row_texts2 = " | ".join(widget_texts(win.dataset_list))
 check("dataset list shows empty state after removal", "No imported datasets" in row_texts2, row_texts2)
 
+# 10e. Personalized dataset assistant builds a live prompt from its controls.
+win._show_page("training")
+pump(6)
+buf = win.dataset_prompt_view.get_buffer()
+prompt_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+check("dataset assistant prompt shown", "FIRST ASK ME QUESTIONS, THEN WAIT" in prompt_text and
+      "Target language: English (en)" in prompt_text)
+check("dataset assistant default summary", "15,000 words" in win.dataset_prompt_summary.get_text(),
+      win.dataset_prompt_summary.get_text())
+win.dataset_lang.set_selected(1)
+pump(3)
+prompt_text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+check("dataset assistant switches target language", "Target language: French (fr)" in prompt_text)
+win.dataset_size.set_selected(2)
+pump(3)
+check("dataset assistant switches size", "40,000 words" in win.dataset_prompt_summary.get_text(),
+      win.dataset_prompt_summary.get_text())
+win.ds_profession.set_text("biostatistics")
+win.ds_interests.set_text("gardening and piano")
+win.ds_style.set_text("short formal emails")
+pump(4)
+prompt_text = win._dataset_prompt_text()
+check("dataset assistant includes personalization entries",
+      all(x in prompt_text for x in ("biostatistics", "gardening and piano", "short formal emails")))
+win.ds_conversations.set_active(False)
+pump(3)
+check("dataset assistant preference switch changes prompt",
+      "natural conversations, chat messages" not in win._dataset_prompt_text())
+win._copy_dataset_prompt(None)
+pump(8)
+copied = []
+
+
+def _clip_read(clip, res):
+    try:
+        copied.append(clip.read_text_finish(res))
+    except Exception:
+        pass
+
+
+win.get_display().get_clipboard().read_text_async(None, _clip_read)
+pump(15)
+check("dataset assistant copy button copies prompt", bool(copied) and copied[0] == win._dataset_prompt_text(),
+      str(len(copied[0]) if copied else 0))
+check("dataset assistant reports copy", "Copied" in win.dataset_prompt_status.get_text(),
+      win.dataset_prompt_status.get_text())
+win.dataset_lang.set_selected(0)
+win.dataset_size.set_selected(1)
+win.ds_profession.set_text("")
+win.ds_interests.set_text("")
+win.ds_style.set_text("")
+win.ds_conversations.set_active(True)
+pump(4)
+
 # 11. Reset settings callbacks restore defaults.
 win._reset_settings(None)  # calls confirm dialog; invoke the action directly instead
 pump(2)
