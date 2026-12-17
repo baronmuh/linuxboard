@@ -929,7 +929,11 @@ class PredictionEngine:
     def corrections(self, buffer: str, context: list[str], langs: list[str], settings: dict,
                     limit: int = 5, sentence_start: bool = False, primary: str = "en") -> list[dict]:
         typed = buffer.lower()
-        if not typed or (len(typed) < 2 and typed != "i") or not self._correction_word_like(typed):
+        if not typed or not self._correction_word_like(typed):
+            return []
+        # Single-character buffers are only considered when they are attested
+        # vocabulary; otherwise one-keystroke input should never be "corrected".
+        if len(typed) < 2 and not any(self.typed_is_real_word(typed, [l]) for l in langs):
             return []
         if not (settings.get("autocorrect", True) or settings.get("accent_correction", True)
                 or settings.get("typo_correction", True)):
