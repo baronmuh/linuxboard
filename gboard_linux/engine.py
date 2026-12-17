@@ -73,6 +73,7 @@ class TypingSession:
         # caret via IBus DeleteSurroundingText + CommitText.
         self.edit_word: str = ""
         self._edit_pending = False
+        self._edit_dirty = False
 
     # ------------------------------------------------------------------- gate
     def _update_gate(self) -> None:
@@ -147,6 +148,7 @@ class TypingSession:
         self.suffix_len = 0
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
         self._last_commit_hint = commit
 
     def take_abandon_commit(self) -> str | None:
@@ -219,6 +221,7 @@ class TypingSession:
     def _leave_edit_mode(self) -> None:
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
         self._hide_suggestions()
 
     def _refresh_edit_suggestions(self) -> None:
@@ -239,9 +242,10 @@ class TypingSession:
         self.lookup_visible = bool(self.candidates) and bool(self.settings.get("show_suggestions", True))
         self._compute_preedit()
 
-    def _begin_edit_context(self, word: str, prefix: str) -> None:
+    def _begin_edit_context(self, word: str, prefix: str, dirty: bool = False) -> None:
         self.edit_word = word
         self._edit_pending = False
+        self._edit_dirty = bool(dirty)
         self._set_context_from_prefix(prefix)
         self._refresh_edit_suggestions()
 
@@ -288,7 +292,8 @@ class TypingSession:
             return None
         new_text = text[:cursor - 1] + text[cursor:]
         kind, word, prefix = self._caret_word_context(new_text, cursor - 1, cursor - 1)
-        return kind, word, prefix, new_text, cursor - 1
+        deleted_word_char = text[cursor - 1].isalnum() or text[cursor - 1] in WORD_EXTRA
+        return kind, word, prefix, new_text, cursor - 1, deleted_word_char
 
     # -------------------------------------------------------------- context
     def _derive_context(self, text: str, cursor: int) -> tuple[list[str], bool]:
@@ -347,6 +352,7 @@ class TypingSession:
             self._clear_dead()
             self.edit_word = ""
             self._edit_pending = False
+            self._edit_dirty = False
             self.candidates = []
             self.lookup_visible = False
             self.preedit = ""
@@ -384,8 +390,9 @@ class TypingSession:
 
         if kind == "end":
             if self.edit_word or self._edit_pending:
+                was_dirty = self._edit_dirty if self.edit_word else True
                 self._edit_pending = False
-                self._begin_edit_context(word, prefix)
+                self._begin_edit_context(word, prefix, dirty=was_dirty)
             else:
                 # Caret resting at the end of an existing word (mouse/arrow
                 # navigation): do not offer next-word predictions that would be
@@ -442,6 +449,7 @@ class TypingSession:
         self._last_commit_hint = None
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
 
     def reset(self) -> str | None:
         """Reset from the application (caret move inside the field): preserve typed text."""
@@ -461,6 +469,7 @@ class TypingSession:
         self._last_surrounding = None
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
         return commit
 
     def focus_out(self) -> str | None:
@@ -669,6 +678,7 @@ class TypingSession:
         self.suffix_len = 0
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
         self._suggestion = dict(_EMPTY_SUGGESTION)
         self._clear_dead()
 
@@ -768,6 +778,7 @@ class TypingSession:
                 self.edit_word += ch
                 self.selection_mode = False
                 self.selected_index = -1
+                self._edit_dirty = True
                 self._note_local_insert(ch)
                 self._refresh_edit_suggestions()
                 return self._result(False)
@@ -783,6 +794,7 @@ class TypingSession:
                     # pass the key through and suggest for the combined word.
                     self.edit_word = word + ch
                     self._edit_pending = False
+                    self._edit_dirty = True
                     self._set_context_from_prefix(prefix)
                     self._note_local_insert(ch)
                     self._refresh_edit_suggestions()
@@ -880,9 +892,14 @@ class TypingSession:
             context_before = list(self.context_words)
             lang = self.predict.guess_lang(word, context_before,
                                            list(self.settings.get("languages", ["en"])), self.primary)
-            self._learn_commit(word, typed=word, context=context_before, lang=lang)
+            if self._edit_dirty:
+                # Only record a new observation when the user actually changed
+                # the word; deleting and restoring a trailing space must not
+                # inflate word frequencies.
+                self._learn_commit(word, typed=word, context=context_before, lang=lang)
             self.edit_word = ""
             self._edit_pending = False
+            self._edit_dirty = False
             self._simple_reset_ui()
             self.context_words = (context_before + [word.lower()])[-4:]
             self.sentence_len += 1
@@ -944,6 +961,7 @@ class TypingSession:
         # No active composition: editing committed text.
         if self.edit_word:
             self._edit_pending = False
+            self._edit_dirty = True
             self.edit_word = self.edit_word[:-1]
             self._note_local_backspace()
             if self.edit_word:
@@ -966,13 +984,13 @@ class TypingSession:
         self._edit_pending = False
         ctx = self._expect_backspace_context()
         if ctx is not None:
-            kind, word, prefix, new_text, new_cursor = ctx
+            kind, word, prefix, new_text, new_cursor, deleted_word_char = ctx
             if kind == "end" and word:
                 # Backspace moved the caret into an existing word: keep the
                 # word in the application, offer in-place suggestions for the
                 # shortened form and let the application delete the character.
                 self._last_surrounding = (new_text, new_cursor, new_cursor)
-                self._begin_edit_context(word, prefix)
+                self._begin_edit_context(word, prefix, dirty=deleted_word_char)
                 return self._result(False)
             if kind == "mid":
                 self._set_context_from_prefix(prefix)
@@ -1156,6 +1174,7 @@ class TypingSession:
         self.buffer = ""
         self.edit_word = ""
         self._edit_pending = False
+        self._edit_dirty = False
         self.selected_index = -1
         self.selection_mode = False
         self._clear_dead()

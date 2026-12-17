@@ -564,6 +564,26 @@ class InPlaceEditingTests(Base):
         self.assertEqual(ts.ui()["candidates"], [])
         self.assertFalse(ts.ui()["lookup_visible"])
 
+    def test_restoring_trailing_space_in_place_does_not_relearn_word(self):
+        ts = self.session()
+        ts.sync_surrounding("hello ", 6, 6)
+        r = ts.handle_backspace()  # deletes space -> edits "hello" unchanged
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "hello")
+        self.assertFalse(ts._edit_dirty)
+        r = ts.handle_space()
+        self.assertFalse(r["consume"])
+        self.assertEqual(self.store.word_counts("en", "hello"), (0, 0))
+        # Actually changing the word in place does record the new spelling once.
+        ts2 = self._fr_session()
+        ts2.sync_surrounding("mam", 3, 3)
+        ts2.handle_char("a")
+        ts2.handle_char("n")
+        self.assertTrue(ts2._edit_dirty)
+        ts2.handle_space()
+        # "maman" is complete, so Space is native and records one observation.
+        self.assertEqual(self.store.word_counts("fr", "maman"), (0, 1))
+
     def test_inplace_edit_without_visible_suggestions_never_changes_word(self):
         for overrides in ({"inline_completion": False}, {"show_suggestions": False}):
             s = config.validate({**self.settings, "languages": ["fr"], "primary_language": "fr", **overrides})
