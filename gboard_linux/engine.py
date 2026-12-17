@@ -1129,6 +1129,8 @@ class TypingSession:
             self._commit_raw_word(raw, record=True)
             self._simple_reset_ui()
             return self._result(False, raw)
+        if self.edit_word or self.selection_mode or self.candidates:
+            self._simple_reset_ui()
         return self._result(False)
 
     def candidate_clicked(self, index: int) -> dict:

@@ -564,6 +564,17 @@ class InPlaceEditingTests(Base):
         self.assertEqual(ts.ui()["candidates"], [])
         self.assertFalse(ts.ui()["lookup_visible"])
 
+    def test_unhandled_key_exits_inplace_edit_cleanly(self):
+        ts = self._fr_session()
+        ts.sync_surrounding("mam", 3, 3)
+        ts.handle_char("a")
+        self.assertEqual(ts.edit_word, "mama")
+        r = ts.handle_other()  # e.g. Home / F-key
+        self.assertFalse(r["consume"])
+        self.assertEqual(ts.edit_word, "")
+        self.assertEqual(ts.ui()["preedit"], "")
+        self.assertEqual(ts.ui()["editing_word"], "")
+
     def test_restoring_trailing_space_in_place_does_not_relearn_word(self):
         ts = self.session()
         ts.sync_surrounding("hello ", 6, 6)
