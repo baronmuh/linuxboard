@@ -6,6 +6,7 @@ English is the only bundled/default language. Any other language can be added in
 
 ## Documentation (source of truth)
 
+- [`AGENTS.md`](AGENTS.md) — permanent workflow/protocol for AI-assisted work.
 - [`docs/SPEC.md`](docs/SPEC.md) — functional specification and acceptance criteria.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, dependencies and data flow.
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md) — APIs, SQLite/config/CLI/event contracts.

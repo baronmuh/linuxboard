@@ -18,7 +18,7 @@
 7. **Script de construction** : `scripts/build_base_model.py` nettoyé (docstrings/commentaires non essentiels), shebang conservé.
 8. **Cycle CLI/GUI** (`54bc114`) : `autostart_apply` extrait dans `gboard_linux/autostart.py` ; `cli.autostart_apply` conservé (wrapper, signature inchangée) et `ui/gui/common.py` importe désormais `autostart` ; cycle `cli ↔ gui` supprimé. CLI 30/30 et GUI 133/133 revalidés (`cli_functional_p6a.log`, `gui_functional_p6a.log`).
 
-**Non fait / en attente :** `AGENTS.md` n'a pas pu être écrit : le fichier est protégé par l'hôte et la demande d'approbation a expiré sans réponse. Aucune contournement n'a été tenté. Décisions P6b en attente (éventuel `pyproject.toml`/entrée console, tri de `data/raw` 13 Mo et `tests/fixtures/base_fr.db` 4,6 Mo).
+**Non fait / en attente :** `AGENTS.md` a finalement été écrit après autorisation explicite de l'utilisateur (voir commit dédié). Décisions P6b en attente (éventuel `pyproject.toml`/entrée console, tri de `data/raw` 13 Mo et `tests/fixtures/base_fr.db` 4,6 Mo).
 
 ## Commandes exactes de reproduction
 

@@ -32,4 +32,4 @@ Use this table to load only the files needed for a task.
 
 ## Agent protocol
 
-The permanent protocol requested in `AGENTS.md` is pending platform approval to write that protected file. Until approved, follow the workflow and rules recorded in this map plus `SPEC.md`, `CONTRACTS.md`, `STATUS.md`.
+Follow [`AGENTS.md`](../AGENTS.md) (workflow, permanent rules, commands, escalation), then this map and `SPEC.md`, `CONTRACTS.md`, `STATUS.md`.

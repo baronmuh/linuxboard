@@ -40,8 +40,8 @@
 
 ## ADR-007 — Repository as memory / documentation layout
 
-- Status: accepted; implementation in progress.
-- Decision: `AGENTS.md` is the lightweight entry point (pending protected-file approval); `docs/SPEC.md`, `ARCHITECTURE.md`, `CONTRACTS.md`, `PROJECT_MAP.md`, `DECISIONS.md`, `STATUS.md` are the single sources of truth; historical audit reports remain immutable evidence with historical banners; `audit/evidence` is immutable proof, `audit/scripts` are reproducible experiment harnesses.
+- Status: accepted; implemented (`AGENTS.md` + `docs/` living sources).
+- Decision: `AGENTS.md` is the lightweight entry point; `docs/SPEC.md`, `ARCHITECTURE.md`, `CONTRACTS.md`, `PROJECT_MAP.md`, `DECISIONS.md`, `STATUS.md` are the single sources of truth; historical audit reports remain immutable evidence with historical banners; `audit/evidence` is immutable proof, `audit/scripts` are reproducible experiment harnesses.
 - Consequences: rationale moves out of code comments; docs are updated only when affected behavior/architecture changes.
 
 ## ADR-008 — Contract-first, façade-preserving modularization
