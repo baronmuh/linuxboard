@@ -6,7 +6,7 @@ from .common import *  # noqa: F401,F403
 class ShortcutsAdvancedPages:
     def _page_shortcuts(self):
         page = self._make_page("shortcuts")
-        page.set_description("Global shortcuts are handled by the input engine itself, so they work in every application on X11 and Wayland. They only consume the exact chords below; all other keys pass through unchanged.")
+        page.set_description("Change the assistant and private mode shortcuts.")
 
         g = self._group("Keyboard shortcuts")
         g.add(self._sw("Enable global shortcuts", "The toggle and private-mode chords stay available even while assistance is off", "shortcuts.enabled"))
@@ -41,7 +41,7 @@ class ShortcutsAdvancedPages:
 
     def _page_advanced(self):
         page = self._make_page("advanced")
-        page.set_description("Fine-tuning for power users. The defaults work well for most people.")
+        page.set_description("Fine-tune the model or manage backups.")
 
         g = self._group("Suggestion engine")
         g.add(self._spin("Standard dictionary weight", "Lower this to favour your own vocabulary over the base dictionary",

@@ -6,7 +6,7 @@ from .common import *  # noqa: F401,F403
 class AppearancePages:
     def _page_appearance(self):
         page = self._make_page("appearance")
-        page.set_description("How the floating suggestion panel looks and where it appears. The preview below updates with your choices.")
+        page.set_description("Preview and customize the suggestion panel.")
 
         g = self._group("Preview")
         self.preview_holder = Gtk.Box()

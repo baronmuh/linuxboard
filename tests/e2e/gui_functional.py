@@ -460,9 +460,38 @@ pump(20)
 # 10d. Dataset removal callback refreshes the list and rolls back stats.
 st = PersonalStore()
 did = st.list_datasets()[0]["id"]
-res = st.remove_dataset(did)
 st.close()
-win._dataset_removed(res, None, "gui-import.txt")
+win._show_page("training")
+
+
+def click_button_by_label(widget, label):
+    if isinstance(widget, Gtk.Button) and widget.get_label() == label:
+        widget.emit("clicked")
+        return True
+    child = widget.get_first_child()
+    while child is not None:
+        if click_button_by_label(child, label):
+            return True
+        child = child.get_next_sibling()
+    return False
+
+
+check("dataset Remove button opens confirmation", click_button_by_label(win.dataset_list, "Remove"))
+pump(5)
+dialog = win.get_visible_dialog()
+check("dataset confirmation is visible", dialog is not None)
+check("dataset cancellation button works", dialog is not None and click_button_by_label(dialog, "Cancel"))
+pump(5)
+st = PersonalStore()
+check("cancelling removal retains dataset", len(st.list_datasets()) == 1)
+st.close()
+check("dataset removal can be requested again", click_button_by_label(win.dataset_list, "Remove"))
+pump(5)
+dialog = win.get_visible_dialog()
+check("dataset confirmation Remove button works", dialog is not None and click_button_by_label(dialog, "Remove"))
+deadline = time.monotonic() + 5
+while win.store.list_datasets() and time.monotonic() < deadline:
+    pump(4)
 pump(5)
 st = PersonalStore()
 check("dataset removal rolled back its import", st.list_datasets() == [] and st.word_counts("en", "photobioreactor")[0] == 0)
@@ -596,9 +625,104 @@ for name in ("appearance", "vocabulary", "training", "update", "advanced"):
     check("page switch " + name, win.stack.get_visible_child_name() == name)
 win._show_page("assistant")
 pump(3)
+check("sidebar shows seven main destinations", len(win._navigation_rows) == 7)
+win._show_page("dataset_prompt")
+pump(2)
+check("prompt is a separate page with training selected", win.stack.get_visible_child_name() == "dataset_prompt"
+      and win.sidebar.get_selected_row() == win._navigation_rows["training"])
+win._back_button.emit("clicked")
+pump(2)
+check("back from prompt returns to training", win.stack.get_visible_child_name() == "training")
+external_store = PersonalStore()
+external_dataset = external_store.create_dataset("external-training.txt", "/tmp/external-training.txt", "en")
+external_store.finish_dataset(external_dataset, 10, 2, 2, 0)
+external_store.close()
+for _ in range(30):
+    pump(3)
+    if "external-training.txt" in " ".join(widget_texts(win.dataset_list)):
+        break
+check("external dataset appears without reopening the page", "external-training.txt" in " ".join(widget_texts(win.dataset_list)))
+external_store = PersonalStore()
+external_store.remove_dataset(external_dataset)
+external_store.close()
+for _ in range(30):
+    pump(3)
+    if "external-training.txt" not in " ".join(widget_texts(win.dataset_list)):
+        break
+check("external dataset removal refreshes visible data", "external-training.txt" not in " ".join(widget_texts(win.dataset_list)))
+from linuxboard.ui.gui.common import _valid_dictionary_word
+check("dictionary accepts native combining marks", _valid_dictionary_word("नमस्ते") and _valid_dictionary_word("مرحَبًا"))
+check("dictionary rejects invalid connectors", not _valid_dictionary_word("word-") and not _valid_dictionary_word("a--b"))
+win._show_page("assistant")
+win._set_value("private_mode", True)
+win._reset_settings(None)
+pump(5)
+dialog = win.get_visible_dialog()
+check("reset settings confirmation is visible", dialog is not None)
+check("reset settings confirm actually applies defaults", dialog is not None and click_button_by_label(dialog, "Reset"))
+pump(5)
+check("reset settings persisted", config.load_settings()["private_mode"] is False)
+win._show_page("learning")
+custom_word = "customforgetconfirmationword"
+external_store = PersonalStore()
+external_store.record_event("en", "typing", {"w": {custom_word: 2}})
+external_store.close()
+win._forget_custom(None)
+pump(4)
+dialog = win.get_visible_dialog()
+check("custom forget requires confirmation", dialog is not None)
+check("custom forget response works", dialog is not None and click_button_by_label(dialog, "Forget"))
+pump(5)
+check("custom forget actually reverses learning", win.store.word_counts("en", custom_word)[:2] == (0, 0))
+
+win._show_page("assistant")
+keyboard_test_directory = Path(home) / "keyboard-test"
+keyboard_test_directory.mkdir()
+keyboard_state_path = keyboard_test_directory / "selected"
+keyboard_state_path.write_text("xkb:us::eng")
+keyboard_executable = keyboard_test_directory / "ibus"
+keyboard_executable.write_text("#!/bin/sh\nif [ \"$2\" = linuxboard ]; then printf linuxboard > \"$LINUXBOARD_TEST_KEYBOARD_STATE\"; else cat \"$LINUXBOARD_TEST_KEYBOARD_STATE\"; fi\n")
+keyboard_executable.chmod(0o700)
+original_path = os.environ.get("PATH", "")
+os.environ["PATH"] = str(keyboard_test_directory) + os.pathsep + original_path
+os.environ["LINUXBOARD_TEST_KEYBOARD_STATE"] = str(keyboard_state_path)
+for _ in range(20):
+    win._refresh_keyboard_status()
+    pump(3)
+    if win.keyboard_activate.get_sensitive() and win.keyboard_activate.get_visible():
+        break
+check("overview identifies another input method", "Another input method" in win.keyboard_row.get_subtitle())
+win.keyboard_activate.emit("clicked")
+for _ in range(20):
+    pump(3)
+    if win.keyboard_row.get_subtitle() == "LinuxBoard selected":
+        break
+check("activation requests the correct IBus engine", keyboard_state_path.read_text() == "linuxboard")
+check("overview displays the selected input method", win.keyboard_row.get_subtitle() == "LinuxBoard selected")
+os.environ["PATH"] = original_path
+os.environ.pop("LINUXBOARD_TEST_KEYBOARD_STATE", None)
 check("no exceptions while exercising window", True)
 
 win.close()
+pump(6)
+win = ConfigWindow(app, "training")
+win.present()
+pump(15)
+cancelled_import = Path(home) / "close-cancelled-import.txt"
+cancelled_import.write_text("closecancelword is a test sentence.\n" * 100000, encoding="utf-8")
+win._start_import(str(cancelled_import))
+win.close()
+check("close waits for import cancellation", win._import_busy and not win._closing and win._close_after_data_operation and win._import_cancel.is_set(),
+      f"busy={win._import_busy}, closing={win._closing}, deferred={win._close_after_data_operation}, cancellation={win._import_cancel.is_set() if win._import_cancel else None}")
+close_deadline = time.monotonic() + 10
+while not win._closing and time.monotonic() < close_deadline:
+    pump(3)
+check("window closes after import rollback", win._closing and not win._import_busy,
+      f"busy={win._import_busy}, closing={win._closing}, deferred={win._close_after_data_operation}")
+external_store = PersonalStore()
+check("cancelled import leaves no dataset or learning", not any(item["name"] == cancelled_import.name for item in external_store.list_datasets())
+      and external_store.word_counts("en", "closecancelword")[0] == 0)
+external_store.close()
 app.quit() if hasattr(app, "quit") else None
 shutil.rmtree(home, ignore_errors=True)
 failed = [c for c in checks if not c[1]]

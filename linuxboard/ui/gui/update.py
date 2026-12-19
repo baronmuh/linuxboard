@@ -131,6 +131,8 @@ class UpdatePages:
             GLib.idle_add(self._update_check_done, None, str(exc))
 
     def _update_check_done(self, info, error):
+        if self._closing:
+            return False
         if error:
             self._set_update_busy(False)
             self.update_progress_box.set_visible(False)
@@ -190,11 +192,15 @@ class UpdatePages:
             GLib.idle_add(self._update_install_done, None, str(exc))
 
     def _update_progress(self, phase, fraction, message):
+        if self._closing:
+            return False
         self.update_progress_label.set_text(str(message))
         self.update_progress_bar.set_fraction(float(fraction))
         return False
 
     def _update_install_done(self, result, error):
+        if self._closing:
+            return False
         self._set_update_busy(False)
         if error:
             self.update_status_row.set_subtitle("Update failed")

@@ -102,3 +102,9 @@
 
 - Decision: separate the interview from generation explicitly and require clean native-language prose, naturally repeated contextual sequences, representative vocabulary and morphology, correct casing, real sentence/message boundaries, category preferences and output-only text. Honor exact final-batch size and remove contradictory or redundant instructions.
 - Evidence: `tests/test_dataset_prompt.py`. The quality of generated output depends on model instruction-following and the user profile.
+
+## ADR-018 — Task-oriented settings and confirmed data operations
+
+- Decision: provide a compact overview, distinct language and training workflows, and secondary pages for specialized settings. Keep existing page identifiers and all preferences accessible. Optional prompt personalization and preview are expandable.
+- Decision: finish asynchronous confirmation results before executing callbacks; show pending dataset removal and update the list after the store transaction. Refresh visible data when another connection changes it. Preserve active language selections while rebuilding models.
+- Evidence: `tests/e2e/gui_functional.py` exercises actual confirmation buttons, cancellation, external dataset changes, navigation, keyboard activation and settings reset.

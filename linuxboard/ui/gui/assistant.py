@@ -6,17 +6,88 @@ from .common import *  # noqa: F401,F403
 class AssistantPages:
     def _page_assistant(self):
         page = self._make_page("assistant")
-        page.set_description("A local typing assistant that works inside any application through IBus. Everything runs offline on this computer.")
+        page.set_description("Your personal typing assistant. Choose what LinuxBoard does for you.")
 
         g = self._group("Assistant")
-        g.add(self._sw("Assistant enabled", "Suggestions, corrections and learning are active", "enabled"))
-        g.add(self._sw("Private typing mode", "Keep predictions and autocorrection, but learn nothing and keep no statistics", "private_mode"))
-        self.status_row = Adw.ActionRow()
-        self.status_row.set_title("Status")
-        g.add(self.status_row)
+        g.add(self._sw("Assistant enabled", "Show predictions and corrections while typing", "enabled"))
+        g.add(self._sw("Private typing mode", "Use suggestions without learning", "private_mode"))
+        self.keyboard_row = Adw.ActionRow(title="Active keyboard", subtitle="Checking IBus…")
+        self.keyboard_activate = Gtk.Button(label="Activate")
+        self.keyboard_activate.add_css_class("suggested-action")
+        self.keyboard_activate.set_valign(Gtk.Align.CENTER)
+        self.keyboard_activate.set_sensitive(False)
+        self.keyboard_activate.connect("clicked", self._activate_keyboard)
+        self.keyboard_row.add_suffix(self.keyboard_activate)
+        g.add(self.keyboard_row)
         page.add(g)
 
-        g = self._group("Languages", "Enable, switch and add any language. English is installed by default; every other language is learned from .txt datasets you import. Turning a language off never deletes its learned data.")
+        g = self._group("Get started")
+        g.add(self._navigation_action("Choose your languages", "Enable the languages you write in", "languages"))
+        g.add(self._navigation_action("Teach LinuxBoard", "Import your own text or create training text", "training"))
+        g.add(self._navigation_action("Choose typing assistance", "Completion, predictions and autocorrection", "suggestions"))
+        page.add(g)
+
+
+    def _refresh_keyboard_status(self):
+        if self._closing or getattr(self, "_keyboard_query_pending", False) or getattr(self, "_keyboard_activation_pending", False):
+            return
+        self._keyboard_query_pending = True
+        try:
+            process = Gio.Subprocess.new(["ibus", "engine"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+            process.communicate_utf8_async(None, None, self._keyboard_status_finished)
+        except GLib.Error:
+            self._keyboard_query_pending = False
+            self.keyboard_row.set_subtitle("IBus unavailable")
+            self.keyboard_activate.set_sensitive(False)
+
+
+    def _keyboard_status_finished(self, process, result):
+        self._keyboard_query_pending = False
+        if self._closing:
+            return
+        try:
+            _success, output, _error = process.communicate_utf8_finish(result)
+            engine = output.strip() if process.get_successful() else ""
+        except GLib.Error:
+            engine = ""
+        active = engine == "linuxboard"
+        self.keyboard_row.set_subtitle("LinuxBoard selected" if active else ("Another input method is selected" if engine else "IBus unavailable"))
+        self.keyboard_activate.set_visible(not active)
+        self.keyboard_activate.set_sensitive(bool(engine))
+
+
+    def _activate_keyboard(self, _button):
+        if getattr(self, "_keyboard_activation_pending", False):
+            return
+        self._keyboard_activation_pending = True
+        self.keyboard_activate.set_sensitive(False)
+        try:
+            process = Gio.Subprocess.new(["ibus", "engine", "linuxboard"], Gio.SubprocessFlags.STDERR_PIPE)
+            process.communicate_utf8_async(None, None, self._keyboard_activation_finished)
+        except GLib.Error as error:
+            self._keyboard_activation_pending = False
+            self.toast(f"Could not activate LinuxBoard: {error.message}")
+            self._refresh_keyboard_status()
+
+
+    def _keyboard_activation_finished(self, process, result):
+        self._keyboard_activation_pending = False
+        if self._closing:
+            return
+        try:
+            _success, _output, error = process.communicate_utf8_finish(result)
+            if process.get_successful():
+                self.toast("LinuxBoard keyboard selected")
+            else:
+                self.toast(f"Could not activate LinuxBoard: {error.strip()}")
+        except GLib.Error as error:
+            self.toast(f"Could not activate LinuxBoard: {error.message}")
+        self._refresh_keyboard_status()
+
+
+    def _page_languages(self):
+        page = self._make_page("languages")
+        g = self._group("Active languages", "Choose the languages you write in.")
         self.lang_listbox = self._boxed_list()
         g.add(self.lang_listbox)
 
@@ -26,19 +97,19 @@ class AssistantPages:
         self.primary_combo.connect("notify::selected", self._on_primary_changed)
         g.add(self.primary_combo)
 
+        page.add(g)
+        g = self._group("Add a language")
         self.new_lang_code = Adw.EntryRow()
-        self.new_lang_code.set_title("Add a language: code (e.g. ar, zh, hi, th, sw, tr, pt-BR)")
+        self.new_lang_code.set_title("Language code (e.g. fr, ar, zh)")
         self.new_lang_code.set_show_apply_button(False)
-        add_lang_btn = Gtk.Button.new_from_icon_name("list-add-symbolic")
-        add_lang_btn.set_tooltip_text("Add language")
-        add_lang_btn.add_css_class("flat")
+        add_lang_btn = Gtk.Button(label="Add language")
+        add_lang_btn.add_css_class("suggested-action")
         add_lang_btn.set_valign(Gtk.Align.CENTER)
         add_lang_btn.connect("clicked", lambda *a: self._add_language_from_form())
         self.new_lang_code.connect("entry-activated", lambda *a: self._add_language_from_form())
-        self.new_lang_code.add_suffix(add_lang_btn)
         g.add(self.new_lang_code)
         self.new_lang_name = Adw.EntryRow()
-        self.new_lang_name.set_title("Display name (optional, e.g. Arabic, 中文, Türkçe)")
+        self.new_lang_name.set_title("Language name (optional)")
         self.new_lang_name.set_show_apply_button(False)
         self.new_lang_name.connect("entry-activated", lambda *a: self._add_language_from_form())
         g.add(self.new_lang_name)
@@ -46,35 +117,41 @@ class AssistantPages:
         self.new_lang_mode.set_title("Word segmentation when adding")
         self.new_lang_mode.set_model(Gtk.StringList.new(["Automatic — learn from imported text", "Spaces separate words", "Continuous script — grapheme tokens"]))
         self.new_lang_mode.set_selected(0)
-        g.add(self.new_lang_mode)
+        language_options = Adw.ExpanderRow(title="Word segmentation", subtitle="Automatic is recommended")
+        language_options.add_row(self.new_lang_mode)
+        g.add(language_options)
+        add_lang_btn.set_halign(Gtk.Align.START)
+        g.add(add_lang_btn)
         page.add(g)
 
-        g = self._group("Language profile", "Configure how a language is presented and segmented. Mode “Automatic” derives from the imported corpus; word mode groups letters into words, continuous mode predicts one grapheme cluster at a time for scripts without spaces.")
+        g = self._group("Language options")
+        profile_options = Adw.ExpanderRow(title="Edit language profile", subtitle="Script and word segmentation")
+        g.add(profile_options)
         self.lang_profile_combo = Adw.ComboRow()
         self.lang_profile_combo.set_title("Language")
         self.lang_profile_combo.connect("notify::selected", lambda *a: self._load_language_profile())
-        g.add(self.lang_profile_combo)
+        profile_options.add_row(self.lang_profile_combo)
         self.lang_profile_name = Adw.EntryRow()
         self.lang_profile_name.set_title("Display name")
         self.lang_profile_name.set_show_apply_button(False)
-        g.add(self.lang_profile_name)
+        profile_options.add_row(self.lang_profile_name)
         self.lang_profile_script = Adw.EntryRow()
         self.lang_profile_script.set_title("Writing system / script (optional, e.g. Arabic, Devanagari, Han/Kana, Latin)")
         self.lang_profile_script.set_show_apply_button(False)
-        g.add(self.lang_profile_script)
+        profile_options.add_row(self.lang_profile_script)
         self.lang_profile_mode = Adw.ComboRow()
         self.lang_profile_mode.set_title("Segmentation mode")
         self.lang_profile_mode.set_model(Gtk.StringList.new(["Automatic — learn from data", "Spaces separate words", "Continuous script — grapheme tokens"]))
-        g.add(self.lang_profile_mode)
+        profile_options.add_row(self.lang_profile_mode)
         self.lang_profile_dir = Adw.ComboRow()
         self.lang_profile_dir.set_title("Text direction")
         self.lang_profile_dir.set_model(Gtk.StringList.new(["Automatic / native", "Left-to-right", "Right-to-left"]))
-        g.add(self.lang_profile_dir)
-        self.lang_profile_save = self._action("Save language profile", "Changes apply to the configuration assistant prompt immediately; tokenization changes take effect on new imports and new typing.", "Save", self._save_language_profile)
-        g.add(self.lang_profile_save)
+        profile_options.add_row(self.lang_profile_dir)
+        self.lang_profile_save = self._action("Save language profile", "Applies to future typing and imports.", "Save", self._save_language_profile)
+        profile_options.add_row(self.lang_profile_save)
         page.add(g)
 
-        g = self._group("Installed languages", "Languages with metadata or learned statistics. Deleting a language removes only that language's imported and typed data; other languages and settings are untouched.")
+        g = self._group("Installed languages", "Manage saved languages and their data.")
         self.installed_langs_list = self._boxed_list()
         g.add(self.installed_langs_list)
         page.add(g)
@@ -238,8 +315,7 @@ class AssistantPages:
                     meta = self.store.language_meta(code)
                     prof = self.store.language_profile(code)
                     summ = self.store.summary(code)
-                    sub = (f"{prof.get('mode', 'word')} mode · {int(summ.get('words', 0)):,} words · "
-                           f"{int(summ.get('ngrams', 0)):,} phrases")
+                    sub = f"{int(summ.get('words', 0)):,} learned words"
                 except Exception:
                     sub = "no data yet"
                 row.set_subtitle(sub)
@@ -249,6 +325,7 @@ class AssistantPages:
                 self._lang_rows[code] = row
 
         enabled = [(self._language_label(c), c) for c in active]
+        previous_loading = self._loading
         self._loading = True
         try:
             self.primary_combo.set_model(Gtk.StringList.new([e[0] for e in enabled]))
@@ -257,7 +334,7 @@ class AssistantPages:
             idx = next((i for i, v in enumerate(self._primary_values) if v == cur), 0)
             self.primary_combo.set_selected(idx)
         finally:
-            self._loading = False
+            self._loading = previous_loading
 
         if hasattr(self, "installed_langs_list"):
             self._clear_list(self.installed_langs_list)
@@ -271,51 +348,50 @@ class AssistantPages:
                 except Exception:
                     prof, summ, ds = {}, {}, 0
                 name = self._language_name(code)
-                sub = (f"{name} · {prof.get('mode', 'word')} mode · {int(summ.get('words', 0)):,} words · "
-                       f"{int(summ.get('ngrams', 0)):,} phrases · {ds} dataset(s)")
+                sub = f"{name} · {int(summ.get('words', 0)):,} words · {ds} dataset(s)"
                 self.installed_langs_list.append(self._simple_item_row(
                     code, sub, "Delete data", lambda _b, c=code: self._delete_language_data(c), destructive=True))
         if hasattr(self, "lang_profile_combo"):
+            previous_selection = self._selected_language(self.lang_profile_combo, getattr(self, "_lang_profile_values", []), self.settings.get("primary_language", codes[0]))
             self._loading = True
             try:
                 self._lang_profile_values = codes
                 self.lang_profile_combo.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
-                sel = next((i for i, c in enumerate(codes) if c == self.settings.get("primary_language")), 0)
+                sel = next((i for i, c in enumerate(codes) if c == previous_selection), 0)
                 self.lang_profile_combo.set_selected(sel)
             finally:
-                self._loading = False
+                self._loading = previous_loading
             self._load_language_profile()
         self._refresh_dynamic_language_combos(codes, active)
+
+
+    @staticmethod
+    def _selected_language(row, language_codes, default):
+        selected = int(row.get_selected())
+        return language_codes[selected] if 0 <= selected < len(language_codes) else default
 
 
     def _refresh_dynamic_language_combos(self, codes: list[str] | None = None, active: list[str] | None = None):
         codes = codes or self._available_language_codes()
         active = active or [c for c in self.settings.get("languages", ["en"]) if isinstance(c, str) and c] or ["en"]
+        previous_loading = self._loading
         self._loading = True
         try:
-            if hasattr(self, "dict_lang_row"):
-                self._dict_langs = codes
-                self.dict_lang_row.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
-                want = self.settings.get("primary_language", codes[0])
-                self.dict_lang_row.set_selected(codes.index(want) if want in codes else 0)
-            if hasattr(self, "vocab_lang"):
-                self._vocab_langs = [""] + codes
-                self.vocab_lang.set_model(Gtk.StringList.new(["All languages"] + [self._language_label(c) for c in codes]))
-                want = getattr(self, "_vocab_lang_current", "")
-                self.vocab_lang.set_selected(self._vocab_langs.index(want) if want in self._vocab_langs else 0)
-            if hasattr(self, "import_lang"):
-                imp_codes = active if active else codes
-                self._import_langs = imp_codes
-                self.import_lang.set_model(Gtk.StringList.new([self._language_label(c) for c in imp_codes]))
-                want = self.settings.get("primary_language", imp_codes[0])
-                self.import_lang.set_selected(imp_codes.index(want) if want in imp_codes else 0)
-            if hasattr(self, "dataset_lang"):
-                self._dataset_langs = codes
-                self.dataset_lang.set_model(Gtk.StringList.new([self._language_label(c) for c in codes]))
-                want = self.settings.get("primary_language", codes[0])
-                self.dataset_lang.set_selected(codes.index(want) if want in codes else 0)
+            for widget_name, values_name, available_languages, default in (
+                ("dict_lang_row", "_dict_langs", codes, self.settings.get("primary_language", codes[0])),
+                ("vocab_lang", "_vocab_langs", [""] + codes, ""),
+                ("import_lang", "_import_langs", active, self.settings.get("primary_language", active[0])),
+                ("dataset_lang", "_dataset_langs", codes, self.settings.get("primary_language", codes[0])),
+            ):
+                if not hasattr(self, widget_name):
+                    continue
+                row = getattr(self, widget_name)
+                selected_language = self._selected_language(row, getattr(self, values_name, []), default)
+                setattr(self, values_name, available_languages)
+                row.set_model(Gtk.StringList.new([self._language_label(code) if code else "All languages" for code in available_languages]))
+                row.set_selected(available_languages.index(selected_language) if selected_language in available_languages else 0)
         finally:
-            self._loading = False
+            self._loading = previous_loading
 
 
     def _on_language_toggled(self, code, row):

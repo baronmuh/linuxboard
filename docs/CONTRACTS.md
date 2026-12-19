@@ -64,7 +64,7 @@ Public contracts below are verified for LinuxBoard. Golden fixtures live in `tes
 
 - `ibus_engine.LinuxBoardEngine` methods in API snapshot; `purpose_name`, `main`; no synthetic input/clipboard. Native detection via `apps.FocusedAppMonitor.context`, `apps.x11_interface_info`, `session_is_locked`, `native_interface_reason`; `app_excluded(settings, ids, interface=None)`.
 - `panel.SuggestionPanel` methods `show/update/hide/...` per snapshot; `tray.Tray` methods; `apps.FocusedAppMonitor/x11_active_window/x11_window_apps/x11_interface_info/app_excluded`; `hotkeys.parse/normalize/matches`; Updates page mixin `ui/gui/update.py`; update module `linuxboard/update.py` (`check_for_update`, `download_and_install`, `update_from_feed`, `recover_interrupted_update`).
-- `gui.ConfigWindow` public attributes/methods used by `tests/e2e/gui_functional.py` (140 checks) and `ConfigApp/main`; `cli.cmd_gui` invokes `gui.main(['--page', page])`; valid pages include `update`.
+- `gui.ConfigWindow` public attributes/methods used by `tests/e2e/gui_functional.py` and `ConfigApp/main`; `cli.cmd_gui` invokes `gui.main(['--page', page])`; Existing page identifiers remain valid. `languages`, `more`, and `dataset_prompt` are additional destinations.
 
 ## 11. Global invariants
 

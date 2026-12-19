@@ -6,14 +6,16 @@ from .common import *  # noqa: F401,F403
 class LearningPages:
     def _page_learning(self):
         page = self._make_page("learning")
-        page.set_description("You decide what is remembered. Learning never stores raw conversations: only word, phrase and correction statistics with timestamps, so any recent window can be undone.")
+        page.set_description("Choose what LinuxBoard remembers and remove learning when needed.")
 
         g = self._group("Learning")
         g.add(self._sw("Learn from my typing", "Master switch for all personal learning", "learning.enabled"))
-        g.add(self._sw("Word frequencies", "Remember words you use and how often", "learning.learn_words"))
-        g.add(self._sw("Word combinations and context", "Remember which words follow other words", "learning.learn_context"))
-        g.add(self._sw("Corrections I accept", "Remember when a correction was right or rejected", "learning.learn_corrections"))
-        g.add(self._sw("Writing style", "Remember capitalization and punctuation habits", "learning.learn_style"))
+        details = Adw.ExpanderRow(title="What to learn")
+        g.add(details)
+        details.add_row(self._sw("Word frequencies", "Remember words you use and how often", "learning.learn_words"))
+        details.add_row(self._sw("Word combinations and context", "Remember which words follow other words", "learning.learn_context"))
+        details.add_row(self._sw("Corrections I accept", "Remember when a correction was right or rejected", "learning.learn_corrections"))
+        details.add_row(self._sw("Writing style", "Remember capitalization and punctuation habits", "learning.learn_style"))
         history_opts = [("7 days", 7), ("30 days", 30), ("90 days", 90), ("Forever", 0)]
         cur_history = self.settings.get("learning", {}).get("history_days", 30)
         if cur_history not in (7, 30, 90, 0):
@@ -23,18 +25,27 @@ class LearningPages:
         page.add(g)
 
         g = self._group("Forget recent learning",
-                        "Undo everything learned during a recent window — new words, frequency changes, word associations, recent imports and correction preferences. Everything recorded before the window stays untouched.")
-        for label, secs in (("Last 5 minutes", 300), ("Last 15 minutes", 900),
-                            ("Last 30 minutes", 1800), ("Last 60 minutes", 3600)):
-            g.add(self._action(f"Last {secs // 60} minutes", "Restore the model to how it was before this window",
-                               "Forget", lambda _b, s=secs, l=f"{secs // 60} minutes": self._forget(s, l)))
-        g.add(self._action("Custom duration…", "Choose any period in minutes", "Choose…", self._forget_custom))
+                        "Undo learning from a recent period.")
+        self.forget_duration = Adw.ComboRow(title="Time period")
+        self.forget_duration.set_model(Gtk.StringList.new(["5 minutes", "15 minutes", "30 minutes", "60 minutes", "Custom…"]))
+        g.add(self.forget_duration)
+        g.add(self._action("Undo recent learning", "", "Forget…", self._forget_selected, destructive=True))
         page.add(g)
 
         g = self._group("Reset")
         g.add(self._action("Reset all learned data", "Remove learned words, phrases and correction preferences. Your personal dictionary and blocked words are kept.",
                            "Reset…", self._reset_learning, destructive=True))
         page.add(g)
+
+
+    def _forget_selected(self, _button):
+        selected = int(self.forget_duration.get_selected())
+        if selected == 4:
+            self._forget_custom(None)
+            return
+        minutes = (5, 15, 30, 60)[selected]
+        self._confirm(f"Forget the last {minutes} minutes?", "Undo recently recorded learning.", "Forget",
+                      lambda: self._forget(minutes * 60, f"{minutes} minutes"))
 
 
     def _forget(self, seconds: int, label: str):
@@ -68,7 +79,7 @@ class LearningPages:
         d.set_extra_child(box)
 
         def done(dlg, res):
-            if res == "ok":
+            if dlg.choose_finish(res) == "ok":
                 mins = int(round(spin.get_value()))
                 self._forget(mins * 60, f"{mins} minutes")
         d.choose(self, None, done)

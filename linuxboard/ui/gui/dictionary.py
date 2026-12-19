@@ -6,7 +6,10 @@ from .common import *  # noqa: F401,F403
 class DictionaryPages:
     def _page_dictionary(self):
         page = self._make_page("dictionary")
-        page.set_description("Words you add here are always part of the vocabulary and are never autocorrected away. Blocked words are never suggested, corrected or learned.")
+        group = self._group("Vocabulary")
+        group.add(self._navigation_action("Learned words", "Search, inspect or remove words LinuxBoard learned", "vocabulary"))
+        page.add(group)
+        page.set_description("Add words to keep or block words you never want suggested.")
 
         g = self._group("Language")
         self.dict_lang_row = Adw.ComboRow()
@@ -87,7 +90,7 @@ class DictionaryPages:
         if not w:
             return
         if not _valid_dictionary_word(w):
-            self.toast("Use a single word: letters, apostrophes or hyphens only (max 40 characters)")
+            self.toast("Use a single word, including native accents or connectors (max 40 characters)")
             return
         lang = self._dict_lang()
         self.store.add_manual_word(lang, w)
@@ -110,7 +113,7 @@ class DictionaryPages:
         if not w:
             return
         if not _valid_dictionary_word(w):
-            self.toast("Use a single word: letters, apostrophes or hyphens only (max 40 characters)")
+            self.toast("Use a single word, including native accents or connectors (max 40 characters)")
             return
         lang = self._dict_lang()
         self.store.block_word(lang, w)

@@ -16,7 +16,8 @@ from .update import UpdatePages
 class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPages, DictionaryPages, VocabularyPages, TrainingPages, ApplicationsPages, ShortcutsAdvancedPages, UpdatePages, Adw.ApplicationWindow):
     def __init__(self, app, start_page: str | None = None):
         super().__init__(application=app, title="LinuxBoard")
-        self.set_default_size(1040, 780)
+        self.set_default_size(920, 720)
+        self.set_size_request(640, 480)
         self.settings = config.load_settings()
         self.store = PersonalStore()
         try:
@@ -24,6 +25,10 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         except Exception:
             pass
         self._loading = True
+        self._closing = False
+        self._close_after_data_operation = False
+        self._navigation_sync = False
+        self._removing_datasets = set()
         self._switches: list[tuple[Adw.SwitchRow, str]] = []
         self._combos: list[tuple[Adw.ComboRow, str, list]] = []
         self._spins: list[tuple[Adw.SpinRow, str, callable, callable]] = []
@@ -43,11 +48,28 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         self._loading = False
         self._finish_nav(start_page)
         self._refresh_after_data_change()
+        self._data_version = self.store.data_version()
         self._poll_id = GLib.timeout_add(800, self._poll_external)
         self.connect("close-request", self._on_close_request)
 
 
     def _on_close_request(self, *_args):
+        if self._import_busy:
+            self._close_after_data_operation = True
+            self._cancel_import(None)
+            self.toast("Cancelling import before closing…")
+            return True
+        if self._removing_datasets:
+            self._close_after_data_operation = True
+            self.toast("Finishing dataset removal before closing…")
+            return True
+        if getattr(self, "_update_busy", False) and getattr(self, "_update_mode", "") == "install":
+            self.toast("Wait for the update to finish before closing.")
+            return True
+        self._closing = True
+        if getattr(self, "_vocab_debounce_id", None):
+            GLib.source_remove(self._vocab_debounce_id)
+            self._vocab_debounce_id = None
         if self._import_cancel is not None:
             self._import_cancel.set()
         try:
@@ -230,7 +252,7 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
 
         def done(dlg, res):
             try:
-                if res == "ok":
+                if dlg.choose_finish(res) == "ok":
                     cb()
             except Exception as exc:
                 self.toast(f"Operation failed: {exc}")
@@ -258,19 +280,23 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         self.toasts = Adw.ToastOverlay()
         self.set_content(self.toasts)
         self.split = Adw.NavigationSplitView()
-        self.split.set_min_sidebar_width(215)
-        self.split.set_max_sidebar_width(235)
+        self.split.set_min_sidebar_width(190)
+        self.split.set_max_sidebar_width(210)
         self.toasts.set_child(self.split)
+        compact_layout = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
+        compact_layout.add_setter(self.split, "collapsed", True)
+        self.add_breakpoint(compact_layout)
 
         side_tv = Adw.ToolbarView()
         hb = Adw.HeaderBar()
-        hb.set_title_widget(Adw.WindowTitle(title="LinuxBoard", subtitle="Typing assistant"))
+        hb.set_title_widget(Adw.WindowTitle(title="LinuxBoard"))
         side_tv.add_top_bar(hb)
         self.sidebar = Gtk.ListBox()
         self.sidebar.add_css_class("navigation-sidebar")
         self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.sidebar.set_activate_on_single_click(True)
         self.sidebar.connect("row-selected", self._on_sidebar_row)
+        self.sidebar.connect("row-activated", self._on_sidebar_row)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
@@ -291,19 +317,32 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         self.split.set_content(self.content_page)
 
         self._page_list = [
-            ("assistant", "Assistant", "preferences-system-symbolic"),
-            ("suggestions", "Suggestions", "input-keyboard-symbolic"),
-            ("appearance", "Appearance", "preferences-desktop-appearance-symbolic"),
-            ("learning", "Learning and privacy", "security-high-symbolic"),
-            ("dictionary", "Personal dictionary", "accessories-dictionary-symbolic"),
-            ("vocabulary", "Learned vocabulary", "starred-symbolic"),
+            ("assistant", "Overview", "go-home-symbolic"),
+            ("suggestions", "Typing", "input-keyboard-symbolic"),
+            ("languages", "Languages", "preferences-desktop-locale-symbolic"),
             ("training", "Training data", "folder-download-symbolic"),
+            ("dictionary", "Your words", "accessories-dictionary-symbolic"),
+            ("learning", "Privacy and learning", "security-high-symbolic"),
+            ("more", "More settings", "emblem-system-symbolic"),
+            ("dataset_prompt", "Create training text", "document-new-symbolic"),
+            ("appearance", "Appearance", "preferences-desktop-appearance-symbolic"),
+            ("vocabulary", "Learned vocabulary", "starred-symbolic"),
             ("applications", "Applications", "applications-utilities-symbolic"),
             ("shortcuts", "Shortcuts and startup", "system-run-symbolic"),
             ("update", "Updates", "software-update-symbolic"),
             ("advanced", "Advanced", "emblem-system-symbolic"),
         ]
-        for idx, (name, title, icon) in enumerate(self._page_list):
+        self._secondary_parents = {"dataset_prompt": "training", "appearance": "more", "vocabulary": "dictionary", "applications": "more",
+                                   "shortcuts": "more", "update": "more", "advanced": "more"}
+        self._navigation_rows = {}
+        self._back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic")
+        self._back_button.set_tooltip_text("Back")
+        self._back_button.connect("clicked", lambda *_args: self._show_page(
+            self._secondary_parents.get(self.stack.get_visible_child_name(), "assistant")))
+        chb.pack_start(self._back_button)
+        for name, title, icon in self._page_list:
+            if name in self._secondary_parents:
+                continue
             row = Gtk.ListBoxRow()
             row._page_name = name
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -318,45 +357,38 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
             box.append(lbl)
             row.set_child(box)
             self.sidebar.append(row)
+            self._navigation_rows[name] = row
 
 
     def _finish_nav(self, start_page):
-        if not self.sidebar.get_row_at_index(0):
-            return
-        target = 0
-        if start_page:
-            for i, (name, _t, _i) in enumerate(self._page_list):
-                if name == start_page:
-                    target = i
-                    break
-        row = self.sidebar.get_row_at_index(target)
-        self.sidebar.select_row(row)
-        if target == 0:
-            self.stack.set_visible_child_name(self._page_list[0][0])
-            self.content_page.set_title(self._page_list[0][1])
-            self.title_widget.set_title(self._page_list[0][1])
+        self._show_page(start_page if start_page in self._pages else "assistant")
 
 
-    def _on_sidebar_row(self, lb, row):
-        if row is None or not hasattr(row, "_page_name"):
-            return
-        self._show_page(row._page_name)
+    def _on_sidebar_row(self, sidebar, row):
+        if not self._navigation_sync and row is not None and hasattr(row, "_page_name"):
+            self._show_page(row._page_name)
 
 
     def _show_page(self, name: str):
         entry = self._pages.get(name)
         if not entry:
             return
+        parent = self._secondary_parents.get(name, name)
+        self._navigation_sync = True
+        try:
+            self.sidebar.select_row(self._navigation_rows[parent])
+        finally:
+            self._navigation_sync = False
         _idx, title, page = entry
         self.stack.set_visible_child_name(name)
         self.content_page.set_title(title)
         self.title_widget.set_title(title)
-        try:
-            if self.split.get_collapsed():
-                self.split.set_show_content(True)
-        except Exception:
-            pass
-        if name == "vocabulary":
+        self._back_button.set_visible(name in self._secondary_parents)
+        if self.split.get_collapsed():
+            self.split.set_show_content(True)
+        if name == "assistant":
+            self._refresh_keyboard_status()
+        elif name == "vocabulary":
             self._refresh_vocab()
         elif name == "dictionary":
             self._refresh_dictionary()
@@ -365,6 +397,25 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         elif name == "update":
             self._refresh_update_page()
         self._update_status()
+
+
+    def _navigation_action(self, title, description, destination):
+        return self._action(title, description, "Open", lambda *_args: self._show_page(destination),
+                            icon="go-next-symbolic")
+
+
+    def _page_more(self):
+        page = self._make_page("more")
+        group = self._group("Customize LinuxBoard")
+        for title, description, destination in (
+            ("Appearance", "Change the suggestion panel and preview", "appearance"),
+            ("Applications", "Choose where typing assistance is available", "applications"),
+            ("Keyboard shortcuts", "Change shortcuts and startup options", "shortcuts"),
+            ("Updates", "Check for a newer version", "update"),
+            ("Advanced", "Model weights, backup and reset settings", "advanced"),
+        ):
+            group.add(self._navigation_action(title, description, destination))
+        page.add(group)
 
 
     def _make_page(self, name: str) -> Adw.PreferencesPage:
@@ -377,12 +428,15 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
 
     def _build_pages(self):
         self._page_assistant()
+        self._page_languages()
+        self._page_more()
         self._page_suggestions()
         self._page_appearance()
         self._page_learning()
         self._page_dictionary()
         self._page_vocabulary()
         self._page_training()
+        self._page_dataset_prompt()
         self._page_applications()
         self._page_shortcuts()
         self._page_update()
@@ -390,17 +444,13 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
 
 
     def _update_status(self):
-        try:
-            summ = self.store.summary()
-            words = summ.get("words", 0)
-            phrases = summ.get("ngrams", 0)
-            text = "On" if self.settings.get("enabled") else "Off"
-            if self.settings.get("private_mode") and self.settings.get("enabled"):
-                text = "On · private mode"
-            self.status_row.set_subtitle(
-                f"{text} · {words:,} learned words · {phrases:,} phrases · {summ.get('typing_events', 0):,} typing events")
-        except Exception:
-            self.status_row.set_subtitle("On" if self.settings.get("enabled") else "Off")
+        if not self.settings.get("enabled"):
+            status = "Disabled"
+        elif self.settings.get("private_mode"):
+            status = "Enabled · private mode"
+        else:
+            status = "Enabled"
+        self.title_widget.set_subtitle(status)
 
 
     def _sync_all_controls(self):
@@ -436,28 +486,44 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
             self._on_suffix_style_changed(self.settings["panel"].get("suffix_style", "underline"))
         except Exception:
             pass
-        self._refresh_language_controls()
 
 
     def _poll_external(self):
         try:
+            if self.stack.get_visible_child_name() == "assistant":
+                self._refresh_keyboard_status()
             mt = self._settings_mtime()
             if mt != self._mtime:
                 self.settings = config.load_settings()
                 self._mtime = mt
                 self._loading = True
-                self._sync_all_controls()
-                self._loading = False
+                try:
+                    self._sync_all_controls()
+                finally:
+                    self._loading = False
                 self._refresh_language_controls()
                 self._refresh_app_list()
                 self._update_preview()
                 self._update_status()
+            data_version = self.store.data_version()
+            if data_version != self._data_version and not self._import_busy and not self._removing_datasets:
+                self._data_version = data_version
+                self.store.invalidate_caches()
+                if set(self._available_language_codes()) != set(self._lang_rows):
+                    self._refresh_language_controls()
+                self._refresh_datasets()
+                if self.stack.get_visible_child_name() == "dictionary":
+                    self._refresh_dictionary()
+                elif self.stack.get_visible_child_name() == "vocabulary" and not self._vocab_selected():
+                    self._refresh_vocab()
         except Exception:
             pass
         return True
 
 
     def _refresh_after_data_change(self):
+        if hasattr(self, "_lang_rows") and set(self._available_language_codes()) != set(self._lang_rows):
+            self._refresh_language_controls()
         self._refresh_dict_if_needed()
         self._refresh_vocab_if_needed()
         if hasattr(self, "dataset_list"):
@@ -510,6 +576,8 @@ class ConfigWindow(AssistantPages, SuggestionsPages, AppearancePages, LearningPa
         texts.set_hexpand(True)
         t = Gtk.Label(label=title, xalign=0)
         t.add_css_class("vocab-word")
+        t.set_ellipsize(Pango.EllipsizeMode.END)
+        t.set_tooltip_text(title)
         texts.append(t)
         if subtitle:
             s = Gtk.Label(label=subtitle, xalign=0)

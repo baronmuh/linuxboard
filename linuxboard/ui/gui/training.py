@@ -6,13 +6,52 @@ from .common import *  # noqa: F401,F403
 class TrainingPages:
     def _page_training(self):
         page = self._make_page("training")
-        page.set_description("Personalize the prediction engine with your own writing. Use the dataset assistant to create tailored training text with an AI assistant, then import the resulting .txt files — books, documentation, work notes or generated sample text. Importing is incremental and runs in the background.")
+        page.set_description("Teach LinuxBoard your vocabulary with text files.")
 
-        g = self._group("Personalized dataset assistant",
-                        "Create a ready-to-copy prompt for ChatGPT or another AI assistant. It interviews you about your languages, work, interests and writing habits, then asks for natural, varied text that matches how this engine learns: word frequencies, 2–4-word context statistics, spelling patterns and capitalization.")
+        g = self._group("Import a text file", "Choose the language and a UTF-8 text file.")
+        self.import_lang = Adw.ComboRow()
+        self.import_lang.set_title("Language of the file")
+        self._import_langs = ["en"]
+        self.import_lang.set_model(Gtk.StringList.new(["English (en)"]))
+        g.add(self.import_lang)
+        self.import_row = self._action("Training file", "Select a .txt file to import",
+                                       "Import…", self._choose_import_file)
+        g.add(self.import_row)
+        self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.progress_box.set_margin_top(8)
+        self.progress_box.set_margin_bottom(8)
+        self.progress_label = Gtk.Label(label="", xalign=0)
+        self.progress_label.add_css_class("dim-label")
+        self.progress_bar = Gtk.ProgressBar()
+        self.progress_bar.set_show_text(False)
+        self.progress_box.append(self.progress_label)
+        self.progress_box.append(self.progress_bar)
+        self.progress_box.set_visible(False)
+        g.add(self.progress_box)
+        self.import_cancel_btn = Gtk.Button.new_with_label("Cancel import")
+        self.import_cancel_btn.add_css_class("destructive-action")
+        self.import_cancel_btn.set_halign(Gtk.Align.START)
+        self.import_cancel_btn.connect("clicked", self._cancel_import)
+        self.import_cancel_btn.set_visible(False)
+        g.add(self.import_cancel_btn)
+        page.add(g)
+
+        g = self._group("Need training text?")
+        g.add(self._navigation_action("Create training text", "Generate a personalized prompt for ChatGPT", "dataset_prompt"))
+        page.add(g)
+        g = self._group("Imported datasets", "Remove a file to undo the learning from that file.")
+        self.dataset_list = self._boxed_list()
+        g.add(self.dataset_list)
+        page.add(g)
+        self._refresh_datasets()
+
+
+    def _page_dataset_prompt(self):
+        page = self._make_page("dataset_prompt")
+        page.set_description("Copy the prompt to ChatGPT, answer its questions and save the generated text as a UTF-8 .txt file.")
+        g = self._group("Training text")
         self.dataset_lang = Adw.ComboRow()
         self.dataset_lang.set_title("Target language")
-        self.dataset_lang.set_subtitle("Any added language: the prompt adapts to its script, direction, spacing and casing")
         self._dataset_langs = ["en"]
         self.dataset_lang.set_model(Gtk.StringList.new(["English (en)"]))
         self.dataset_lang.connect("notify::selected", lambda *a: self._refresh_dataset_prompt())
@@ -20,56 +59,70 @@ class TrainingPages:
 
         self.dataset_size = Adw.ComboRow()
         self.dataset_size.set_title("Dataset size")
-        self.dataset_size.set_subtitle("Larger files give the engine more examples of each phrase in context")
         self.dataset_size.set_model(Gtk.StringList.new([label for label, _words in SIZE_PRESETS]))
         self.dataset_size.set_selected(1)
         self.dataset_size.connect("notify::selected", lambda *a: self._refresh_dataset_prompt())
         g.add(self.dataset_size)
 
+        prompt_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        prompt_actions.set_margin_top(4)
+        self.dataset_copy_btn = Gtk.Button.new_with_label("Copy prompt")
+        self.dataset_copy_btn.add_css_class("suggested-action")
+        self.dataset_copy_btn.set_halign(Gtk.Align.START)
+        self.dataset_copy_btn.connect("clicked", self._copy_dataset_prompt)
+        prompt_actions.append(self.dataset_copy_btn)
+        self.dataset_prompt_status = Gtk.Label(label="", xalign=0)
+        self.dataset_prompt_status.add_css_class("dim-label")
+        self.dataset_prompt_status.set_wrap(True)
+        prompt_actions.append(self.dataset_prompt_status)
+        g.add(prompt_actions)
+
+        options = Adw.ExpanderRow(title="Personalize the prompt", subtitle="Optional writing preferences")
+        g.add(options)
         self.ds_profession = Adw.EntryRow()
         self.ds_profession.set_title("Profession or field (optional)")
         self.ds_profession.set_show_apply_button(False)
         self.ds_profession.connect("changed", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_profession)
+        options.add_row(self.ds_profession)
 
         self.ds_interests = Adw.EntryRow()
         self.ds_interests.set_title("Interests, hobbies or topics (optional)")
         self.ds_interests.set_show_apply_button(False)
         self.ds_interests.connect("changed", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_interests)
+        options.add_row(self.ds_interests)
 
         self.ds_style = Adw.EntryRow()
         self.ds_style.set_title("Writing style or habits (optional)")
         self.ds_style.set_show_apply_button(False)
         self.ds_style.connect("changed", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_style)
+        options.add_row(self.ds_style)
 
         self.ds_dialect = Adw.EntryRow()
         self.ds_dialect.set_title("Dialect or regional variety (optional, e.g. Egyptian Arabic, 繁體中文, Canadian French)")
         self.ds_dialect.set_show_apply_button(False)
         self.ds_dialect.connect("changed", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_dialect)
+        options.add_row(self.ds_dialect)
 
         self.ds_conversations = Adw.SwitchRow()
         self.ds_conversations.set_title("Conversations and messages")
         self.ds_conversations.set_subtitle("Chats, replies, email exchanges and short dialogues")
         self.ds_conversations.set_active(True)
         self.ds_conversations.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_conversations)
+        options.add_row(self.ds_conversations)
 
         self.ds_professional = Adw.SwitchRow()
         self.ds_professional.set_title("Professional terminology")
         self.ds_professional.set_subtitle("Specialist vocabulary embedded in real sentences")
         self.ds_professional.set_active(True)
         self.ds_professional.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_professional)
+        options.add_row(self.ds_professional)
 
         self.ds_everyday = Adw.SwitchRow()
         self.ds_everyday.set_title("Everyday expressions")
         self.ds_everyday.set_subtitle("Common phrases, practical situations and natural collocations")
         self.ds_everyday.set_active(True)
         self.ds_everyday.connect("notify::active", lambda *a: self._refresh_dataset_prompt())
-        g.add(self.ds_everyday)
+        options.add_row(self.ds_everyday)
 
         self.dataset_prompt_summary = Gtk.Label(label="", xalign=0)
         self.dataset_prompt_summary.add_css_class("dim-label")
@@ -92,69 +145,15 @@ class TrainingPages:
         prompt_scroll.set_max_content_height(380)
         prompt_scroll.set_has_frame(True)
         prompt_scroll.set_child(self.dataset_prompt_view)
-        g.add(prompt_scroll)
+        prompt_preview = Adw.ExpanderRow(title="Preview prompt")
+        prompt_preview.add_row(prompt_scroll)
+        g.add(prompt_preview)
 
-        prompt_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        prompt_actions.set_margin_top(4)
-        self.dataset_copy_btn = Gtk.Button.new_with_label("Copy prompt")
-        self.dataset_copy_btn.add_css_class("suggested-action")
-        self.dataset_copy_btn.set_halign(Gtk.Align.START)
-        self.dataset_copy_btn.connect("clicked", self._copy_dataset_prompt)
-        prompt_actions.append(self.dataset_copy_btn)
-        self.dataset_prompt_status = Gtk.Label(label="", xalign=0)
-        self.dataset_prompt_status.add_css_class("dim-label")
-        prompt_actions.append(self.dataset_prompt_status)
-        g.add(prompt_actions)
         page.add(g)
+        next_steps = self._group("Import the finished file")
+        next_steps.add(self._navigation_action("Import training text", "Return to your training files", "training"))
+        page.add(next_steps)
 
-        g = self._group("How to use the generated file",
-                        "The assistant asks for a clean text file that this engine can learn from directly.")
-        for title, sub in (
-            ("1. Copy the prompt", "Send it to ChatGPT or another AI assistant and answer its questions about your language, work, interests and writing habits."),
-            ("2. Save the text as .txt", "Ask the assistant for plain text only, save the reply as a UTF-8 .txt file and keep the text as one document."),
-            ("3. Import it here", "Choose the same language above under “Import a text file”, select your .txt file and let the import finish."),
-            ("4. Review and remove anytime", "Imported datasets appear below. Removing one rolls back exactly the statistics learned from it."),
-        ):
-            row = Adw.ActionRow()
-            row.set_title(title)
-            row.set_subtitle(sub)
-            g.add(row)
-        page.add(g)
-        self._refresh_dataset_prompt()
-
-        g = self._group("Import a text file", "Plain UTF-8 text, any size. A large file is read in small batches; typing stays responsive and partial imports are rolled back if cancelled.")
-        self.import_lang = Adw.ComboRow()
-        self.import_lang.set_title("Language of the file")
-        self._import_langs = ["en"]
-        self.import_lang.set_model(Gtk.StringList.new(["English (en)"]))
-        g.add(self.import_lang)
-        self.import_row = self._action("Choose a .txt file…", "No file selected",
-                                       "Choose…", self._choose_import_file)
-        g.add(self.import_row)
-        self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.progress_box.set_margin_top(8)
-        self.progress_box.set_margin_bottom(8)
-        self.progress_label = Gtk.Label(label="", xalign=0)
-        self.progress_label.add_css_class("dim-label")
-        self.progress_bar = Gtk.ProgressBar()
-        self.progress_bar.set_show_text(False)
-        self.progress_box.append(self.progress_label)
-        self.progress_box.append(self.progress_bar)
-        self.progress_box.set_visible(False)
-        g.add(self.progress_box)
-        self.import_cancel_btn = Gtk.Button.new_with_label("Cancel import")
-        self.import_cancel_btn.add_css_class("destructive-action")
-        self.import_cancel_btn.set_halign(Gtk.Align.START)
-        self.import_cancel_btn.connect("clicked", self._cancel_import)
-        self.import_cancel_btn.set_visible(False)
-        g.add(self.import_cancel_btn)
-        page.add(g)
-
-        g = self._group("Imported datasets", "Removing a dataset undoes the statistics learned from it — including changes to existing word frequencies — without touching anything else.")
-        self.dataset_list = self._boxed_list()
-        g.add(self.dataset_list)
-        page.add(g)
-        self._refresh_datasets()
         self._refresh_dynamic_language_combos()
         self._refresh_dataset_prompt()
 
@@ -225,7 +224,7 @@ class TrainingPages:
 
 
     def _choose_import_file(self, _btn):
-        if self._import_busy:
+        if self._import_busy or self._removing_datasets:
             return
         d = Gtk.FileDialog()
         d.set_title("Choose a training text file")
@@ -251,6 +250,8 @@ class TrainingPages:
 
 
     def _start_import(self, path: str):
+        if self._import_busy or self._removing_datasets or self._closing:
+            return
         p = Path(path)
         if not p.is_file():
             self.toast("File not found")
@@ -262,35 +263,39 @@ class TrainingPages:
         self._import_gen += 1
         gen = self._import_gen
         self._import_cancel = threading.Event()
+        cancellation_event = self._import_cancel
         self.import_row.set_sensitive(False)
         self.import_cancel_btn.set_sensitive(True)
         self.progress_box.set_visible(True)
         self.progress_bar.set_fraction(0.0)
         self.progress_label.set_text(f"Preparing {p.name}…")
         self.import_cancel_btn.set_visible(True)
+        self._refresh_datasets()
 
         def progress_cb(d):
             GLib.idle_add(self._import_progress, gen, dict(d))
 
         def worker():
             from ...importer import import_text_file, ImportCancelled
-            st = PersonalStore()
+            result = None
+            error = None
             try:
-                res = import_text_file(p, lang, st, progress=progress_cb,
-                                       cancel_event=self._import_cancel,
-                                       dataset_name=p.name)
-                GLib.idle_add(self._import_finished, gen, res, None, p.name)
+                store = PersonalStore()
+                try:
+                    result = import_text_file(p, lang, store, progress=progress_cb,
+                                              cancel_event=cancellation_event, dataset_name=p.name)
+                finally:
+                    store.close()
             except ImportCancelled:
-                GLib.idle_add(self._import_finished, gen, None, "cancelled", p.name)
-            except Exception as e:
-                GLib.idle_add(self._import_finished, gen, None, str(e), p.name)
-            finally:
-                st.close()
+                error = "cancelled"
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(self._import_finished, gen, result, error, p.name)
         threading.Thread(target=worker, daemon=True).start()
 
 
     def _import_progress(self, gen, d):
-        if gen != self._import_gen:
+        if self._closing or gen != self._import_gen:
             return False
         try:
             total = max(1, int(d.get("total", 1)))
@@ -306,10 +311,13 @@ class TrainingPages:
 
 
     def _import_finished(self, gen, res, err, name):
-        if gen != self._import_gen:
+        if self._closing or gen != self._import_gen:
             return False
         self._import_busy = False
         self._import_cancel = None
+        if self._close_after_data_operation:
+            self.close()
+            return False
         self.import_row.set_sensitive(True)
         self.import_cancel_btn.set_visible(False)
         self.import_cancel_btn.set_sensitive(True)
@@ -340,50 +348,75 @@ class TrainingPages:
     def _refresh_datasets(self):
         if not hasattr(self, "dataset_list"):
             return
-        self._clear_list(self.dataset_list)
         try:
-            ds = self.store.list_datasets()
-        except Exception:
-            ds = []
-        if not ds:
-            self.dataset_list.append(self._empty_row(
-                "No imported datasets yet. Choose a .txt file above to personalize the engine."))
+            datasets = self.store.list_datasets()
+        except Exception as error:
+            self.toast(f"Could not read training files: {error}")
             return
-        for d in ds:
-            sub = (f"{self._language_label(str(d.get('lang', '')))} · "
-                   f"{int(d.get('tokens', 0)):,} tokens · {_fmt_bytes(int(d.get('bytes', 0)))} · "
-                   f"imported {_fmt_when(int(d.get('imported_at', 0)))}")
-            self.dataset_list.append(self._simple_item_row(
-                d.get("name", "dataset"), sub, "Remove",
-                lambda _b, did=d["id"], nm=d.get("name", ""): self._remove_dataset(did, nm),
-                destructive=True))
+        signature = (datasets, self._import_busy, tuple(sorted(self._removing_datasets)))
+        if getattr(self, "_dataset_list_signature", None) == signature:
+            return
+        self._dataset_list_signature = signature
+        self._clear_list(self.dataset_list)
+        if not datasets:
+            self.dataset_list.append(self._empty_row(
+                "No imported datasets yet. Import a .txt file to get started."))
+            return
+        for dataset in datasets:
+            dataset_id = dataset["id"]
+            removing = dataset_id in self._removing_datasets
+            subtitle = (f"{self._language_label(str(dataset.get('lang', '')))} · "
+                        f"{int(dataset.get('tokens', 0)):,} tokens · "
+                        f"imported {_fmt_when(int(dataset.get('imported_at', 0)))}")
+            if removing:
+                subtitle = "Removing and undoing learning…"
+            row = self._simple_item_row(
+                dataset.get("name", "dataset"), subtitle, "Removing…" if removing else "Remove",
+                lambda _button, identifier=dataset_id, name=dataset.get("name", ""): self._remove_dataset(identifier, name),
+                destructive=True)
+            row.set_sensitive(not removing and not self._import_busy and not self._removing_datasets)
+            self.dataset_list.append(row)
 
 
-    def _remove_dataset(self, did, name):
-        def go():
+    def _remove_dataset(self, dataset_id, name):
+        if self._import_busy or self._removing_datasets or self._closing:
+            return
+
+        def remove_confirmed():
+            if self._import_busy or self._removing_datasets or self._closing:
+                return
+            self._removing_datasets.add(dataset_id)
+            self.import_row.set_sensitive(False)
+            self._refresh_datasets()
+
             def worker():
                 try:
-                    st = PersonalStore()
+                    store = PersonalStore()
                     try:
-                        res = st.remove_dataset(did)
+                        result = store.remove_dataset(dataset_id)
                     finally:
-                        st.close()
-                    GLib.idle_add(self._dataset_removed, res, None, name)
-                except Exception as e:
-                    GLib.idle_add(self._dataset_removed, None, str(e), name)
+                        store.close()
+                    GLib.idle_add(self._dataset_removed, result, None, name)
+                except Exception as error:
+                    GLib.idle_add(self._dataset_removed, None, str(error), name)
             threading.Thread(target=worker, daemon=True).start()
         self._confirm(f"Remove “{name}”?",
-                      "All statistics learned from this dataset are rolled back, including its contributions to existing word frequencies. Other imported datasets and your typed learning are kept.",
-                      "Remove", go)
+                      "Undo the learning from this file. Your other training files and personal learning are kept.",
+                      "Remove", remove_confirmed)
 
 
-    def _dataset_removed(self, res, err, name):
+    def _dataset_removed(self, result, error, name):
+        self._removing_datasets.clear()
+        if self._close_after_data_operation:
+            self.close()
+            return False
+        if self._closing:
+            return False
+        self.import_row.set_sensitive(True)
         self.store.invalidate_caches()
-        self._refresh_datasets()
         self._refresh_after_data_change()
-        if err:
-            self.toast(f"Could not remove dataset: {err}")
+        if error:
+            self.toast(f"Could not remove dataset: {error}")
         else:
             self.toast(f"Removed “{name}” and rolled back its learning")
         return False
-

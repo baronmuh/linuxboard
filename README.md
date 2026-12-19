@@ -15,9 +15,9 @@ LinuxBoard helps you type faster with word completion, next-word predictions and
 - Offers private mode, application exclusions and a personal dictionary.
 - Includes graphical settings, a command-line tool and automatic update rollback.
 
-| Next-word suggestions | Settings |
+| Next-word suggestions | Training data |
 |---|---|
-| ![Next-word suggestions](docs/screenshots/next_word.png) | ![LinuxBoard settings](docs/screenshots/settings-appearance.png) |
+| ![Next-word suggestions](docs/screenshots/next_word.png) | ![Training data](docs/screenshots/settings-training.png) |
 
 ## Install
 
@@ -64,7 +64,7 @@ Open the settings with:
 linuxboard gui
 ```
 
-If the command is unavailable, run `~/.local/bin/linuxboard gui`.
+If the command is unavailable, run `~/.local/bin/linuxboard gui`. In **Overview**, choose **Activate** if another input method is selected.
 
 ## Using LinuxBoard
 
@@ -84,9 +84,9 @@ Next-word predictions require explicit selection. Keyboard shortcuts can be chan
 
 ## Languages and training
 
-English is included. To add another language, open **Settings → Assistant → Add a language**, then import natural text in **Training data**.
+English is included. To add another language, open **Languages → Add a language**, then import natural text in **Training data**.
 
-The personalized dataset assistant creates a prompt for ChatGPT or another AI to generate training text suited to your vocabulary, language and writing habits. Save the generated text as a UTF-8 `.txt` file and import it into LinuxBoard.
+**Training data → Create training text** creates a prompt for ChatGPT or another AI to generate training text suited to your vocabulary, language and writing habits. Save the generated text as a UTF-8 `.txt` file and import it into LinuxBoard.
 
 You can also import a language from the terminal:
 
@@ -103,7 +103,7 @@ Typing and learning happen entirely on your computer, without accounts or teleme
 
 ## Update or uninstall
 
-Open **Settings → Updates** to install the latest stable release. Updates are verified, preserve personal data and roll back automatically if installation fails.
+Open **More settings → Updates** to install the latest stable release. Updates are verified, preserve personal data and roll back automatically if installation fails.
 
 Alternatively, use the terminal:
 

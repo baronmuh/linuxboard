@@ -18,13 +18,17 @@ from ... import config, hotkeys, paths  # noqa: E402
 from ...autostart import autostart_apply  # noqa: E402
 from ...dataset_prompt import SIZE_PRESETS, build_prompt, prompt_summary  # noqa: E402
 from ...store import PersonalStore  # noqa: E402
+from ...tokenizer import CONNECTORS, normalize_word, tokenize
 
 APP_ID = "org.linuxboard.Config"
-_DICT_WORD_RE = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$", re.UNICODE)
 
 
 def _valid_dictionary_word(word: str) -> bool:
-    return bool(word) and len(word) <= 40 and bool(_DICT_WORD_RE.match(word))
+    normalized = normalize_word(word)
+    if not normalized or len(normalized) > 40:
+        return False
+    parts = re.split(f"[{re.escape(CONNECTORS)}]", normalized)
+    return all(part and [token for token, _capitalized in tokenize(part)] == [part] for part in parts)
 
 
 def _fmt_when(ts: int) -> str:
@@ -92,4 +96,4 @@ _CSS = """
 
 
 
-__all__ = ['APP_ID', 'Adw', 'GLib', 'Gdk', 'Gio', 'Gtk', 'Pango', 'Path', 'PersonalStore', 'SIZE_PRESETS', '_CSS', '_DICT_WORD_RE', '_fmt_bytes', '_fmt_when', '_valid_dictionary_word', 'autostart_apply', 'build_prompt', 'config', 'gi', 'hotkeys', 'os', 'paths', 'prompt_summary', 're', 'sys', 'threading', 'time']
+__all__ = ['APP_ID', 'Adw', 'GLib', 'Gdk', 'Gio', 'Gtk', 'Pango', 'Path', 'PersonalStore', 'SIZE_PRESETS', '_CSS', '_fmt_bytes', '_fmt_when', '_valid_dictionary_word', 'autostart_apply', 'build_prompt', 'config', 'gi', 'hotkeys', 'os', 'paths', 'prompt_summary', 're', 'sys', 'threading', 'time']

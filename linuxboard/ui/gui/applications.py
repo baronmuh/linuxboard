@@ -6,7 +6,7 @@ from .common import *  # noqa: F401,F403
 class ApplicationsPages:
     def _page_applications(self):
         page = self._make_page("applications")
-        page.set_description("Decide where the assistant may help. Password and PIN fields are always protected and are never learned from, regardless of this list.")
+        page.set_description("Choose which applications receive suggestions. Sensitive fields stay protected.")
 
         g = self._group("Assistance rule")
         g.add(self._combo("Where to assist", "Listed applications are excluded, or, in whitelist mode, are the only ones assisted",

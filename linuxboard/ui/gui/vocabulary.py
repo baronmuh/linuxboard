@@ -6,7 +6,7 @@ from .common import *  # noqa: F401,F403
 class VocabularyPages:
     def _page_vocabulary(self):
         page = self._make_page("vocabulary")
-        page.set_description("Everything the assistant has learned or imported, with usage counts and last-used dates. Delete words, reset their statistics or block them permanently — per language.")
+        page.set_description("Search and manage the words LinuxBoard has learned.")
 
         g = self._group("Find")
         self.vocab_search = Adw.EntryRow()
@@ -134,6 +134,8 @@ class VocabularyPages:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         wlbl = Gtk.Label(label=word, xalign=0)
         wlbl.add_css_class("vocab-word")
+        wlbl.set_ellipsize(Pango.EllipsizeMode.END)
+        wlbl.set_tooltip_text(word)
         head.append(wlbl)
         for b in badges:
             bl = Gtk.Label(label=b)
@@ -155,6 +157,14 @@ class VocabularyPages:
         box.append(texts)
 
         lang = item["lang"]
+        actions = Gtk.MenuButton(icon_name="view-more-symbolic")
+        actions.set_tooltip_text(f"Actions for {word}")
+        actions.set_valign(Gtk.Align.CENTER)
+        actions.add_css_class("flat")
+        popover = Gtk.Popover()
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        popover.set_child(menu)
+        actions.set_popover(popover)
         for label, tip, cb in (
             ("Reset", "Reset learned statistics for this word",
              lambda _b, l=lang, w=word: self._vocab_reset_word(l, w)),
@@ -170,8 +180,12 @@ class VocabularyPages:
             btn.set_tooltip_text(tip)
             if label == "Delete":
                 btn.add_css_class("error")
-            btn.connect("clicked", cb)
-            box.append(btn)
+            def activate_action(button, callback=cb):
+                popover.popdown()
+                callback(button)
+            btn.connect("clicked", activate_action)
+            menu.append(btn)
+        box.append(actions)
         row.set_child(box)
         return row
 
