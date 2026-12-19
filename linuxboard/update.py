@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
-import io
 import json
 import os
 import re
@@ -11,14 +11,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import __version__, paths
-from .migration import cleanup_legacy_install, migrate_legacy_layout
 
 OFFICIAL_REPO = "baronmuh/linuxboard"
 OFFICIAL_RELEASES_URL = f"https://api.github.com/repos/{OFFICIAL_REPO}/releases/latest"
@@ -48,9 +47,15 @@ def parse_version(value: str) -> tuple[int, int, int]:
 
 def _validate_url(url: str, allowed_local: bool = False) -> None:
     parsed = urllib.parse.urlparse(str(url or ""))
-    if parsed.scheme == "https" and parsed.hostname in ALLOWED_ASSET_HOSTS:
+    try:
+        allowed_port = parsed.port in (None, 443)
+    except ValueError:
+        allowed_port = False
+    if (parsed.scheme == "https" and parsed.hostname in ALLOWED_ASSET_HOSTS and allowed_port
+            and parsed.username is None and parsed.password is None):
         return
-    if allowed_local and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+    if (allowed_local and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
+            and parsed.username is None and parsed.password is None):
         return
     raise UpdateError(f"Refusing to download an update from an untrusted URL: {url}")
 
@@ -61,6 +66,15 @@ def _feed_url(feed_url: str | None = None) -> str:
     return url
 
 
+class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_local: bool):
+        self._allowed_local = allowed_local
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_url(newurl, allowed_local=self._allowed_local)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _http_get(url: str, timeout: float = 20.0, limit: int = MAX_DOWNLOAD_BYTES,
               progress=None, allowed_local: bool = False) -> bytes:
     _validate_url(url, allowed_local=allowed_local)
@@ -68,8 +82,15 @@ def _http_get(url: str, timeout: float = 20.0, limit: int = MAX_DOWNLOAD_BYTES,
                "Accept": "application/vnd.github+json, application/octet-stream"}
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            total = int(resp.headers.get("Content-Length") or 0)
+        opener = urllib.request.build_opener(_TrustedRedirect(allowed_local))
+        with opener.open(req, timeout=timeout) as resp:
+            _validate_url(resp.geturl(), allowed_local=allowed_local)
+            try:
+                total = int(resp.headers.get("Content-Length") or 0)
+            except ValueError as error:
+                raise UpdateError("Invalid update download content length") from error
+            if total < 0 or total > limit:
+                raise UpdateError("Update download exceeds the allowed size")
             buf = bytearray()
             while True:
                 chunk = resp.read(65536)
@@ -340,8 +361,8 @@ def _backup_runtime_state(backup_dir: Path) -> dict:
                 src.close()
             os.chmod(target, 0o600)
             info["db"] = str(target)
-    except Exception:
-        info["db"] = None
+    except Exception as error:
+        raise UpdateError(f"Cannot back up the personal model: {error}") from error
     try:
         settings = paths.settings_path()
         if settings.is_file():
@@ -349,31 +370,27 @@ def _backup_runtime_state(backup_dir: Path) -> dict:
             shutil.copy2(settings, target)
             os.chmod(target, 0o600)
             info["settings"] = str(target)
-    except Exception:
-        info["settings"] = None
+    except Exception as error:
+        raise UpdateError(f"Cannot back up settings: {error}") from error
     return info
 
 
 def _restore_runtime_state(backup_info: dict) -> None:
-    try:
-        if backup_info.get("db"):
-            target = paths.db_path()
-            src = sqlite3.connect(backup_info["db"], timeout=5.0)
-            dst = sqlite3.connect(str(target), timeout=5.0)
+    if backup_info.get("db"):
+        target = paths.db_path()
+        source_db = sqlite3.connect(str(backup_info["db"]), timeout=5.0)
+        try:
+            destination_db = sqlite3.connect(str(target), timeout=5.0)
             try:
-                src.backup(dst)
+                source_db.backup(destination_db)
             finally:
-                dst.close()
-                src.close()
-    except Exception:
-        pass
-    try:
-        if backup_info.get("settings"):
-            target = paths.settings_path()
-            shutil.copy2(backup_info["settings"], target)
-            os.chmod(target, 0o600)
-    except Exception:
-        pass
+                destination_db.close()
+        finally:
+            source_db.close()
+    if backup_info.get("settings"):
+        target = paths.settings_path()
+        shutil.copy2(backup_info["settings"], target)
+        os.chmod(target, 0o600)
 
 
 def _health_probe_code(root: Path, expected_version: str) -> str:
@@ -382,11 +399,8 @@ import os, sys, tempfile, shutil
 sys.path.insert(0, {str(root)!r})
 from linuxboard import __version__, config, paths
 assert __version__ == {expected_version!r}, "installed version mismatch: " + __version__
-config.load_settings()
 from linuxboard.store import PersonalStore
 from linuxboard.engine import TypingSession
-st = PersonalStore()
-st.close()
 home = tempfile.mkdtemp(prefix="linuxboard-health-")
 try:
     os.environ["LINUXBOARD_HOME"] = home
@@ -428,56 +442,107 @@ def _write_journal(prefix: Path, data: dict) -> Path:
 
 def _read_journal(prefix: Path) -> dict | None:
     path = prefix / ".linuxboard-update-journal.json"
-    if not path.is_file():
+    if not path.exists() and not path.is_symlink():
         return None
+    if path.is_symlink():
+        raise UpdateError("The interrupted update journal is an unsafe link")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except Exception:
-        return None
+        if not isinstance(data, dict):
+            raise ValueError("expected an object")
+        return data
+    except (OSError, ValueError) as error:
+        raise UpdateError("The interrupted update journal is unreadable; recovery data was preserved") from error
+
+
+@contextmanager
+def _update_lock(prefix: Path):
+    prefix.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(prefix / ".linuxboard-update.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise UpdateError("Another LinuxBoard update is already running") from error
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _journal_directory(prefix: Path, value, expected_name_prefix: str) -> Path:
+    if not isinstance(value, str) or not value:
+        raise UpdateError("Interrupted update journal has an invalid directory")
+    directory = Path(value)
+    if (not directory.is_absolute() or directory.parent.resolve() != prefix.resolve()
+            or not directory.name.startswith(expected_name_prefix) or directory.is_symlink()
+            or (directory.exists() and not directory.is_dir())):
+        raise UpdateError("Interrupted update journal references an unsafe directory")
+    return directory
+
+
+def _validated_runtime_backup(backup: Path, runtime_backup) -> dict:
+    if not isinstance(runtime_backup, dict):
+        raise UpdateError("Interrupted update journal has invalid runtime backups")
+    validated = {}
+    for key, filename in (("db", "personal.db"), ("settings", "settings.json")):
+        value = runtime_backup.get(key)
+        if value is None:
+            continue
+        expected = backup / "runtime" / filename
+        if (not isinstance(value, str) or Path(value) != expected or expected.is_symlink()
+                or expected.parent.is_symlink() or not expected.is_file()):
+            raise UpdateError("Interrupted update journal references an unsafe runtime backup")
+        validated[key] = str(expected)
+    return validated
+
+
+def _recover_interrupted_update_locked(root: Path, prefix: Path) -> dict:
+    journal = _read_journal(prefix)
+    if journal is None:
+        return {"recovered": False}
+    if (journal.get("root") != str(root) or journal.get("prefix") != str(prefix)
+            or journal.get("phase") not in _ALLOWED_PHASES):
+        raise UpdateError("Interrupted update journal does not match the current installation")
+    backup = _journal_directory(prefix, journal.get("backup"), ".linuxboard-backup-")
+    staging = _journal_directory(prefix, journal.get("staging"), ".linuxboard-update-")
+    if not backup.is_dir():
+        raise UpdateError("Interrupted update backup is missing; recovery journal was preserved")
+    runtime_backup = _validated_runtime_backup(backup, journal.get("runtime_backup", {}))
+    for name in (*_program_entries(), "bin-linuxboard", "linuxboard.xml"):
+        if (backup / name).is_symlink():
+            raise UpdateError("Interrupted update backup contains an unsafe link")
+    try:
+        for name in _program_entries():
+            destination = root / name
+            saved_entry = backup / name
+            if saved_entry.exists():
+                if destination.is_symlink() or destination.is_file():
+                    destination.unlink()
+                elif destination.is_dir():
+                    shutil.rmtree(destination)
+                shutil.move(str(saved_entry), str(destination))
+        saved_launcher = backup / "bin-linuxboard"
+        if saved_launcher.is_file():
+            _atomic_write(prefix / "bin" / "linuxboard", saved_launcher.read_text(encoding="utf-8"), 0o755)
+        saved_component = backup / "linuxboard.xml"
+        if saved_component.is_file():
+            _atomic_write(prefix / "share" / "ibus" / "component" / "linuxboard.xml",
+                          saved_component.read_text(encoding="utf-8"), 0o644)
+        if not journal.get("runtime_untouched", False):
+            _restore_runtime_state(runtime_backup)
+    except (OSError, sqlite3.Error) as error:
+        raise UpdateError(f"Interrupted update recovery failed; backup was preserved: {error}") from error
+    (prefix / ".linuxboard-update-journal.json").unlink()
+    shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(backup, ignore_errors=True)
+    return {"recovered": True, "old_version": journal.get("old_version"), "new_version": journal.get("new_version")}
 
 
 def recover_interrupted_update(root: Path | None = None) -> dict:
-    root = root or _install_root()
-    prefix = _prefix_for(root)
-    journal = _read_journal(prefix)
-    if not journal:
-        return {"recovered": False}
-    backup = Path(str(journal.get("backup") or ""))
-    staging = Path(str(journal.get("staging") or ""))
-    restored = False
-    try:
-        if backup.is_dir():
-            for name in _program_entries():
-                dst = root / name
-                src = backup / name
-                if src.exists():
-                    if dst.exists():
-                        if dst.is_dir():
-                            shutil.rmtree(dst, ignore_errors=True)
-                        else:
-                            dst.unlink(missing_ok=True)
-                    shutil.move(str(src), str(dst))
-            b_bin = backup / "bin-linuxboard"
-            if b_bin.is_file():
-                _atomic_write(prefix / "bin" / "linuxboard", b_bin.read_text(encoding="utf-8"), 0o755)
-            b_comp = backup / "linuxboard.xml"
-            if b_comp.is_file():
-                _atomic_write(prefix / "share" / "ibus" / "component" / "linuxboard.xml",
-                              b_comp.read_text(encoding="utf-8"), 0o644)
-            restored = True
-        if journal.get("runtime_backup"):
-            _restore_runtime_state(journal["runtime_backup"])
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-        shutil.rmtree(backup, ignore_errors=True)
-        journal_path = prefix / ".linuxboard-update-journal.json"
-        try:
-            journal_path.unlink()
-        except OSError:
-            pass
-    return {"recovered": restored, "old_version": journal.get("old_version"),
-            "new_version": journal.get("new_version")}
+    root = Path(root).resolve() if root else _install_root()
+    prefix = _prefix_for(root).resolve()
+    with _update_lock(prefix):
+        return _recover_interrupted_update_locked(root, prefix)
 
 
 def _restart_ibus() -> None:
@@ -494,9 +559,15 @@ def download_and_install(release: dict, root: str | Path | None = None,
     root = Path(root).resolve() if root else _install_root()
     if (root / ".git").exists() and not os.environ.get("LINUXBOARD_UPDATE_ROOT"):
         raise UpdateError("This is a development checkout. Install LinuxBoard first, then use its updater.")
-    prefix = _prefix_for(root)
-    if not (root / "linuxboard").is_dir():
-        raise UpdateError(f"LinuxBoard is not installed at {root}")
+    prefix = _prefix_for(root).resolve()
+    with _update_lock(prefix):
+        _recover_interrupted_update_locked(root, prefix)
+        if not (root / "linuxboard").is_dir():
+            raise UpdateError(f"LinuxBoard is not installed at {root}")
+        return _download_and_install_locked(release, root, prefix, feed_url, progress, restart)
+
+
+def _download_and_install_locked(release: dict, root: Path, prefix: Path, feed_url, progress, restart: bool) -> dict:
     latest = str(release.get("latest") or "")
     parse_version(latest)
     local_ok = bool(feed_url) or bool(os.environ.get("LINUXBOARD_UPDATE_FEED_URL"))
@@ -514,12 +585,9 @@ def download_and_install(release: dict, root: str | Path | None = None,
             except Exception:
                 pass
 
-    recover_interrupted_update(root)
-    prefix.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".linuxboard-update-", dir=str(prefix)))
-    backup = prefix / f".linuxboard-backup-{int(time.time())}"
+    backup = prefix / (".linuxboard-backup-" + staging.name.removeprefix(".linuxboard-update-"))
     runtime_backup = {}
-    swapped = False
     journal = None
     try:
         emit("download", 0.05, "Downloading update…")
@@ -555,7 +623,7 @@ def download_and_install(release: dict, root: str | Path | None = None,
         journal = {
             "root": str(root), "prefix": str(prefix), "staging": str(staging),
             "backup": str(backup), "old_version": old_version, "new_version": latest,
-            "runtime_backup": {}, "phase": "backup",
+            "runtime_backup": {}, "runtime_untouched": True, "phase": "backup",
         }
         _write_journal(prefix, journal)
         bin_path = prefix / "bin" / "linuxboard"
@@ -579,14 +647,13 @@ def download_and_install(release: dict, root: str | Path | None = None,
                 dst = root / name
                 shutil.move(str(src), str(dst))
         _refresh_launchers(root, prefix)
-        swapped = True
         emit("health", 0.9, "Running post-update health checks…")
         _run_health_check(root, latest)
         emit("done", 1.0, "Update installed and verified.")
         try:
-            shutil.rmtree(backup, ignore_errors=True)
             journal_path = prefix / ".linuxboard-update-journal.json"
             journal_path.unlink(missing_ok=True)
+            shutil.rmtree(backup, ignore_errors=True)
         except Exception:
             pass
         if restart:
@@ -598,39 +665,16 @@ def download_and_install(release: dict, root: str | Path | None = None,
         }
     except Exception as exc:
         rolled_back = False
-        if swapped or backup.is_dir():
+        journal_path = prefix / ".linuxboard-update-journal.json"
+        if journal is not None and journal_path.is_file():
             emit("rollback", 0.92, "Update failed — restoring previous version…")
             try:
-                for name in _program_entries():
-                    src = backup / name
-                    if not src.exists():
-                        continue
-                    dst = root / name
-                    if dst.exists():
-                        if dst.is_dir():
-                            shutil.rmtree(dst, ignore_errors=True)
-                        else:
-                            dst.unlink(missing_ok=True)
-                    shutil.move(str(src), str(dst))
-                if (backup / "bin-linuxboard").is_file():
-                    _atomic_write(prefix / "bin" / "linuxboard",
-                                  (backup / "bin-linuxboard").read_text(encoding="utf-8"), 0o755)
-                if (backup / "linuxboard.xml").is_file():
-                    _atomic_write(prefix / "share" / "ibus" / "component" / "linuxboard.xml",
-                                  (backup / "linuxboard.xml").read_text(encoding="utf-8"), 0o644)
-                if runtime_backup:
-                    _restore_runtime_state(runtime_backup)
-                rolled_back = True
-            except Exception:
+                rolled_back = bool(_recover_interrupted_update_locked(root, prefix).get("recovered"))
+            except UpdateError:
                 rolled_back = False
-        shutil.rmtree(staging, ignore_errors=True)
-        if rolled_back:
+        elif not journal_path.exists():
+            shutil.rmtree(staging, ignore_errors=True)
             shutil.rmtree(backup, ignore_errors=True)
-        if journal:
-            try:
-                (prefix / ".linuxboard-update-journal.json").unlink(missing_ok=True)
-            except OSError:
-                pass
         if isinstance(exc, UpdateError):
             err = UpdateError(str(exc))
         else:

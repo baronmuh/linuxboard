@@ -130,7 +130,7 @@ class LanguageMixin:
     def delete_language(self, lang: str) -> dict:
         counts = {}
         with self.transaction():
-            for table in ("words", "ngrams", "assoc", "corrections", "blocked", "manual_words",
+            for table in ("words", "ngrams", "assoc", "corrections", "correction_rejections", "blocked", "manual_words",
                           "style", "events", "datasets"):
                 counts[table] = self.con.execute(f"DELETE FROM {table} WHERE lang=?", (lang,)).rowcount
             counts["language"] = self.con.execute("DELETE FROM languages WHERE lang=?", (lang,)).rowcount

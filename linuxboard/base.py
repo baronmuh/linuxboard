@@ -78,6 +78,8 @@ class BaseModel:
         self._char: dict[int, dict[str, float]] | None = None
         self._char_prefix: dict[int, dict[str, float]] | None = None
         self._char_total: dict[int, float] = {}
+        self._prefix_cache: dict[tuple[str, int], tuple[tuple[str, float], ...]] = {}
+        self._ngram_context_cache: dict[tuple[int, str, int], tuple[tuple, float]] = {}
         for word, freq, caps, corpus in self.con.execute("SELECT word, freq, caps, corpus FROM words"):
             self.words[word] = (float(freq), float(caps), int(corpus))
             self.total_freq += float(freq)
@@ -202,13 +204,21 @@ class BaseModel:
     def prefix(self, prefix: str, limit: int = 40) -> list[tuple[str, float]]:
         if not prefix:
             return []
+        cache_key = (prefix, limit)
+        cached = self._prefix_cache.get(cache_key)
+        if cached is not None:
+            return list(cached)
         if self._sorted is None:
             self._build_sorted()
         lo = bisect.bisect_left(self._sorted, prefix)
-        hi = bisect.bisect_left(self._sorted, prefix + "\uffff")
+        hi = bisect.bisect_left(self._sorted, prefix + "\U0010ffff")
         out = [(self._sorted[i], self._ranks[i]) for i in range(lo, hi)]
         out.sort(key=lambda x: x[1], reverse=True)
-        return out[:limit]
+        ranked = tuple(out[:limit])
+        if len(self._prefix_cache) >= 512:
+            self._prefix_cache.clear()
+        self._prefix_cache[cache_key] = ranked
+        return list(ranked)
 
     def ngram_counts(self, ord_: int, ctx: str, limit: int = 40) -> list[tuple[str, float]]:
         rows = self.con.execute(
@@ -221,14 +231,20 @@ class BaseModel:
         return float(r[0]) if r else 0.0
 
     def ngram_context(self, ord_: int, ctx: str, limit: int = 48):
+        cache_key = (ord_, ctx, int(limit))
+        cached = self._ngram_context_cache.get(cache_key)
+        if cached is not None:
+            return list(cached[0]), cached[1]
         rows = self.con.execute(
             "SELECT word, count, SUM(count) OVER () AS total FROM ngrams "
             "WHERE ord=? AND ctx=? ORDER BY count DESC LIMIT ?",
             (ord_, ctx, int(limit))).fetchall()
-        if not rows:
-            return [], 0.0
-        total = float(rows[0][2]) if rows[0][2] is not None else 0.0
-        return [(r[0], float(r[1])) for r in rows], total
+        total = float(rows[0][2]) if rows and rows[0][2] is not None else 0.0
+        counts = tuple((row[0], float(row[1])) for row in rows)
+        if len(self._ngram_context_cache) >= 1024:
+            self._ngram_context_cache.clear()
+        self._ngram_context_cache[cache_key] = (counts, total)
+        return list(counts), total
 
     def stats(self) -> dict:
         row = self.con.execute("SELECT COUNT(*) FROM ngrams").fetchone()
@@ -243,6 +259,8 @@ class BaseModel:
         except Exception:
             pass
         self.con = None
+        self._prefix_cache.clear()
+        self._ngram_context_cache.clear()
 
     def __del__(self):
         self.close()

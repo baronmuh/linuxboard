@@ -119,6 +119,17 @@ class Client(Gtk.ApplicationWindow):
                 pass
         return "multiline" if f is self.multiline else "other"
 
+    def _field_bounds(self):
+        bounds = {}
+        for field_name in ("main", "password", "terminal", "number", "multiline"):
+            field = getattr(self, field_name)
+            success, rectangle = field.compute_bounds(self)
+            if success and rectangle.get_width() > 0 and rectangle.get_height() > 0:
+                scale = self.get_scale_factor()
+                bounds[field_name] = [round(rectangle.get_x() * scale), round(rectangle.get_y() * scale),
+                                      round(rectangle.get_width() * scale), round(rectangle.get_height() * scale)]
+        return bounds
+
     def dump(self):
         buf = self.multiline.get_buffer()
         text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
@@ -132,6 +143,7 @@ class Client(Gtk.ApplicationWindow):
             "multiline": text,
             "focus": self.get_focus() and self.get_focus().get_name(),
             "focus_widget": self._focused_widget_name(),
+            "field_bounds": self._field_bounds(),
             "main_focus": bool(self.main.get_first_child() and self.main.get_first_child().has_focus()),
             "password_focus": bool(self.password.get_first_child() and self.password.get_first_child().has_focus()),
         }

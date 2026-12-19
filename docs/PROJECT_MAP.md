@@ -6,10 +6,10 @@ Use this table to load only the files needed for a task.
 |---|---|---|---|
 | Settings load/validate/atomic write, legacy migration | `config.py`, `paths.py`, `migration.py`, `hotkeys.py` | `tests/test_support.py` (`ConfigTests`, `HotkeyTests`) | `SPEC.md` §6, `CONTRACTS.md` §1 |
 | Base model loading / optional empty base | `base.py`, `tokenizer.py`, `paths.py` | `tests/test_engine.py` (`LanguageTests`), `tests/test_support.py` (`StatisticalBaseModelTests`) | `SPEC.md` §2/4, `CONTRACTS.md` §4 |
-| Personal store, ledger, exact rollback, transfer | `store.py` facade, `storage/{core,queries,ledger,languages,datasets,common}.py`, `paths.py`, `tokenizer.py` | `tests/test_engine.py` (`ForgetAndImportTests`, `LearningPrivacyTests`), `tests/test_support.py` | `SPEC.md` §3, `CONTRACTS.md` §2 |
-| Unicode tokenizer / grapheme / modes | `tokenizer.py` | `tests/test_support.py` (`UniversalLanguageTests`), `audit/scripts/capture_baseline_snapshot.py` | `SPEC.md` §4, `CONTRACTS.md` §3 |
+| Personal store, ledger, exact rollback, transfer | `store.py` facade, `storage/{core,queries,ledger,languages,datasets,lexicon,common}.py`, `paths.py`, `tokenizer.py` | `tests/test_engine.py` (`ForgetAndImportTests`, `LearningPrivacyTests`), `tests/test_support.py`, `tests/test_cache_consistency.py` | `SPEC.md` §3, `CONTRACTS.md` §2 |
+| Unicode tokenizer / grapheme / modes | `tokenizer.py` | `tests/test_support.py` (`UniversalLanguageTests`), `tests/contract_snapshot_helpers.py` | `SPEC.md` §4, `CONTRACTS.md` §3 |
 | Rejected autocorrection feedback | `engine.py`, `model/correction.py`, `storage/{queries,ledger,common,datasets}.py` | `tests/test_engine.py` (`RejectedCorrectionTests`) | `SPEC.md` §2/3, `CONTRACTS.md` §2/6, `DECISIONS.md` ADR-010 |
-| Prediction / completion / next word / correction | `prediction.py` facade, `model/{core,language,statistics,completion,correction,common}.py`, `base.py`, `store.py`, `tokenizer.py` | `tests/test_engine.py` (`CompletionAndSpaceTests`, `AutocorrectTests`, `LanguageTests`) | `SPEC.md` §2, `CONTRACTS.md` §5 |
+| Prediction / completion / next word / correction | `prediction.py` facade, `model/{core,language,statistics,completion,correction,common}.py`, `base.py`, `store.py`, `tokenizer.py` | `tests/test_engine.py` (`CompletionAndSpaceTests`, `AutocorrectTests`, `LanguageTests`), `tests/test_cache_consistency.py`, `tests/test_lexicon.py` | `SPEC.md` §2, `CONTRACTS.md` §5 |
 | Typing state machine / keyboard behavior | `engine.py`, `prediction.py`, `store.py`, `tokenizer.py` | `tests/test_engine.py` (all classes), `tests/test_ibus_adapter.py` | `SPEC.md` §2, `CONTRACTS.md` §6 |
 | IBus adapter / key routing / preedit / panel | `ibus_engine.py`, `engine.py`, `panel.py`, `config.py`, `apps.py` | `tests/test_ibus_adapter.py`, `tests/e2e/panel_functional.py`, `tests/e2e/run_e2e.py` | `SPEC.md` §2/6, `CONTRACTS.md` §10 |
 | `.txt` import / streaming / cancellation / profile | `importer.py`, `store.py`, `tokenizer.py` | `tests/test_engine.py` (`ForgetAndImportTests`), `tests/test_support.py` (`ImportSafetyTests`), `tests/bench_import.py` | `SPEC.md` §4, `CONTRACTS.md` §7 |
@@ -20,10 +20,10 @@ Use this table to load only the files needed for a task.
 | System tray / autostart | `tray.py`, `cli.py`, `config.py`, `paths.py` | `tests/e2e/tray_functional.py`, `tests/test_support.py` | `CONTRACTS.md` §8/10 |
 | App exclusion / native OS interfaces / X11 focus | `apps.py`, `ibus_engine.py`, `config.py`, `ui/gui/applications.py` | `tests/test_support.py` (`ExclusionRuleTests`), `tests/e2e/apps_functional.py` | `SPEC.md` §2/6 |
 | Extension points / panel look | `panel.py`, `gui.py`, `config.py`, `ibus_engine.py` | `tests/e2e/panel_functional.py`, `tests/e2e/gui_functional.py` | `SPEC.md` §6, `CONTRACTS.md` §10 |
-| Evaluation/experiments | `audit/scripts/*`, `tests/bench_import.py`, `audit/data/*` | script outputs in `audit/evidence/*` | `RESEARCH.md`, `UNIVERSAL_REPORT.md` |
+| Import performance benchmark | `tests/bench_import.py` | `tests/bench_import.py` | `STATUS.md` |
 | GitHub updater (GUI/CLI) | `update.py`, `ui/gui/update.py`, `cli.py`, `scripts/build_release.py`, `__init__.py` | `tests/test_update.py`, `tests/e2e/gui_functional.py` | `SPEC.md` §6, `CONTRACTS.md` §8/10, `DECISIONS.md` ADR-013 |
 | Install / migration / uninstall | `scripts/install.sh`, `scripts/uninstall.sh`, `migration.py`, `paths.py`, `autostart.py` | `tests/test_migration.py`, `tests/test_update.py` | `SPEC.md` §6, `CONTRACTS.md` §1/11, `DECISIONS.md` ADR-012 |
-| Baseline / differential verification | `audit/scripts/capture_baseline_snapshot.py`, `audit/evidence/linuxboard/contracts/*` | `tests/test_contracts.py` | `STATUS.md` |
+| Baseline / differential verification | `tests/contract_snapshot_helpers.py`, `tests/fixtures/contracts/*` | `tests/test_contracts.py` | `STATUS.md` |
 
 ## Entry points
 

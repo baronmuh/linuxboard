@@ -5,6 +5,8 @@ from .queries import QueryMixin
 from .ledger import LedgerMixin
 from .languages import LanguageMixin
 from .datasets import DatasetMixin
+from .lexicon import _SingleEditLexicon
+from .spelling import _PersonalSpellingModel
 
 
 class PersonalStore(QueryMixin, LedgerMixin, LanguageMixin, DatasetMixin):
@@ -21,6 +23,12 @@ class PersonalStore(QueryMixin, LedgerMixin, LanguageMixin, DatasetMixin):
         self._blocked_cache: dict[str, set[str]] = {}
         self._manual_cache: dict[str, set[str]] = {}
         self._cache_rev = -1
+        self._lexicon_cache: dict[str, _SingleEditLexicon] = {}
+        self._spelling_cache: dict[str, _PersonalSpellingModel] = {}
+        self._lexicon_data_version = -1
+        self._unigram_totals_cache: dict[str, tuple[int, int]] = {}
+        self._unigram_totals_revision = (-1, -1)
+        self._mutation_revision = 0
         self.session_id = random.randint(1, 2**31 - 1)
 
 
@@ -82,6 +90,9 @@ class PersonalStore(QueryMixin, LedgerMixin, LanguageMixin, DatasetMixin):
 
 
     def close(self) -> None:
+        self._unigram_totals_cache.clear()
+        self._lexicon_cache.clear()
+        self._spelling_cache.clear()
         try:
             self.con.close()
         except Exception:
@@ -93,7 +104,77 @@ class PersonalStore(QueryMixin, LedgerMixin, LanguageMixin, DatasetMixin):
         return int(row[0]) if row else 0
 
 
+    def _refresh_lexical_caches(self) -> None:
+        data_version = self.data_version()
+        if data_version != self._lexicon_data_version:
+            self._lexicon_cache.clear()
+            self._spelling_cache.clear()
+            self._lexicon_data_version = data_version
+
+
+    def _personal_lexicon(self, lang: str) -> _SingleEditLexicon:
+        self._refresh_lexical_caches()
+        lexicon = self._lexicon_cache.get(lang)
+        if lexicon is None or self._in_tx:
+            learned_words = self.con.execute(
+                "SELECT word FROM words WHERE lang=? AND import_count+learn_count>0 "
+                "UNION SELECT word FROM manual_words WHERE lang=?", (lang, lang))
+            lexicon = _SingleEditLexicon(row[0] for row in learned_words)
+            if not self._in_tx:
+                self._lexicon_cache[lang] = lexicon
+        return lexicon
+
+
+    def _personal_spelling_model(self, lang: str) -> _PersonalSpellingModel:
+        self._refresh_lexical_caches()
+        model = self._spelling_cache.get(lang)
+        if model is None or self._in_tx:
+            word_counts = self.con.execute(
+                "SELECT word, import_count+learn_count FROM words "
+                "WHERE lang=? AND import_count+learn_count>0", (lang,))
+            model = _PersonalSpellingModel(word_counts)
+            if not self._in_tx:
+                self._spelling_cache[lang] = model
+        return model
+
+
+    def _update_lexical_models(self, lang: str, word_deltas: dict[str, int]) -> None:
+        if not word_deltas:
+            return
+        if self._in_tx or any(delta < 0 for delta in word_deltas.values()):
+            self._lexicon_cache.pop(lang, None)
+            self._spelling_cache.pop(lang, None)
+            return
+        lexicon = self._lexicon_cache.get(lang)
+        if lexicon is not None:
+            lexicon.add_words(word for word, delta in word_deltas.items() if delta > 0)
+        model = self._spelling_cache.get(lang)
+        if model is not None:
+            model.observe(word_deltas.items())
+
+
+    def _update_unigram_totals(self, lang: str, source: str, word_deltas: dict[str, int],
+                               previous_total_changes: int) -> None:
+        if self._in_tx or previous_total_changes != self._unigram_totals_revision[0]:
+            self._unigram_totals_cache.clear()
+            return
+        totals = self._unigram_totals_cache.get(lang)
+        if totals is not None:
+            imported_count, learned_count = totals
+            delta = sum(word_deltas.values())
+            if source == "import":
+                imported_count += delta
+            else:
+                learned_count += delta
+            self._unigram_totals_cache[lang] = (imported_count, learned_count)
+        self._unigram_totals_revision = (self.con.total_changes, self._unigram_totals_revision[1])
+
+
     def invalidate_caches(self) -> None:
+        self._mutation_revision += 1
+        self._unigram_totals_cache.clear()
+        self._lexicon_cache.clear()
+        self._spelling_cache.clear()
         self._blocked_cache.clear()
         self._manual_cache.clear()
         self._cache_rev = self.data_version()

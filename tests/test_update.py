@@ -41,10 +41,16 @@ def _load_builder():
 class _Feed:
     def __init__(self):
         self.routes: dict[str, bytes] = {}
+        self.redirects: dict[str, str] = {}
         feed = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path in feed.redirects:
+                    self.send_response(302)
+                    self.send_header("Location", feed.redirects[self.path])
+                    self.end_headers()
+                    return
                 data = feed.routes.get(self.path)
                 if data is None:
                     self.send_response(404)
@@ -226,6 +232,30 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.prefix / ".linuxboard-update-journal.json").exists())
         self.assertEqual(list(self.prefix.glob(".linuxboard-backup-*")), [])
 
+    def test_failed_update_does_not_discard_learning_after_runtime_backup(self):
+        self._add_personal_word("existing")
+        self.feed.publish(NEXT, self.tmp / "dist")
+        url = self.feed.base + "/releases/latest"
+        info = update.check_for_update(feed_url=url)
+        health_checks = 0
+
+        def fail_after_installation(root, expected_version):
+            nonlocal health_checks
+            health_checks += 1
+            if health_checks == 2:
+                self._add_personal_word("writtenwhileupdating")
+                raise update.UpdateError("simulated failure")
+
+        with mock.patch.object(update, "_run_health_check", side_effect=fail_after_installation):
+            with self.assertRaisesRegex(update.UpdateError, "previous version restored"):
+                update.download_and_install(info, root=self.root, feed_url=url, restart=False)
+        store = PersonalStore()
+        try:
+            self.assertIn("existing", store.manual_words("en"))
+            self.assertIn("writtenwhileupdating", store.manual_words("en"))
+        finally:
+            store.close()
+
     def test_unsafe_archive_is_rejected_without_touching_install(self):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tf:
@@ -267,6 +297,54 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(journal.exists())
         self.assertFalse(staging.exists())
         self.assertFalse(backup.exists())
+
+    def test_download_redirect_is_validated_before_following_it(self):
+        self.feed.redirects["/trusted-redirect"] = self.feed.base + "/payload"
+        self.feed.routes["/payload"] = b"expected"
+        self.assertEqual(update._http_get(self.feed.base + "/trusted-redirect", allowed_local=True), b"expected")
+        self.feed.redirects["/unsafe-redirect"] = "http://127.0.0.2:1/payload"
+        with self.assertRaisesRegex(update.UpdateError, "untrusted URL"):
+            update._http_get(self.feed.base + "/unsafe-redirect", allowed_local=True)
+
+    def test_incomplete_update_journal_cannot_delete_unrelated_directories(self):
+        journal = self.prefix / ".linuxboard-update-journal.json"
+        original_version = (self.root / "linuxboard" / "__init__.py").read_text()
+        unrelated_directory = self.tmp / "unrelated"
+        unrelated_directory.mkdir()
+        sentinel = unrelated_directory / "keep.txt"
+        sentinel.write_text("preserve me")
+        journal.write_text(json.dumps({"root": str(self.root), "prefix": str(self.prefix), "phase": "install"}))
+        with self.assertRaisesRegex(update.UpdateError, "invalid directory"):
+            update.recover_interrupted_update(self.root)
+        journal.write_text(json.dumps({"root": str(self.root), "prefix": str(self.prefix), "phase": "install",
+                                       "staging": str(unrelated_directory), "backup": str(unrelated_directory)}))
+        with self.assertRaisesRegex(update.UpdateError, "unsafe directory"):
+            update.recover_interrupted_update(self.root)
+        self.assertEqual(sentinel.read_text(), "preserve me")
+        self.assertEqual((self.root / "linuxboard" / "__init__.py").read_text(), original_version)
+        self.assertTrue(journal.exists())
+
+    def test_failed_recovery_preserves_the_backup_for_retry(self):
+        backup = self.prefix / ".linuxboard-backup-retry"
+        backup.mkdir()
+        shutil.move(str(self.root / "linuxboard"), str(backup / "linuxboard"))
+        staging = self.prefix / ".linuxboard-update-retry"
+        staging.mkdir()
+        journal = self.prefix / ".linuxboard-update-journal.json"
+        journal.write_text(json.dumps({"root": str(self.root), "prefix": str(self.prefix), "phase": "install",
+                                       "staging": str(staging), "backup": str(backup)}))
+        with mock.patch.object(update.shutil, "move", side_effect=OSError("simulated recovery failure")):
+            with self.assertRaisesRegex(update.UpdateError, "backup was preserved"):
+                update.recover_interrupted_update(self.root)
+        self.assertTrue(journal.exists())
+        self.assertTrue((backup / "linuxboard" / "__init__.py").is_file())
+        self.assertTrue(update.recover_interrupted_update(self.root)["recovered"])
+        self.assertFalse(journal.exists())
+
+    def test_update_lock_prevents_concurrent_recovery_or_installation(self):
+        with update._update_lock(self.prefix):
+            with self.assertRaisesRegex(update.UpdateError, "already running"):
+                update.recover_interrupted_update(self.root)
 
     def test_version_comparison_and_invalid_versions(self):
         self.assertTrue(update.parse_version("v1.2.3") > update.parse_version("1.2.2"))

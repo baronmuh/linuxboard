@@ -95,6 +95,21 @@ class DatasetPromptTests(unittest.TestCase):
                        "no keyword stuffing, no word lists", "45% everyday conversation"):
             self.assertIn(phrase, p)
 
+    def test_prompt_respects_deselected_categories_and_exact_remaining_batch_size(self):
+        generated_prompt = build_prompt("en", 5700, include_conversations=False,
+                                        include_professional=False, batch_words=2500)
+        self.assertIn("3 coherent batches", generated_prompt)
+        self.assertIn("about 700 words in the final batch", generated_prompt)
+        self.assertIn("Exclude these deselected categories from the planning budget: conversation and message exchanges, work and specialist terminology", generated_prompt)
+        self.assertNotIn("45% everyday conversation", generated_prompt)
+
+    def test_prompt_teaches_import_boundaries_and_clean_orthographic_evidence(self):
+        generated_prompt = build_prompt("fr", 500)
+        for phrase in ("restarts its context at newlines and sentence-ending punctuation",
+                       "Do not hard-wrap a sentence", "Never intentionally insert typo/correction pairs",
+                       "silently check its actual approximate word count", "anonymized examples"):
+            self.assertIn(phrase, generated_prompt)
+
     def test_unknown_language_code_gets_generic_adaptive_prompt(self):
         p = build_prompt("qaa", 5000, name="Testish")
         self.assertIn("Testish (qaa)", p)

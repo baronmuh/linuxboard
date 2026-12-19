@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 import unittest
+from unittest import mock
 
 import gi
 gi.require_version("IBus", "1.0")
@@ -98,6 +99,57 @@ class FakeEngine:
 
     def _ask_surrounding(self):
         return False
+
+
+class EngineLifecycleTests(unittest.TestCase):
+    def test_idle_prewarm_prepares_primary_personal_indexes_for_word_languages(self):
+        engine = FakeEngine()
+        engine._prewarm_source_id = 11
+        engine._settings = {"languages": ["en", "fr"], "primary_language": "fr"}
+        engine.predict = mock.Mock()
+        engine.predict.language_mode.return_value = "word"
+        engine.predict.base.return_value.total_freq = 0
+        engine._store = mock.Mock()
+        self.assertFalse(LinuxBoardEngine._prewarm(engine))
+        engine._store._personal_lexicon.assert_called_once_with("fr")
+        engine._store._personal_spelling_model.assert_called_once_with("fr")
+        self.assertEqual(engine._prewarm_source_id, 0)
+
+    def test_destroy_releases_timers_monitors_subscription_and_models_once(self):
+        engine = FakeEngine()
+        engine._maintenance_source_id = 101
+        engine._prewarm_source_id = 102
+        engine._wm = mock.Mock()
+        engine._signal_connection = mock.Mock()
+        engine._sub = 44
+        engine.panel = mock.Mock()
+        engine.predict = mock.Mock()
+        engine._store = mock.Mock()
+        resources = engine._wm, engine._signal_connection, engine.panel, engine.predict, engine._store
+        engine._consumed_keys.add(7)
+        with mock.patch("linuxboard.ibus_engine.GLib.source_remove") as remove_source:
+            LinuxBoardEngine._close_runtime_resources(engine)
+            LinuxBoardEngine._close_runtime_resources(engine)
+        self.assertEqual(remove_source.call_args_list, [mock.call(101), mock.call(102)])
+        resources[0].cancel.assert_called_once_with()
+        resources[1].signal_unsubscribe.assert_called_once_with(44)
+        for resource in resources[2:]:
+            resource.close.assert_called_once_with()
+        self.assertIsNone(engine.session)
+        self.assertEqual(engine._consumed_keys, set())
+
+
+class DebugPrivacyTests(unittest.TestCase):
+    def test_debug_text_is_redacted_without_explicit_permission_or_learning(self):
+        engine = FakeEngine()
+        engine._debug_text_allowed = lambda: LinuxBoardEngine._debug_text_allowed(engine)
+        engine.session.learning_allowed = True
+        with mock.patch.dict(os.environ, {"LINUXBOARD_DEBUG_TEXT": ""}):
+            self.assertNotIn("sensitive", LinuxBoardEngine._debug_text(engine, "sensitive"))
+        with mock.patch.dict(os.environ, {"LINUXBOARD_DEBUG_TEXT": "1"}):
+            self.assertEqual(LinuxBoardEngine._debug_text(engine, "sample"), repr("sample"))
+            engine.session.learning_allowed = False
+            self.assertNotIn("sensitive", LinuxBoardEngine._debug_text(engine, "sensitive"))
 
 
 class KeyReleaseTrackingTests(unittest.TestCase):

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+from contextlib import suppress
 
 import gi
 gi.require_version("IBus", "1.0")
@@ -77,6 +78,7 @@ class LinuxBoardEngine(IBus.Engine):
             pass
         self.session: TypingSession | None = None
         self._store = None
+        self.predict = None
         self._settings = None
         self._settings_cache = config.SettingsCache()
         self._monitor = FocusedAppMonitor(ttl=0.2)
@@ -87,11 +89,14 @@ class LinuxBoardEngine(IBus.Engine):
         self._last_exclusion_check = 0.0
         self._last_excluded = False
         self._sub = None
+        self._signal_connection = None
         self._wm = None
+        self._maintenance_source_id = 0
+        self._prewarm_source_id = 0
         try:
             self._init_core()
         except Exception as exc:
-            self.session = None
+            self._close_runtime_resources()
             self._log(f"initialisation failed, pass-through enabled: {exc}")
             import traceback
             self._log(traceback.format_exc())
@@ -100,8 +105,11 @@ class LinuxBoardEngine(IBus.Engine):
     def _log(msg: str) -> None:
         if os.environ.get("LINUXBOARD_DEBUG"):
             try:
-                with open(paths.run_dir() / "engine.log", "a", encoding="utf-8") as f:
-                    f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+                log_path = paths.run_dir() / "engine.log"
+                descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(descriptor, "a", encoding="utf-8") as log_file:
+                    os.fchmod(log_file.fileno(), 0o600)
+                    log_file.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
             except Exception:
                 pass
 
@@ -117,9 +125,9 @@ class LinuxBoardEngine(IBus.Engine):
         self._subscribe_signals()
         self._check_exclusion(force=True)
         self._apply_prune_history()
-        GLib.timeout_add_seconds(1800, self._maintenance_tick)
+        self._maintenance_source_id = GLib.timeout_add_seconds(1800, self._maintenance_tick)
         self._refresh_settings()
-        GLib.idle_add(self._prewarm)
+        self._prewarm_source_id = GLib.idle_add(self._prewarm)
 
     def _init_panel(self) -> None:
         mode = self._settings.get("panel", {}).get("mode", "auto") if self._settings else "auto"
@@ -155,6 +163,9 @@ class LinuxBoardEngine(IBus.Engine):
             pass
 
     def _maintenance_tick(self) -> bool:
+        if self.session is None:
+            self._maintenance_source_id = 0
+            return False
         self._apply_prune_history()
         return True
 
@@ -169,10 +180,18 @@ class LinuxBoardEngine(IBus.Engine):
             self._log(f"panel click: {exc}")
 
     def _prewarm(self) -> bool:
+        self._prewarm_source_id = 0
+        if self.session is None:
+            return False
         try:
             for lang in self._settings.get("languages", ["en"]):
                 self.predict.base(lang).prepare()
+            primary_language = self._settings["primary_language"]
             self.predict.sync(self._settings)
+            if self.predict.language_mode(primary_language) == "word":
+                self._store._personal_lexicon(primary_language)
+                if self.predict.base(primary_language).total_freq <= 0:
+                    self._store._personal_spelling_model(primary_language)
         except Exception as exc:
             self._log(f"prewarm failed: {exc}")
         return False
@@ -191,7 +210,8 @@ class LinuxBoardEngine(IBus.Engine):
     def _subscribe_signals(self) -> None:
         try:
             from . import DBUS_NAME, DBUS_PATH
-            self._sub = Gio.DBus.session.signal_subscribe(
+            self._signal_connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self._sub = self._signal_connection.signal_subscribe(
                 None, DBUS_NAME, "StateChanged", DBUS_PATH, None,
                 Gio.DBusSignalFlags.NONE, self._on_daemon_signal)
         except Exception:
@@ -201,6 +221,8 @@ class LinuxBoardEngine(IBus.Engine):
         GLib.idle_add(self._external_reload)
 
     def _external_reload(self) -> bool:
+        if self.session is None:
+            return False
         try:
             self._settings_cache.invalidate()
             self._refresh_settings()
@@ -265,12 +287,21 @@ class LinuxBoardEngine(IBus.Engine):
         except Exception as exc:
             self._log(f"commit_text failed: {exc}")
 
+    def _debug_text_allowed(self) -> bool:
+        return bool(os.environ.get("LINUXBOARD_DEBUG_TEXT") and self.session is not None
+                    and self.session.learning_allowed)
+
+    def _debug_text(self, value: str | None) -> str:
+        return repr(value) if self._debug_text_allowed() else f"<redacted:{len(value or '')}>"
+
     def _apply(self, r: dict) -> bool:
         if os.environ.get("LINUXBOARD_DEBUG"):
-            self._log(f"apply consume={r.get('consume')} commit={r.get('commit')!r} "
+            candidates = r["ui"].get("candidates", [])
+            debug_candidates = [candidate.get("text") for candidate in candidates] if self._debug_text_allowed() else len(candidates)
+            self._log(f"apply consume={r.get('consume')} commit={self._debug_text(r.get('commit'))} "
                       f"delete_before={r.get('delete_before', 0)} "
-                      f"preedit={r['ui'].get('preedit')!r} edit={r['ui'].get('editing_word')!r} "
-                      f"sel={r['ui'].get('selected')} cands={[c.get('text') for c in r['ui'].get('candidates', [])]}")
+                      f"preedit={self._debug_text(r['ui'].get('preedit'))} edit={self._debug_text(r['ui'].get('editing_word'))} "
+                      f"sel={r['ui'].get('selected')} cands={debug_candidates}")
         delete_before = int(r.get("delete_before") or 0)
         if delete_before:
             self.delete_surrounding_text(-delete_before, delete_before)
@@ -291,7 +322,7 @@ class LinuxBoardEngine(IBus.Engine):
             visible = bool(ui.get("preedit_visible")) and bool(preedit)
             suffix_len = int(ui.get("suffix_len", 0))
             if os.environ.get("LINUXBOARD_DEBUG"):
-                self._log(f"render preedit={preedit!r} visible={visible} suffix={suffix_len} candidates={len(ui.get('candidates', []))} lookup={ui.get('lookup_visible')}")
+                self._log(f"render preedit={self._debug_text(preedit)} visible={visible} suffix={suffix_len} candidates={len(ui.get('candidates', []))} lookup={ui.get('lookup_visible')}")
             if visible:
                 text = IBus.Text.new_from_string(preedit)
                 data_len = len(preedit.encode("utf-8"))
@@ -503,7 +534,8 @@ class LinuxBoardEngine(IBus.Engine):
             raw = text.get_text() if text is not None else ""
             commit = self.session.sync_surrounding(raw, int(cursor), int(anchor))
             if os.environ.get("LINUXBOARD_DEBUG"):
-                self._log(f"surrounding {raw!r} cursor={cursor} anchor={anchor} -> commit={commit!r} buffer={self.session.buffer!r}")
+                self._log(f"surrounding length={len(raw)} cursor={cursor} anchor={anchor} "
+                          f"commit={self._debug_text(commit)} buffer={self._debug_text(self.session.buffer)}")
             if commit:
                 self._commit(commit)
             self._render(self.session.ui())
@@ -548,7 +580,7 @@ class LinuxBoardEngine(IBus.Engine):
             self._refresh_gate()
             commit = self.session.focus_out()
             if os.environ.get("LINUXBOARD_DEBUG"):
-                self._log(f"focus_out -> commit={commit!r}")
+                self._log(f"focus_out -> commit={self._debug_text(commit)}")
             if commit:
                 self._commit(commit)
             self._render(self.session.ui())
@@ -567,7 +599,7 @@ class LinuxBoardEngine(IBus.Engine):
             self._refresh_gate()
             commit = self.session.reset()
             if os.environ.get("LINUXBOARD_DEBUG"):
-                self._log(f"reset -> commit={commit!r}")
+                self._log(f"reset -> commit={self._debug_text(commit)}")
             if commit:
                 self._commit(commit)
             self._render(self.session.ui())
@@ -585,6 +617,43 @@ class LinuxBoardEngine(IBus.Engine):
         except Exception:
             pass
         return False
+
+    def _close_runtime_resources(self) -> None:
+        self.session = None
+        for source_id in (self._maintenance_source_id, self._prewarm_source_id):
+            if source_id:
+                with suppress(Exception):
+                    GLib.source_remove(source_id)
+        self._maintenance_source_id = 0
+        self._prewarm_source_id = 0
+        if self._wm is not None:
+            with suppress(Exception):
+                self._wm.cancel()
+            self._wm = None
+        if self._signal_connection is not None and self._sub is not None:
+            with suppress(Exception):
+                self._signal_connection.signal_unsubscribe(self._sub)
+        self._sub = None
+        self._signal_connection = None
+        if self.panel is not None:
+            with suppress(Exception):
+                self.panel.close()
+            self.panel = None
+        if self.predict is not None:
+            with suppress(Exception):
+                self.predict.close()
+            self.predict = None
+        if self._store is not None:
+            with suppress(Exception):
+                self._store.close()
+            self._store = None
+        self._consumed_keys.clear()
+
+    def do_destroy(self):
+        try:
+            self._close_runtime_resources()
+        finally:
+            super().do_destroy()
 
     def do_disable(self):
         if self.session is None:

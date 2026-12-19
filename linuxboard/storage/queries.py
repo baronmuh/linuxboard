@@ -70,17 +70,27 @@ class QueryMixin:
 
 
     def unigram_total(self, lang: str) -> tuple[int, int]:
-        r = self.con.execute(
+        revision = (self.con.total_changes, self.data_version())
+        if revision != self._unigram_totals_revision:
+            self._unigram_totals_cache.clear()
+            self._unigram_totals_revision = revision
+        cached = self._unigram_totals_cache.get(lang)
+        if cached is not None and not self._in_tx:
+            return cached
+        row = self.con.execute(
             "SELECT COALESCE(SUM(import_count),0) AS imp, COALESCE(SUM(learn_count),0) AS lrn "
             "FROM words WHERE lang=?", (lang,)).fetchone()
-        return (int(r["imp"]), int(r["lrn"])) if r else (0, 0)
+        totals = (int(row["imp"]), int(row["lrn"])) if row else (0, 0)
+        if not self._in_tx:
+            self._unigram_totals_cache[lang] = totals
+        return totals
 
 
     def prefix_words(self, lang: str, prefix: str, limit: int = 4000) -> list[tuple[str, int, int, int]]:
-        hi = prefix + "\uffff"
+        hi = prefix + "\U0010ffff"
         rows = self.con.execute(
             "SELECT word, import_count, learn_count, last_used FROM words "
-            "WHERE lang=? AND word>=? AND word<? LIMIT ?",
+            "WHERE lang=? AND word>=? AND word<? ORDER BY (import_count+learn_count) DESC, word LIMIT ?",
             (lang, prefix, hi, limit)).fetchall()
         out = [(r["word"], int(r["import_count"]), int(r["learn_count"]), int(r["last_used"])) for r in rows]
         seen = {r[0] for r in out}
@@ -101,6 +111,25 @@ class QueryMixin:
                     (lang, *chunk)):
                 out[r["word"]] = (int(r["import_count"]), int(r["learn_count"]), int(r["last_used"]))
         return out
+
+
+    def _correction_candidate_statistics(self, lang: str, typed_word: str, candidate_words: Iterable[str]) -> dict[str, tuple]:
+        candidates = list(candidate_words)
+        result = {}
+        for offset in range(0, len(candidates), 400):
+            batch = candidates[offset:offset + 400]
+            placeholders = ",".join("(?)" for _ in batch)
+            rows = self.con.execute(
+                f"WITH candidates(word) AS (VALUES {placeholders}) "
+                "SELECT candidates.word, COALESCE(w.import_count,0), COALESCE(w.learn_count,0), "
+                "COALESCE(w.last_used,0), COALESCE(c.accepted,0), COALESCE(c.rejected,0), COALESCE(r.count,0) "
+                "FROM candidates LEFT JOIN words w ON w.lang=? AND w.word=candidates.word "
+                "LEFT JOIN corrections c ON c.lang=? AND c.wrong=? AND c.right=candidates.word "
+                "LEFT JOIN correction_rejections r ON r.lang=? AND r.wrong=? AND r.right=candidates.word",
+                (*batch, lang, lang, typed_word, lang, typed_word))
+            for row in rows:
+                result[row[0]] = tuple(int(value) for value in row[1:])
+        return result
 
 
     def next_word_counts(self, lang: str, ord_: int, ctx: str, limit: int = 40):

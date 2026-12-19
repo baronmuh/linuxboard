@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import tempfile
+
 from .common import *  # noqa: F401,F403
 
 
@@ -26,75 +28,89 @@ class DatasetMixin:
 
 
     def remove_dataset(self, dataset_id: int, progress: Callable | None = None) -> dict:
-        ds = self.con.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
-        if not ds:
-            raise KeyError(f"dataset {dataset_id} not found")
-        lang = ds["lang"]
         with self.transaction():
-            removed_events = self.con.execute(
-                "SELECT COUNT(*) FROM events WHERE dataset_id=?", (dataset_id,)).fetchone()[0]
-            self.con.execute("DELETE FROM events WHERE dataset_id=?", (dataset_id,))
+            dataset = self.con.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+            if dataset is None:
+                raise KeyError(f"dataset {dataset_id} not found")
+            result = self._reverse_events_locked(["dataset_id=?"], [dataset_id], progress=progress)
             self.con.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
-            self.con.execute("DELETE FROM words WHERE lang=?", (lang,))
-            self.con.execute("DELETE FROM ngrams WHERE lang=?", (lang,))
-            self.con.execute("DELETE FROM assoc WHERE lang=?", (lang,))
-            self.con.execute("DELETE FROM corrections WHERE lang=?", (lang,))
-            self.con.execute("DELETE FROM correction_rejections WHERE lang=?", (lang,))
-            self.con.execute("DELETE FROM style WHERE lang=?", (lang,))
-            rows = self.con.execute(
-                "SELECT ts, lang, source, payload FROM events WHERE lang=? ORDER BY ts ASC, id ASC", (lang,)).fetchall()
-            total = len(rows)
-            for i, ev in enumerate(rows):
-                p = decode_payload(ev["payload"])
-                self._apply_payload(lang, p, ev["source"], int(ev["ts"]))
-                if progress and (i % 25 == 0 or i == total - 1):
-                    progress(i + 1, total)
         self.invalidate_caches()
-        return {"dataset": dataset_id, "lang": lang, "events": int(removed_events),
-                "events_replayed": len(rows)}
+        return {"dataset": dataset_id, "lang": dataset["lang"], "events": result["events"],
+                "events_replayed": 0}
+
+
+    def _same_model_file(self, path: Path) -> bool:
+        if path.resolve() == self.path.resolve():
+            return True
+        return path.exists() and self.path.exists() and path.samefile(self.path)
 
 
     def export_to(self, dest: str | Path) -> None:
-        dest = Path(dest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".tmp")
-        if tmp.exists():
-            tmp.unlink()
-        target = sqlite3.connect(str(tmp))
+        destination = Path(dest)
+        if self._same_model_file(destination):
+            raise ValueError("cannot export the personal model into itself")
+        if self._in_tx:
+            raise ValueError("cannot export during a learning transaction")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(prefix=".linuxboard-export-", suffix=".db",
+                                                        dir=destination.parent)
+        os.close(descriptor)
+        temporary_path = Path(temporary_name)
         try:
-            self.con.backup(target)
-            target.commit()
+            target = sqlite3.connect(str(temporary_path))
+            try:
+                self.con.backup(target)
+            finally:
+                target.close()
+            temporary_path.replace(destination)
         finally:
-            target.close()
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        tmp.replace(dest)
-        try:
-            os.chmod(dest, 0o600)
-        except OSError:
-            pass
+            temporary_path.unlink(missing_ok=True)
+
+
+    @staticmethod
+    def _model_table_columns(connection) -> dict[str, set[str]]:
+        table_names = [row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        return {name: {row[1] for row in connection.execute("SELECT * FROM pragma_table_info(?)", (name,))}
+                for name in table_names}
 
 
     def import_from(self, source: str | Path) -> dict:
-        source = Path(source)
-        if not source.exists():
-            raise FileNotFoundError(source)
-        try:
-            if source.resolve() == self.path.resolve():
-                raise ValueError("cannot import the personal model into itself")
-        except OSError:
-            pass
-        src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
-        try:
-            tables = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"words", "ngrams", "events"} <= tables:
-                raise ValueError("not a LinuxBoard personal model")
-            src.backup(self.con)
-        finally:
-            src.close()
-        self._init_schema()
+        source_path = Path(source)
+        if not source_path.is_file():
+            raise FileNotFoundError(source_path)
+        if self._same_model_file(source_path):
+            raise ValueError("cannot import the personal model into itself")
+        if self._in_tx:
+            raise ValueError("cannot import during a learning transaction")
+        from .core import PersonalStore
+        with tempfile.TemporaryDirectory(prefix=".linuxboard-import-", dir=self.path.parent) as directory:
+            staged_store = PersonalStore(Path(directory) / "personal.db")
+            try:
+                required_columns = self._model_table_columns(staged_store.con)
+                source_connection = sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True)
+                try:
+                    source_tables = self._model_table_columns(source_connection)
+                    if not {"words", "ngrams", "events"} <= source_tables.keys():
+                        raise ValueError("not a LinuxBoard personal model")
+                    if source_connection.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").fetchone():
+                        raise ValueError("unsupported personal model database objects")
+                    if source_connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                        raise ValueError("corrupted LinuxBoard personal model")
+                    source_connection.backup(staged_store.con)
+                finally:
+                    source_connection.close()
+                staged_store._init_schema()
+                version = staged_store.con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                if int(version[0]) != SCHEMA_VERSION:
+                    raise ValueError("unsupported personal model schema version")
+                staged_columns = self._model_table_columns(staged_store.con)
+                if any(not columns <= staged_columns.get(table, set()) for table, columns in required_columns.items()):
+                    raise ValueError("incomplete LinuxBoard personal model schema")
+                summary = staged_store.summary()
+                staged_store.con.backup(self.con)
+            finally:
+                staged_store.close()
         self.invalidate_caches()
-        return self.summary()
-
+        self._secure_files()
+        return summary

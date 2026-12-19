@@ -95,6 +95,7 @@ def main() -> int:
         "QT_IM_MODULE": "ibus",
         "XMODIFIERS": "@im=ibus",
         "LINUXBOARD_DEBUG": "1",
+        "LINUXBOARD_DEBUG_TEXT": "1",
         "HOME": os.environ.get("HOME", "/opt/data"),
     })
     if SYSROOT:
@@ -194,6 +195,13 @@ def main() -> int:
             run([XDOTOOL, "mousemove", "--window", wid, str(x), str(y), "click", "1"], timeout=4)
             time.sleep(0.25)
 
+        def click_field(field_name):
+            current_state = wait_state(lambda s: field_name in s.get("field_bounds", {}),
+                                       what=f"{field_name} widget bounds")
+            field_x, field_y, field_width, field_height = current_state["field_bounds"][field_name]
+            click_rel(field_x + field_width // 2, field_y + field_height // 2)
+            wait_state(lambda s: s.get("focus_widget") == field_name, what=f"{field_name} field focus")
+
         def key(k, delay=0.0, pause=0.12):
             run([XDOTOOL, "key", "--delay", str(int(delay)), k], timeout=4)
             time.sleep(pause)
@@ -203,7 +211,7 @@ def main() -> int:
                 key(k, delay=0, pause=pause)
 
         def clear_main():
-            click_rel(250, 45)
+            click_field("main")
             run([XDOTOOL, "key", "--clearmodifiers", "ctrl+a"], timeout=4)
             time.sleep(0.2)
             key("BackSpace", pause=0.35)
@@ -237,7 +245,7 @@ def main() -> int:
             if png_py.exists():
                 run([str(png_py), str(ROOT / "tests/e2e/xwd2png.py"), str(xwd), str(SHOTS / f"{name}.png")], timeout=10)
 
-        click_rel(250, 45)
+        click_field("main")
         time.sleep(0.3)
         check("GTK4 IBus client focused", wait_state(lambda s: s.get("active") is True and s.get("focus") == "GtkText", what="client ready"))
 
@@ -249,8 +257,10 @@ def main() -> int:
         win_info = run([XWININFO, "-id", wid], timeout=2).stdout
         m = re.search(r"Absolute upper-left Y:\s*(-?\d+)", win_info)
         wy = int(m.group(1)) if m else 0
-        check("suggestion bar is positioned above the entry line", py + ph <= wy + 55 and 30 <= ph <= 70,
-              f"bar y={py} h={ph}, entry y={wy + 45}")
+        _entry_x, entry_relative_y, _entry_width, entry_height = s["field_bounds"]["main"]
+        entry_y = wy + entry_relative_y
+        check("suggestion bar is positioned above the entry line", py + ph <= entry_y + entry_height // 2 and 30 <= ph <= 70,
+              f"bar y={py} h={ph}, entry y={entry_y}")
         check("suggestion bar visible on screen", panel_mapped(), f"id={panel_id} geom={pw}x{ph}+{px}+{py}")
         shot("01_inline_completion")
         key("space")
@@ -322,7 +332,7 @@ def main() -> int:
         run([XDOTOOL, "key", "--clearmodifiers", "ctrl+a"], timeout=3); time.sleep(0.15)
         key("BackSpace")
         key("F6", pause=0.4)
-        click_rel(250, 100)
+        click_field("password")
         keys(["s", "e", "c", "r", "e", "t", "space"])
         s = wait_state(lambda s: len(s.get("password", "")) >= 6, what="password typing")
         time.sleep(0.4)
@@ -332,7 +342,7 @@ def main() -> int:
               f"password={s['password']!r}")
         st.close()
         key("F7", pause=0.4)
-        click_rel(250, 140)
+        click_field("terminal")
         keys(["l", "s", "space", "minus", "l", "a"])
         s = wait_state(lambda s: s.get("terminal") == "ls -la", what="terminal typing")
         time.sleep(0.3)
@@ -353,7 +363,7 @@ def main() -> int:
         check("number field: Space is left to the application exactly once",
               s.get("number") == "42.5 " and not panel_mapped(), repr(s.get("number")))
         key("F5", pause=0.4)
-        click_rel(250, 45)
+        click_field("main")
 
         # 6 -------------------------------------------------- global shortcuts + private mode
         def settings():
@@ -399,14 +409,14 @@ def main() -> int:
         clear_main()
         config.update_settings(lambda s: s["exclusions"]["apps"].append("org.linuxboard.e2eclient")
                                if "org.linuxboard.e2eclient" not in s["exclusions"]["apps"] else None)
-        key("F6", pause=0.3); key("F5", pause=0.4); click_rel(250, 45)
+        key("F6", pause=0.3); key("F5", pause=0.4); click_field("main")
         key("End", pause=0.2)
         keys(["a", "b", "c"], pause=0.22)
         s = wait_state(lambda s: s.get("main", "").endswith("abc"), what="excluded app typing")
         check("per-application exclusion (GTK app id) turns assistance off", s["main"].endswith("abc") and s["preedit"] == "" and not panel_mapped(), s["main"])
         config.update_settings(lambda s: s["exclusions"].__setitem__(
             "apps", [a for a in s["exclusions"]["apps"] if a != "org.linuxboard.e2eclient"]))
-        key("F6", pause=0.3); key("F5", pause=0.4); click_rel(250, 45)
+        key("F6", pause=0.3); key("F5", pause=0.4); click_field("main")
         key("End", pause=0.2); key("space", pause=0.35); keys(["d", "e", "v"])
         s = wait_state(lambda s: s.get("preedit") == "development", what="assistance restored")
         check("removing the exclusion restores assistance immediately", s["preedit"] == "development")
@@ -420,6 +430,8 @@ def main() -> int:
         check("Escape outside selection mode leaves the typed word untouched and passes Escape through", s["main"] == "hello" and s["preedit"] == "")
 
         # 8b ------------------------------------------ live settings + privacy transitions
+        key("F9", pause=0.35)
+        wait_state(lambda s: s.get("password") == "", what="password field cleared for privacy transition")
         clear_main()
         keys(["l", "a", "n", "g"])
         wait_state(lambda s: s.get("preedit") == "language", what="composition before settings change")
@@ -443,7 +455,7 @@ def main() -> int:
         # active composition followed by a transition into a password field must
         # be discarded, never committed there or learned
         key("F6", pause=0.45)
-        click_rel(250, 100)
+        click_field("password")
         keys(["s", "e", "c", "r", "e", "t", "space"])
         s = wait_state(lambda s: s.get("password") == "secret ", what="password typing after composition")
         time.sleep(0.3)
@@ -456,10 +468,10 @@ def main() -> int:
         st.close()
         # direct mouse click from an active composition into the password field
         key("F9", pause=0.35)  # client clears all fields
-        click_rel(250, 45)
+        click_field("main")
         keys(["c", "o", "m", "p"])
         wait_state(lambda s: s.get("preedit") == "company", what="composition before direct password click")
-        click_rel(250, 123)
+        click_field("password")
         wait_state(lambda s: s.get("focus_widget") == "password", what="password focus via click")
         time.sleep(0.35)
         s = state()
@@ -467,7 +479,7 @@ def main() -> int:
               s.get("password") == "" and s.get("preedit") == "" and s.get("main") == "",
               f"main={s.get('main')!r} password={s.get('password')!r} preedit={s.get('preedit')!r}")
         key("F9", pause=0.35)
-        click_rel(250, 45)
+        click_field("main")
         keys(["k", "e", "y", "b"])
         wait_state(lambda s: s.get("preedit") == "keyboard", what="composition before disable")
         run([XDOTOOL, "key", "ctrl+alt+g"], timeout=3)

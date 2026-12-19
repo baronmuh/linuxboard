@@ -9,10 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "audit" / "scripts"))
-BASELINE = ROOT / "audit" / "evidence" / "linuxboard" / "contracts"
+sys.path.insert(0, str(ROOT / "tests"))
+BASELINE = ROOT / "tests" / "fixtures" / "contracts"
 
-import capture_baseline_snapshot as snap  # noqa: E402
+import contract_snapshot_helpers as snap  # noqa: E402
 
 _SAVED_ENV = {}
 

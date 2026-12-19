@@ -83,7 +83,7 @@ Next steps:
   4. Optional tray at login: linuxboard autostart
 
 System packages needed on Debian/Ubuntu (install once with your package manager):
-  python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1
+  python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-gtk-3.0 gir1.2-adw-1
   gir1.2-pango-1.0 gir1.2-ibus-1.0 ibus ibus-gtk4 fonts-cantarell
-Fedora: python3-gobject gtk4 libadwaita ibus ibus-gtk4
+Fedora: python3-gobject gtk4 gtk3 libadwaita ibus ibus-gtk4
 EOT

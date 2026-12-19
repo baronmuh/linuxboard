@@ -12,7 +12,7 @@ Entry point for AI-assisted work in this repository. Read only the documents and
 6. Implement the smallest coherent change.
 7. Write self-explanatory code; keep rationale in `docs/DECISIONS.md`, not in comments.
 8. Run the checks listed in `docs/PROJECT_MAP.md` and the non-regression gate in `docs/STATUS.md`.
-9. Compare against `audit/evidence/restructure/baseline/` using `audit/scripts/capture_baseline_snapshot.py`.
+9. Compare public interfaces against the golden fixtures using `tests/test_contracts.py`.
 10. Update only the documentation affected by the change and report concisely: what changed, evidence, remaining risks.
 
 ## Permanent rules
@@ -25,7 +25,7 @@ Entry point for AI-assisted work in this repository. Read only the documents and
 - Do not use comments or docstrings to compensate for unclear code.
 - Do not claim success without objective verification.
 - Do not modify tests to hide regressions; never delete or weaken assertions.
-- Do not edit files under `audit/evidence/` except when producing a new evidence artifact; baseline evidence is immutable.
+- Keep local evaluation logs and generated reports outside the tracked source tree.
 - Prefer deterministic tools/scripts over repeating manual AI reasoning.
 - Keep code, contracts, specs, project map and tests consistent.
 
@@ -35,12 +35,12 @@ Entry point for AI-assisted work in this repository. Read only the documents and
 cd /workspace/linuxboard
 source /workspace/linuxboard_env.sh
 /usr/bin/python3 -m unittest discover -s tests
-/usr/bin/python3 audit/scripts/capture_baseline_snapshot.py --out /tmp/linuxboard-current --compare audit/evidence/linuxboard/contracts
+/usr/bin/python3 -m unittest discover -s tests -p test_contracts.py
 xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/e2e/gui_functional.py
 bash tests/e2e/run_e2e.sh
 ```
 
-Full baseline/campaign commands: `audit/evidence/restructure/baseline/VERIFICATION.md`.
+See `docs/STATUS.md` for the functional verification commands.
 
 ## Escalate to a human
 

@@ -135,11 +135,15 @@ class LedgerMixin:
                      dataset_id: int | None = None, session: int | None = None) -> int:
         ts = int(time.time() if ts is None else ts)
         payload = finalize_payload(payload)
+        previous_total_changes = self.con.total_changes
         with self.transaction():
             self._apply_payload(lang, payload, source, ts)
             cur = self.con.execute(
                 "INSERT INTO events(ts,lang,source,session,dataset_id,payload) VALUES(?,?,?,?,?,?)",
                 (ts, lang, source, session if session is not None else self.session_id, dataset_id, encode_payload(payload)))
+        word_deltas = payload.get("w", {})
+        self._update_lexical_models(lang, word_deltas)
+        self._update_unigram_totals(lang, source, word_deltas, previous_total_changes)
         return cur.lastrowid
 
 
@@ -166,6 +170,20 @@ class LedgerMixin:
         if since_ts > until_ts:
             since_ts, until_ts = until_ts, since_ts
 
+        where = ["ts>=?", "ts<=?"]
+        args: list[Any] = [since_ts, until_ts]
+        if not include_import:
+            where.append("source='typing'")
+        if lang:
+            where.append("lang=?")
+            args.append(lang)
+        with self.transaction():
+            result = self._reverse_events_locked(where, args)
+        self.invalidate_caches()
+        return {**result, "since": since_ts, "until": until_ts, "seconds": max(0, until_ts - since_ts)}
+
+
+    def _reverse_events_locked(self, where: list[str], args: list[Any], progress=None) -> dict:
         ids: list[int] = []
         events_reverted = 0
         deltas_removed = 0
@@ -186,91 +204,87 @@ class LedgerMixin:
         touched_a: set[tuple[str, str, str]] = set()
         touched_s: set[tuple[str, str]] = set()
 
-        with self.transaction():
-            where = ["ts>=?", "ts<=?"]
-            args: list[Any] = [since_ts, until_ts]
-            if not include_import:
-                where.append("source='typing'")
-            if lang:
-                where.append("lang=?")
-                args.append(lang)
-            rows = self.con.execute(
-                "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE "
-                + " AND ".join(where) + " ORDER BY id", args).fetchall()
-            for ev in rows:
-                try:
-                    payload = decode_payload(ev["payload"])
-                except Exception:
-                    continue
-                ids.append(ev["id"])
-                events_reverted += 1
-                l = ev["lang"]
-                if ev["dataset_id"] is not None:
-                    touched_datasets.add(int(ev["dataset_id"]))
-                is_import = ev["source"] == "import"
-                target_w = imp_w if is_import else learn_w
-                target_n = imp_n if is_import else learn_n
-                target_a = imp_a if is_import else learn_a
-                for w, d in payload.get("w", {}).items():
-                    target_w[(l, w)] = target_w.get((l, w), 0) + int(d)
-                    touched_w.add((l, w))
-                    deltas_removed += 1
-                for o, c, x, d in payload.get("n", []):
-                    key = (l, int(o), c, x)
-                    target_n[key] = target_n.get(key, 0) + int(d)
-                    touched_n.add(key)
-                    deltas_removed += 1
-                for a, b, d in payload.get("a", []):
-                    key = (l, a, b)
-                    target_a[key] = target_a.get(key, 0) + int(d)
-                    touched_a.add(key)
-                    deltas_removed += 1
-                for wrong, right, d in payload.get("c", []):
-                    key = (l, wrong, right)
-                    d = int(d)
-                    if d >= 0:
-                        corr_acc[key] = corr_acc.get(key, 0) + d
-                    else:
-                        corr_rej[key] = corr_rej.get(key, 0) - d
-                for wrong, right, d in payload.get("r", []):
-                    key = (l, wrong, right)
-                    delib_rem[key] = delib_rem.get(key, 0) + int(d)
-                for k, d in payload.get("s", {}).items():
-                    key = (l, k)
-                    style_rem[key] = style_rem.get(key, 0) + int(d)
-                    touched_s.add(key)
-                case = payload.get("k")
-                if case:
-                    citems = case.items() if isinstance(case, dict) else (
-                        (row[0], [row[1], row[2]]) for row in case)
-                    for w, pair in citems:
-                        cur = case_removed.setdefault((l, w), [0, 0])
-                        cur[0] += int(pair[0])
-                        cur[1] += int(pair[1])
+        filter_sql = " AND ".join(where)
+        total_events = self.con.execute("SELECT COUNT(*) FROM events WHERE " + filter_sql, args).fetchone()[0]
+        rows = self.con.execute(
+            "SELECT id, ts, lang, source, payload, dataset_id FROM events WHERE " + filter_sql + " ORDER BY id", args)
+        for ev in rows:
+            try:
+                payload = decode_payload(ev["payload"])
+            except Exception as error:
+                raise ValueError(f"Cannot reverse corrupted learning event {ev['id']}") from error
+            ids.append(ev["id"])
+            events_reverted += 1
+            l = ev["lang"]
+            if ev["dataset_id"] is not None:
+                touched_datasets.add(int(ev["dataset_id"]))
+            is_import = ev["source"] == "import"
+            target_w = imp_w if is_import else learn_w
+            target_n = imp_n if is_import else learn_n
+            target_a = imp_a if is_import else learn_a
+            for w, d in payload.get("w", {}).items():
+                target_w[(l, w)] = target_w.get((l, w), 0) + int(d)
+                touched_w.add((l, w))
+                deltas_removed += 1
+            for o, c, x, d in payload.get("n", []):
+                key = (l, int(o), c, x)
+                target_n[key] = target_n.get(key, 0) + int(d)
+                touched_n.add(key)
+                deltas_removed += 1
+            for a, b, d in payload.get("a", []):
+                key = (l, a, b)
+                target_a[key] = target_a.get(key, 0) + int(d)
+                touched_a.add(key)
+                deltas_removed += 1
+            for wrong, right, d in payload.get("c", []):
+                key = (l, wrong, right)
+                d = int(d)
+                if d >= 0:
+                    corr_acc[key] = corr_acc.get(key, 0) + d
+                else:
+                    corr_rej[key] = corr_rej.get(key, 0) - d
+            for wrong, right, d in payload.get("r", []):
+                key = (l, wrong, right)
+                delib_rem[key] = delib_rem.get(key, 0) + int(d)
+            for k, d in payload.get("s", {}).items():
+                key = (l, k)
+                style_rem[key] = style_rem.get(key, 0) + int(d)
+                touched_s.add(key)
+            case = payload.get("k")
+            if case:
+                citems = case.items() if isinstance(case, dict) else (
+                    (row[0], [row[1], row[2]]) for row in case)
+                for w, pair in citems:
+                    cur = case_removed.setdefault((l, w), [0, 0])
+                    cur[0] += int(pair[0])
+                    cur[1] += int(pair[1])
+            if progress and (events_reverted % 25 == 0 or events_reverted == total_events):
+                progress(events_reverted, total_events)
 
-            self._reverse_word_deltas(imp_w, learn_w)
-            self._reverse_case_deltas(case_removed)
-            self._reverse_ngram_deltas(imp_n, learn_n)
-            self._reverse_assoc_deltas(imp_a, learn_a)
-            self._reverse_correction_deltas(corr_acc, corr_rej)
-            self._reverse_correction_rejections(delib_rem)
-            self._reverse_style_deltas(style_rem)
+        self._reverse_case_deltas(case_removed)
+        self._reverse_word_deltas(imp_w, learn_w)
+        if case_removed:
+            self.con.executemany(
+                "DELETE FROM words WHERE lang=? AND word=? AND import_count=0 AND learn_count=0 "
+                "AND corpus_count=0 AND NOT EXISTS (SELECT 1 FROM manual_words m WHERE m.lang=words.lang AND m.word=words.word)",
+                case_removed.keys())
+        self._reverse_ngram_deltas(imp_n, learn_n)
+        self._reverse_assoc_deltas(imp_a, learn_a)
+        self._reverse_correction_deltas(corr_acc, corr_rej)
+        self._reverse_correction_rejections(delib_rem)
+        self._reverse_style_deltas(style_rem)
 
-            for i in range(0, len(ids), 500):
-                chunk = ids[i:i + 500]
-                self.con.executemany("DELETE FROM events WHERE id=?", [(x,) for x in chunk])
-            for did in touched_datasets:
-                left = self.con.execute("SELECT COUNT(*) FROM events WHERE dataset_id=?", (did,)).fetchone()[0]
-                if int(left) == 0:
-                    self.con.execute("DELETE FROM datasets WHERE id=?", (did,))
-            self._refresh_last_used_locked(touched_w, touched_n, touched_a)
-        self.invalidate_caches()
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            self.con.executemany("DELETE FROM events WHERE id=?", [(x,) for x in chunk])
+        for did in touched_datasets:
+            left = self.con.execute("SELECT COUNT(*) FROM events WHERE dataset_id=?", (did,)).fetchone()[0]
+            if int(left) == 0:
+                self.con.execute("DELETE FROM datasets WHERE id=?", (did,))
+        self._refresh_last_used_locked(touched_w, touched_n, touched_a)
         return {
             "events": events_reverted,
             "deltas": deltas_removed,
-            "since": since_ts,
-            "until": until_ts,
-            "seconds": max(0, until_ts - since_ts),
             "words": len(touched_w),
             "ngrams": len(touched_n),
             "associations": len(touched_a),
@@ -295,7 +309,7 @@ class LedgerMixin:
             for chunk in self._chunks(words, 400):
                 q = ",".join("?" * len(chunk))
                 rows = {r["word"]: r for r in self.con.execute(
-                    f"SELECT word, import_count, learn_count FROM words WHERE lang=? AND word IN ({q})",
+                    f"SELECT word, import_count, learn_count, corpus_count FROM words WHERE lang=? AND word IN ({q})",
                     (l, *chunk))}
                 updates, deletes, zero = [], [], []
                 for w in chunk:
@@ -304,7 +318,7 @@ class LedgerMixin:
                         continue
                     ni = max(0, int(r["import_count"]) - imp.get((l, w), 0))
                     nl = max(0, int(r["learn_count"]) - learn.get((l, w), 0))
-                    if ni == 0 and nl == 0 and not self._is_manual(l, w):
+                    if ni == 0 and nl == 0 and not int(r["corpus_count"]) and not self._is_manual(l, w):
                         deletes.append((l, w))
                     elif ni == 0 and nl == 0:
                         zero.append((0, 0, l, w))

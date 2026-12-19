@@ -6,16 +6,63 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .config import normalize_lang_code
 from .store import PersonalStore, finalize_payload
 from .tokenizer import (SENTENCE_END, normalize_text, tokenize, detect_continuous,
-                        graphemes, is_letter, trailing_token_len)
+                        graphemes, is_letter, is_mark, is_cased, CONNECTORS)
 
 CHUNK_BYTES = 64 * 1024
 SENT_SPLIT_RE = re.compile(r"([.!?…؟۔।॥。！？]+|\n+)")
-NGRAM_BATCH_LIMITS = {2: 1024, 3: 512, 4: 384}
-ASSOC_BATCH_LIMIT = 512
+NGRAM_BATCH_LIMITS = {2: 16384, 3: 8192, 4: 6144}
+ASSOC_BATCH_LIMIT = 8192
 _HORIZONTAL_SPACE = set(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
 
+
+
+def _pending_token_length(text: str, mode: str) -> int:
+    if not text:
+        return 0
+    window_length = min(256, len(text))
+
+    def word_unit(unit: str) -> bool:
+        first_character = unit[0]
+        return is_mark(first_character) or (is_letter(first_character)
+               and (mode != "continuous" or is_cased(first_character)))
+
+    while True:
+        units = graphemes(text[-window_length:])
+        last_unit = units[-1]
+        if mode == "continuous" and is_letter(last_unit[0]) and not is_cased(last_unit[0]):
+            if len(last_unit) < window_length or window_length == len(text):
+                return len(last_unit)
+        else:
+            index = len(units) - 1
+            if last_unit[0] in CONNECTORS:
+                index -= 1
+            if index < 0 or not word_unit(units[index]):
+                return 0
+            while index >= 0:
+                if word_unit(units[index]):
+                    index -= 1
+                elif (units[index][0] in CONNECTORS and index > 0 and word_unit(units[index - 1])):
+                    index -= 1
+                else:
+                    break
+            if index >= 0 or window_length == len(text):
+                return sum(len(unit) for unit in units[index + 1:])
+        window_length = min(len(text), window_length * 2)
+
+
+def _split_pending_text(text: str, mode: str) -> tuple[str, str]:
+    pending_length = _pending_token_length(text, mode)
+    if not pending_length:
+        return text, ""
+    pending_text = text[-pending_length:]
+    complete_text = text[:-pending_length]
+    if len(pending_text) > 80:
+        trailing_connector = pending_text[-1] if pending_text[-1] in CONNECTORS else ""
+        pending_text = pending_text[:80].rstrip(CONNECTORS) + trailing_connector
+    return complete_text, pending_text
 
 def _profile_sample(text: str) -> dict[str, int]:
     if text.isascii():
@@ -174,6 +221,25 @@ class _ImportBuilder:
             self._end_sentence(self.pending_gap)
         self.pending_gap = ""
 
+    def _retain_informative_counts(self, items, maximum_entries: int):
+        if len(items) <= maximum_entries:
+            return items
+        context_totals = {}
+        for key, count in items:
+            context = key[-2]
+            context_totals[context] = context_totals.get(context, 0) + count
+        marginal_counts = self.payload["w"]
+        sentence_count = self.payload["s"].get("sentences", 0)
+
+        def evidence_rank(item):
+            key, count = item
+            context, word = key[-2:]
+            marginal_count = sentence_count if word == "</s>" else marginal_counts.get(word, 0)
+            relative_information = count / (context_totals[context] * max(1, marginal_count))
+            return -count, -relative_information, key
+
+        return sorted(items, key=evidence_rank)[:maximum_entries]
+
     def _prune_rare_contexts(self) -> None:
         nd = self.payload["n"]
         if nd:
@@ -183,16 +249,12 @@ class _ImportBuilder:
             kept_n: dict = {}
             for order, items in by_order.items():
                 limit = NGRAM_BATCH_LIMITS.get(order, 384)
-                if len(items) > limit:
-                    items.sort(key=lambda kv: (-kv[1], kv[0]))
-                    items = items[:limit]
-                for key, count in items:
+                for key, count in self._retain_informative_counts(items, limit):
                     kept_n[key] = count
             self.payload["n"] = kept_n
         ad = self.payload["a"]
         if len(ad) > ASSOC_BATCH_LIMIT:
-            items = sorted(ad.items(), key=lambda kv: (-kv[1], kv[0]))[:ASSOC_BATCH_LIMIT]
-            self.payload["a"] = dict(items)
+            self.payload["a"] = dict(self._retain_informative_counts(list(ad.items()), ASSOC_BATCH_LIMIT))
 
     def pop_batch(self) -> tuple[dict, int]:
         self._prune_rare_contexts()
@@ -213,9 +275,10 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(str(path))
-    lang = (lang or "").strip().lower()
-    if not lang or len(lang) > 32 or not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", lang):
-        raise ValueError(f"invalid language code: {lang!r}")
+    raw_language_code = (lang or "").strip().lower()
+    lang = normalize_lang_code(raw_language_code)
+    if not lang or len(lang) > 32:
+        raise ValueError(f"invalid language code: {raw_language_code!r}")
     own_store = store is None
     store = store or PersonalStore()
     store.ensure_language(lang)
@@ -228,7 +291,7 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
         initial_mode = store.language_mode(lang)
     dataset_id = store.create_dataset(name, str(path.resolve()), lang)
     builder = _ImportBuilder(batch_tokens=batch_tokens, mode=initial_mode)
-    ts0 = int(timestamp or time.time())
+    ts0 = int(time.time() if timestamp is None else timestamp)
     try:
         _row = store.con.execute("PRAGMA cache_size").fetchone()
         orig_cache_size = int(_row[0]) if _row else -8000
@@ -252,12 +315,10 @@ def import_text_file(path: str | Path, lang: str, store: PersonalStore | None = 
                 if not raw:
                     break
                 bytes_read += len(raw)
-                text = carry + decoder.decode(raw)
-                carry = ""
-                tail_len = trailing_token_len(text, builder.mode or "word")
-                if tail_len and tail_len < len(text) and tail_len <= 64:
-                    carry = text[-tail_len:]
-                    text = text[:-tail_len]
+                text = normalize_text(carry + decoder.decode(raw))
+                if builder.mode is None and text:
+                    builder.mode = "continuous" if detect_continuous(text) else "word"
+                text, carry = _split_pending_text(text, builder.mode or "word")
                 if text:
                     builder.feed_text(text)
                 if builder.tokens_in_batch >= batch_tokens:

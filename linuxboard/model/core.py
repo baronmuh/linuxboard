@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from .common import *  # noqa: F401,F403
 from .language import LanguageMixin
 from .statistics import StatisticsMixin
@@ -10,7 +12,7 @@ from .correction import CorrectionMixin
 class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, CorrectionMixin):
     def __init__(self, store: PersonalStore, base_dir=None):
         self.store = store
-        self.base_dir = base_dir
+        self.base_dir = Path(base_dir) if base_dir is not None else None
         self.bases: dict[str, BaseModel] = {}
         self._completion_cache: dict[tuple, Any] = {}
         self._next_cache: dict[tuple, Any] = {}
@@ -25,8 +27,8 @@ class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, Correcti
         self._unigram_models: dict[tuple, tuple] = {}
         self._context_models: dict[tuple, tuple] = {}
         self._alphabet_cache: dict[tuple, str] = {}
-        self._personal_spell: dict[str, tuple[Any, Any, Any, Any]] = {}
         self._data_version = -1
+        self._local_store_revision = (-1, -1)
         self._sig = None
         self._last_settings: dict | None = None
         # PRAGMA data_version for every batch; coalesce those invalidations.
@@ -77,7 +79,6 @@ class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, Correcti
         self._unigram_models.clear()
         self._context_models.clear()
         self._alphabet_cache.clear()
-        self._personal_spell.clear()
         for base in self.bases.values():
             try:
                 base.close()
@@ -101,11 +102,13 @@ class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, Correcti
         self._context_models.clear()
         self._alphabet_cache.clear()
         self._cache_version += 1
+        self._local_store_revision = (self.store.con.total_changes, self.store._mutation_revision)
 
 
     def sync(self, settings: dict) -> None:
         sig = self._settings_signature(settings)
-        if sig != self._sig:
+        local_store_revision = (self.store.con.total_changes, self.store._mutation_revision)
+        if sig != self._sig or local_store_revision != self._local_store_revision:
             self.invalidate()
             self._sig = sig
         now = time.monotonic()
@@ -159,13 +162,10 @@ class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, Correcti
                         now: float | None = None) -> float:
         iw = self._import_weight(settings)
         pb = self._personal_boost(settings)
-        score = float(imp) * iw + float(learn) * pb
+        learned_score = float(learn) * pb
         if learn > 0 and last_used:
-            now = _now() if now is None else now
-            half = max(0.5, float(settings.get("advanced", {}).get("recency_half_life_days", 14.0)))
-            age_days = max(0.0, (now - last_used) / 86400.0)
-            score *= 1.0 + RECENCY_BOOST * math.exp(-age_days / half)
-        return score
+            learned_score *= self._recency(last_used, settings, _now() if now is None else now)
+        return float(imp) * iw + learned_score
 
 
     @staticmethod
@@ -174,7 +174,7 @@ class PredictionEngine(LanguageMixin, StatisticsMixin, CompletionMixin, Correcti
             return 1.0
         half = max(0.5, float(settings.get("advanced", {}).get("recency_half_life_days", 14.0)))
         age_days = max(0.0, (now - last_used) / 86400.0)
-        return 1.0 + RECENCY_BOOST * math.exp(-age_days / half)
+        return 1.0 + RECENCY_BOOST * math.exp(-math.log(2.0) * age_days / half)
 
 
     def _depth(self, settings: dict) -> int:

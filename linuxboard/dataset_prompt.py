@@ -91,7 +91,7 @@ def build_prompt(lang: str = "en", target_words: int = 15000,
                  dialect: str = "", batch_words: int = 2500) -> str:
     lang = (lang or "en").strip().lower()
     language = _language_label(lang, name)
-    words = int(target_words)
+    words = max(500, int(target_words))
     kb, tokens = size_details(words)
     batch_words = max(500, int(batch_words or 2500))
     num_batches = max(1, (words + batch_words - 1) // batch_words)
@@ -103,70 +103,75 @@ def build_prompt(lang: str = "en", target_words: int = 15000,
     if include_everyday:
         focus.append("everyday expressions, practical situations and common collocations")
     focus_lines = "\n".join(f"- {item}" for item in focus) or "- natural prose in varied realistic situations"
+    excluded_focus = [category for enabled, category in (
+        (include_conversations, "conversation and message exchanges"),
+        (include_professional, "work and specialist terminology"),
+        (include_everyday, "everyday practical situations"),
+    ) if not enabled]
+    usage_mix = ("Use the usage proportions from my answers. Allocate the word budget across the enabled "
+                 "categories before drafting, with enough distinct scenarios per category.")
+    if not excluded_focus:
+        usage_mix += (" If my answers provide no proportions, a starting mix is 45% everyday conversation/messages, "
+                      "20% professional/work contexts, 15% explanations/notes, 10% formal writing and "
+                      "10% idioms/regional/colloquial material; adapt this mix to my actual usage.")
+    else:
+        usage_mix += " Exclude these deselected categories from the planning budget: " + ", ".join(excluded_focus) + "."
     prof = profession.strip() or "(I will describe it in my answers)"
     inter = interests.strip() or "(I will describe them in my answers)"
     style_text = style.strip() or "(I will describe my usual writing style in my answers)"
     brief = _profile_lines(lang, name, script, direction, spaced, cased, dialect)
     if num_batches > 1:
+        final_batch_words = words - (num_batches - 1) * batch_words
         batch_instruction = (
-            f"- Produce the dataset in {num_batches} coherent batches of about {batch_words:,} words each "
-            f"(about {batch_words * 6 // 1000:,} KB per batch). Between batches put a single line containing only "
-            "three hyphens (---); I will concatenate the parts into one .txt file. Each batch must cover a "
-            "different mix of situations/themes while keeping the same speaker, dialect, terminology and style "
-            "consistent. Continue naturally from the previous batch without re-introducing yourself, repeating "
-            "paragraphs or reusing sentences. Do not stop with an offer to continue; keep writing batch by batch "
-            "until all batches reach the target size.")
+            f"- Produce {num_batches} coherent batches: about {batch_words:,} words in each of the first "
+            f"{num_batches - 1} batches and about {final_batch_words:,} words in the final batch. Between batches put "
+            "a single line containing only three hyphens (---); I will concatenate the parts into one .txt file. "
+            "End each batch at a complete sentence or message boundary. Preserve the same speaker, dialect and "
+            "style across batches, while rotating scenarios and topics. Maintain a private count of words already "
+            "produced and recurring phrases already covered. Continue without repeating introductions or "
+            "paragraphs; when a response limit is reached, stop at a complete boundary so I can request the next "
+            "part without losing or duplicating text.")
     else:
         batch_instruction = (
             "- If your response limit prevents you from producing the full target in one answer, continue in "
             "consecutive parts separated by a line containing only three hyphens (---), without repeating text, "
             "and without headings or commentary. I will concatenate them into one .txt file.")
-    return f"""You are helping me create a high-quality, personalized text dataset that I will import into a local, offline typing assistant. The assistant learns from ordinary running text: it estimates word frequencies, smoothed 2-, 3- and 4-word sequence probabilities (n-grams), a character-level spelling model, capitalization statistics, skip-gram associations and spelling-correction preferences from the files I import. It then uses those statistics for next-word prediction, autocompletion, autocorrection and spelling/accent restoration. Because it learns contextual sequences, the most useful dataset is natural, coherent, varied text in which words and realistic phrases appear many times in meaningful contexts.
+    return f"""Act as a writer of realistic messages and passages in my own style. Your task has two stages: an interview, then the actual contents of a plain-text training file for my local typing assistant. It learns smoothed 2-, 3- and 4-word sequence probabilities (n-grams), word frequencies, skip-gram associations, a character-level spelling model and capitalization statistics from ordinary text. Correct, representative phrases and their surrounding contexts are valuable training evidence.
 
-IMPORTANT — FIRST ASK ME QUESTIONS, THEN WAIT:
-Before writing any dataset text, ask me a concise set of numbered questions to understand me. Ask about:
-1. My languages and the language(s) I actually write in, including how often I use each one, my dialect and country/region.
-2. My profession or field of work, the tools I use, and the specialist terminology I type regularly.
-3. My interests, hobbies, topics I read about and activities in my everyday life.
-4. My writing habits: typical audiences, formality, sentence length, tone, punctuation habits, and whether I write emails, chats, notes, reports, documentation or creative text.
-5. The most common situations and expressions I type, plus any specific vocabulary, names or spelling conventions I want represented.
-6. The script, text direction, word spacing, capitalization/diacritic conventions and regional spelling I expect for {language}, if there is more than one common variety.
-Ask no more than 8 questions at a time, ask them in clear language I understand, wait for my answers, and ask brief follow-ups only if something important is missing. Confirm the language variety and writing conventions before writing. Do not generate the dataset until I have answered.
+FIRST ASK ME QUESTIONS, THEN WAIT
+Ask concise numbered questions about:
+1. My languages and the language(s) I actually write in, including regional variety and usage frequency.
+2. My profession or field of work, tools and recurring technical terminology.
+3. My interests, hobbies, topics and everyday activities.
+4. My writing habits, audiences, genres, tone, sentence lengths and formality.
+5. The most common situations and expressions I type, preferred vocabulary and spelling.
+6. Native script, word spacing, direction and capitalization/diacritic conventions.
+7. Approximate proportions of the situations I write in, including frequent requests, replies and openings or endings.
+8. Optional short anonymized examples of my own writing. Never ask for sensitive information, passwords or identifying details.
+Do not generate the dataset until I have answered. Finish the interview by asking me to end my answers with "Generate the corpus now". Once I give that instruction, the interview is complete. Use my answers immediately, skip any remaining optional questions, and produce the text file. Do not repeat the interview or announce your plan.
 
-TARGET DATASET SETTINGS:
-- Target size: about {words:,} words (approximately {kb:,} KB, about {tokens:,} tokens). Produce roughly this amount of text; a single continuous .txt file of this size is ideal (batch-separated with --- only when needed).
-- Personalization:
-  - Profession / field: {prof}
-  - Interests and topics: {inter}
-  - Writing style and habits: {style_text}
-- Language and writing-system brief:
+CORPUS SPECIFICATION
+- Target size: about {words:,} words (approximately {kb:,} KB, about {tokens:,} tokens).
+- Profession / field: {prof}
+- Interests and topics: {inter}
+- Writing style: {style_text}
 {brief}
-- Emphasise these kinds of material:
+- Enabled content categories:
 {focus_lines}
+- {usage_mix}
 
-CORPUS QUALITY — what produces the greatest measurable improvement:
-- Natural vocabulary frequency distribution: common words and function words must dominate as in real language, with a realistic long tail of less common words. Do not fill the text with rare words, buzzwords or an artificially even vocabulary.
-- Realistic grammar and syntax: varied sentence lengths and structures, natural word order, questions, responses, statements, exclamations, instructions, comparisons and clarifications; include common grammatical tendencies and collocations repeatedly in different sentences.
-- Morphological richness: natural inflections and derived forms (plurals, gender, tense/aspect, person, case, clitics, particles, comparatives, compounds) used where the language actually uses them; do not list paradigms mechanically outside sentences.
-- Expressions and register: mix common expressions, idioms, colloquial speech, regional vocabulary, formal writing, informal chat, polite/honorific forms, technical/professional language and everyday conversation in proportions that match my answers. Include uncommon expressions occasionally, never as a dominant mass.
-- Contextual relationships: repeat important phrases and collocations across different contexts and neighbouring words so the engine sees realistic 2-, 3- and 4-token sequences multiple times; vary the surrounding sentence so it learns associations rather than one memorised sentence.
-- Natural orthography: correct native punctuation, spacing, diacritics/combining marks, capitalization (or its absence), numerals, dates and quotation conventions. Keep diacritics and combining marks accurate; never drop or invent them.
-- Realistic writing scenarios: conversations, chat threads, short replies, emails, notes, reports, documentation, explanations, plans, instructions, narratives and workplace exchanges as appropriate for my answers.
-- Avoid artificial repetition, duplicated paragraphs or template sentences with one word swapped. Avoid biased or artificial vocabulary distributions (no keyword stuffing, no word lists, no dictionary entries, no frequency drills, no excessive rare words). Aim for roughly 45% everyday conversation/messages, 20% professional/work contexts, 15% explanations/notes, 10% formal writing and 10% idioms/regional/colloquial material, adjusted to what I tell you about my actual usage.
-
-AFTER I ANSWER, GENERATE TRAINING TEXT WITH THESE PROPERTIES:
-- Output ONLY the dataset text, ready to save as a UTF-8 .txt file. No titles, no markdown, no bullet lists, no headers, no numbered sections, no commentary about what you are doing, no explanations and no code fences.
-- Write rich, realistic, diverse {language} prose in the native script and variety confirmed during the interview: natural paragraphs, dialogues, conversations, email and message exchanges, notes, explanations, instructions and workplace exchanges, as appropriate for my answers.
-- Use realistic sentence lengths and varied vocabulary. Let common words, collocations, multi-word expressions and professional terms repeat naturally in different contexts so that 2-, 3- and 4-word sequences occur multiple times. Do not force repetition artificially and do not pad the text.
-- Include the specific terminology, names, places, tools and expressions from my answers, embedded in ordinary sentences rather than isolated lists. Include short contextual associations and realistic phrases a person would actually type.
-- Match my stated writing style, tone and formality while still showing some natural variety. If I write in several situations, include separate passages for each (for example messages to colleagues, personal notes, customer emails, technical descriptions, casual chats, daily plans or hobby-related writing).
-- Prefer complete, sensible, non-repetitive text over random word lists, keyword dumps, dictionary entries, repeated template sentences or artificial word-frequency drills. Every sentence should feel like something a real person could write or read.
-- Avoid factual claims that could be dangerous or misleading, and avoid invented private data about real people. Plausible everyday scenarios and general knowledge are fine.
-- Do not duplicate paragraphs or recycle the same sentence with small edits. Keep the material varied across the whole file.
+AFTER I ANSWER, OUTPUT ONLY THE CORPUS
+Output ONLY the dataset text ready to save as a UTF-8 .txt file. No titles, no markdown, no bullet lists, no numbering, no speaker labels, no introductions, no explanations or summaries. Start directly with an ordinary sentence or message about a topic from my answers. Every sentence must be something I could realistically write in my daily life. Never describe yourself, the training file, the interview, these instructions or the generation process. Do not restate my profile as prose. Use ordinary complete sentences, short messages and paragraphs in {language}. Keep the corpus non-repetitive text with the following statistical properties:
+- Natural vocabulary frequency distribution: common function words and everyday phrases should dominate, with a realistic long tail of less frequent vocabulary. Include useful longer words and terminology from different situations, avoiding both a narrow recurring vocabulary and needless rare synonyms. Allocate specialist terms according to actual usage and let them appear in meaningful contexts.
+- Context diversity: distribute the requested word budget across distinct situations and communicative intents, using short and longer passages in proportions that match my real writing. Preserve the frequent sentence openings, replies, grammatical frames and expressions I naturally use while varying their surrounding words and plausible continuations. Let useful realistic 2-, 3- and 4-token sequences recur naturally, so 2-, 3- and 4-word sequences occur multiple times in different sentences. Aim for a balance of recurring everyday contexts and vocabulary breadth while maintaining a realistic frequency distribution. Do not force repetition artificially. Include ambiguous words in distinct meanings and contexts.
+- Morphological richness: use natural inflections, derivatives, contractions, accents and compounds. Include idioms, colloquial speech, regional vocabulary and formal registers only as appropriate for my answers. Provide correctly spelled forms, capitalization and diacritics. Never intentionally insert typo/correction pairs, misspellings, definitions or artificial variants.
+- Accurate boundaries: the importer restarts its context at newlines and sentence-ending punctuation. Put independent messages and paragraphs on separate lines. Do not hard-wrap a sentence mid-line. Use native punctuation, including sentence endings. Avoid repeated labels, timestamps, URLs and boilerplate.
+- Avoid artificial repetition, duplicated sentences, minimal template substitutions and filler; no keyword stuffing, no word lists, no frequency drills. Use new text inspired by any examples I supplied, without copying identifying details.
+- Before sending each batch, silently check its actual approximate word count, category proportions, orthography, coherent sentence boundaries and diversity. Repair any repeated templates or incomplete text. In space-free scripts estimate lexical words by native segmentation without adding spaces.
 {batch_instruction}
-- If the requested length is long, continue naturally in the same file without a summary or sign-off until you reach approximately {words:,} words. Do not stop early with an offer to continue; produce the full requested amount in one response if possible, or in consecutive parts that I can concatenate directly with no headings.
+Continue until about {words:,} words have been delivered. Return plain corpus text only; when asked to continue, begin with the next new passage, never a heading or repeated introduction.
 
-Begin by asking your questions and waiting for my answers."""
+Begin with the interview if I have not already answered. After my answers, start directly with the first sentence of the corpus."""
 
 
 def prompt_summary(lang: str, target_words: int, name: str = "") -> str:

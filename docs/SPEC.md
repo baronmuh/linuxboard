@@ -8,10 +8,10 @@ LinuxBoard: local Linux IBus typing assistant (English only by default) that pre
 
 ## 2. Typing and suggestions
 
-- Disabled/private/excluded/password/non-prose contexts pass input through unchanged and do not learn (level-2 `hint`, purpose `PASSWORD`, `NUMBER`, `DIGITS`, `PHONE`, `URL`, `EMAIL`, excluded apps, terminal purposes).
+- Disabled/excluded/password/non-prose contexts pass input through unchanged and do not learn (level-2 `hint`, purpose `PASSWORD`, `NUMBER`, `DIGITS`, `PHONE`, `URL`, `EMAIL`, excluded apps, terminal purposes). Private mode retains assistance and disables learning. Diagnostic text is redacted by default and always in private or excluded contexts.
 - Completion: typing a prefix offers learned-word completions; `Space` accepts a confident inline completion when `accept_completion_on_space` and `inline_completion` are enabled, otherwise commits the typed word with one trailing space.
-- Next-word predictions are offered after a space/boundary from pooled unigram/n-gram/association statistics; `Space` never auto-inserts a next-word prediction. `Tab` enters selection mode; arrows cycle; Enter accepts; Escape cancels; click commits without stealing focus.
-- Autocorrection on Space applies only above `autocorrect_threshold` and only when `autocorrect`/relevant toggle is enabled; no-change hypothesis protects attested words. `typo_correction` and `accent_correction` select the kind of correction; corrections learn accepted/rejected preference bias.
+- Next-word predictions are offered after a space/boundary from interpolated unigram/n-gram statistics and confidence-shrunk skip-gram associations; `Space` never auto-inserts a next-word prediction. `Tab` enters selection mode; arrows cycle; Enter accepts; Escape cancels; click commits without stealing focus.
+- Autocorrection on Space applies only above `autocorrect_threshold` and only when `autocorrect`/relevant toggle is enabled; no-change hypothesis protects attested words. `typo_correction` and `accent_correction` select the kind of correction; corrections learn accepted/rejected preference bias. Observed orthographic aliases and an indexed single-edit search cover imported vocabulary, including multiple accents. Context-supported two-edit candidates are selectable suggestions; automatic correction of them requires positive learned feedback.
 - Rejected autocorrection: after an automatic correction is committed, if the user removes that corrected word and deliberately retypes the original word, LinuxBoard records an explicit rejection (correction rejected count, deliberate auto-suppression marker, positive vocabulary/context evidence for the typed original, and style counter). The same correction is not applied automatically again (other automatic corrections for that deliberate word are also suppressed); the preference persists across restarts and is reversible by manual deletion, `forget_recent`, dataset/word operations, and respects private mode. Ordinary edits or partial retyping do not count as rejection.
 - Native OS interfaces: assistance is disabled by default in launchers/panels/menus/system settings/desktop search/lock-login screens using EWMH window types, compositor process identity, XDG desktop-entry Categories, and logind LockedHint rather than app-name lists. Lock/login always stay off; non-sensitive native interfaces can be overridden per application in settings.
 - In-place editing of a committed word before the caret offers panel suggestions only and replaces exactly `edit_word` characters via IBus DeleteSurroundingText + CommitText when accepted.
@@ -24,9 +24,9 @@ LinuxBoard: local Linux IBus typing assistant (English only by default) that pre
 
 - Learning sources: accepted commits/words, n-grams (2–4 tokens), skip-gram associations, casing observations (`caps_count`/`corpus_count`), correction accepted/rejected events, style/profile counters, imported datasets, manual words, blocked words.
 - Settings gate learning (`learning.enabled`, `learn_words`, `learn_context`, `learn_corrections`, `learn_style`) and `private_mode` disables learning globally; disabled assistant also suppresses assistance/learning.
-- Recency weighting uses `advanced.recency_half_life_days`; base/personal/import weights use `advanced.base_weight`, `personal_boost`, `learning.import_weight`.
+- Recency weighting uses `advanced.recency_half_life_days` with exponential half-life decay; base/personal/import weights use `advanced.base_weight`, `personal_boost`, `learning.import_weight`. Personal unigram and completion ranking use a sample-size-scaled base prior when personal evidence exists; raw completion acceptance safeguards remain consistent with observed word counts.
 - Every learning commit writes materialized counters plus one event-record delta payload (`w/n/a/c/r/s/k`); events are reversible. `r` records deliberate rejected autocorrections in `correction_rejections`; rejected corrections update correction probabilities, context associations and personal vocabulary.
-- `forget_recent(seconds|since_ts)` reverses events in a time window; `remove_dataset(id)` removes that dataset's events and replays remaining events for exact restoration; `reset_learning` clears learned statistics while optionally keeping manual words/blocked entries; `prune_history(days)` trims rollback history while keeping counters.
+- `forget_recent(seconds|since_ts)` reverses events in a time window; `remove_dataset(id)` reverses that dataset's event contributions without replaying unrelated learning; `reset_learning` clears learned statistics while optionally keeping manual words/blocked entries; `prune_history(days)` trims rollback history while keeping counters.
 - `delete_language(lang)` removes all data/registry entries only for that language; disabling a language preserves its statistics. `delete_words/reset_word_statistics/block_word/unblock_word/manual word` are per-word operations.
 - Private file permissions (`0700` dirs, `0600` sensitive files); export/import model copies/verifies a consistent SQLite database.
 
@@ -59,7 +59,7 @@ LinuxBoard: local Linux IBus typing assistant (English only by default) that pre
 
 ## 7. Acceptance criteria (verified baseline)
 
-- Unit/contract/integration tests, CLI functional, GUI functional, panel, tray, focused-app and real E2E pass at the current LinuxBoard baseline; see `STATUS.md` and `audit/evidence/linuxboard/`.
-- Universal evaluation: 14 languages import-only with no base model; predictions, continuous commits, rollback and benchmarks per `audit/UNIVERSAL_REPORT.md` and `audit/evidence/universal/`.
-- Baseline contract snapshots: `audit/evidence/restructure/baseline/`.
+- Unit/contract/integration tests, CLI functional, GUI functional, panel, tray, focused-app and real E2E pass at the current LinuxBoard baseline; see `STATUS.md` for verification commands.
+- Universal language tests cover import-only operation, predictions, continuous commits and rollback.
+- Contract fixtures: `tests/fixtures/contracts/`.
 - Non-regression gate and known limitations: `docs/STATUS.md`.

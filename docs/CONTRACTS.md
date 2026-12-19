@@ -1,6 +1,6 @@
 # Component contracts
 
-Public contracts below are verified for LinuxBoard; golden snapshots live in `audit/evidence/linuxboard/contracts/`. Historical pre-restructure snapshots remain under `audit/evidence/restructure/baseline/` and are not used by the active contract tests.
+Public contracts below are verified for LinuxBoard. Golden fixtures live in `tests/fixtures/contracts/` and are checked by `tests/test_contracts.py`.
 
 ## 1. Configuration (`linuxboard/config.py`)
 
@@ -15,10 +15,10 @@ Public contracts below are verified for LinuxBoard; golden snapshots live in `au
 - Schema v6; table columns and indexes exactly `schema_snapshot.json` (tables: meta, words, ngrams, assoc, corrections, correction_rejections, blocked, manual_words, events, datasets, style, languages). Legacy v5 databases upgrade additively.
 - `encode_payload(dict)->bytes` (`0x00`+JSON or `0x01`+zlib); `decode_payload(bytes)->dict`; `merge_payload(dst,src)` sums deltas; `finalize_payload(dict)` emits compact lists for `n/a/c/r` and dict for `w/s/k`. `r:[[wrong,right,count]]` records deliberate auto-correction rejections and reverses exactly with forget/delete; public queries `deliberate_correction_rejections_batch(lang,wrong,rights)` and `deliberate_rejection_for_wrong(langs,wrong)`.
 - Event row: `ts, lang, source ('typing'|'import'|'correction'...), session, dataset_id, updated_at, payload`. All count deltas positive in payload; style key deltas; `k` casing counts; events exact rollback.
-- `record_event` updates materialized counters + event row in one immediate transaction; `apply_typing_update` wraps same for typing; `forget_recent(seconds=None, since_ts=None)` returns removed counts and refreshes `last_used`; `remove_dataset(id, progress=None)` removes dataset and reverses/replays; `reset_learning(keep_manual=True, keep_blocked=True)`; `prune_history(days, now=None)`.
+- `record_event` updates materialized counters + event row in one immediate transaction; `apply_typing_update` wraps same for typing; `forget_recent(seconds=None, since_ts=None)` returns removed counts and refreshes `last_used`; `remove_dataset(id, progress=None)` removes the dataset and reverses only its recorded contributions, retaining counts from pruned unrelated events; `reset_learning(keep_manual=True, keep_blocked=True)`; `prune_history(days, now=None)`.
 - Language metadata: `ensure_language(lang, name='', script='', direction='auto', continuous=-1, notes='')`, `update_language`, `language_meta`, `language_profile()` → `{meta fields..., mode, stats}`; `language_mode` returns `"word"` or `"continuous"` from override or style stats; `delete_language(lang)` removes words/ngrams/assoc/corrections/blocked/manual/style/events/datasets/languages for only that language and returns counts.
 - Datasets: `create_dataset(name,path,lang)->id`, `finish_dataset(id,bytes,tokens,words,ngrams,status='done',error=None)`, `list_datasets()`, `remove_dataset(id,progress)`.
-- Transfer: `export_to(dest)` consistent SQLite backup copy; `import_from(source)` validates/backups/restores and returns summary; `checkpoint()`; `summary(lang=None)` fields `words, ngrams, assoc, typing_events, import_events, manual_words, blocked_words, languages, ...` (see golden `engine_golden.json` summary).
+- Transfer: `export_to(dest)` consistent SQLite backup copy; `import_from(source)` stages, migrates and validates the SQLite copy before atomically restoring it and returning its summary; self-import/export is rejected; `checkpoint()`; `summary(lang=None)` fields `words, ngrams, assoc, typing_events, import_events, manual_words, blocked_words, languages, ...` (see golden `engine_golden.json` summary).
 - Permissions: personal dir 0700, db/settings/temp files 0600 where applicable.
 
 ## 3. Tokenizer (`linuxboard/tokenizer.py`)
@@ -70,7 +70,7 @@ Public contracts below are verified for LinuxBoard; golden snapshots live in `au
 
 1. No network during typing/learning or startup; the only network operations are explicit user-initiated calls from `linuxboard/update.py` (HTTPS official GitHub + SHA-256 verification; local HTTP only when explicitly enabled for tests).
 2. No raw typed text/sentence transcript stored; only model keys/counts.
-3. Password/non-prose/excluded/private/disabled contexts neither assist nor learn.
+3. Password/non-prose/excluded/disabled contexts neither assist nor learn. Private mode assists without learning. Debug traces redact text by default and in non-learning contexts; text-bearing diagnostics require explicit `LINUXBOARD_DEBUG_TEXT` in addition to `LINUXBOARD_DEBUG`.
 4. Every learned event is reversible and deletion/forget is exact (including deliberate rejection counts).
 5. English only default; base model optional; language codes validated generically.
 6. Schema and persisted format compatible across changes; migrations preserve user data. Legacy pre-LinuxBoard config/data/autostart and installed files migrate idempotently via `linuxboard/migration.py`; legacy env overrides remain honored as migration identifiers.

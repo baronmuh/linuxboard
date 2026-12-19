@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F401,F403
+from .edit_distance import _bounded_edit_distance
 
 
 class CorrectionMixin:
     @staticmethod
     def _correction_word_like(word: str) -> bool:
-        return bool(word) and any(is_letter(ch) for ch in word) and all(
-            is_letter(ch) or is_mark(ch) or ch in CONNECTORS for ch in word)
+        return (bool(word) and word == word.strip(CONNECTORS) and any(is_letter(ch) for ch in word) and all(
+            is_letter(ch) or is_mark(ch) or ch in CONNECTORS for ch in word))
 
 
     def _alphabet(self, lang: str) -> str:
@@ -35,82 +36,28 @@ class CorrectionMixin:
 
 
     def _personal_spell_model(self, lang: str):
-        try:
-            row = self.store.con.execute(
-                "SELECT COUNT(*) AS n FROM words WHERE lang=? AND (import_count+learn_count)>0",
-                (lang,)).fetchone()
-            count = int(row["n"]) if row else 0
-        except Exception:
-            count = 0
-        cached = self._personal_spell.get(lang)
-        if cached is not None and cached[0] == count:
-            return cached[1]
-        c1: dict[str, float] = defaultdict(float)
-        c2: dict[str, float] = defaultdict(float)
-        c3: dict[str, float] = defaultdict(float)
-        p2: dict[str, float] = defaultdict(float)
-        p3: dict[str, float] = defaultdict(float)
-        tot = [0.0, 0.0, 0.0]
-        try:
-            rows = self.store.con.execute(
-                "SELECT word, import_count+learn_count AS c FROM words WHERE lang=? "
-                "AND (import_count+learn_count)>0 ORDER BY c DESC LIMIT 3000", (lang,)).fetchall()
-        except Exception:
-            rows = []
-        for r in rows:
-            w = r["word"]
-            wgt = float(max(1, int(r["c"] or 1)))
-            gs = graphemes(w)
-            padded = ["^", "^"] + gs + ["$", "$"]
-            for i, ch in enumerate(padded):
-                c1[ch] += wgt
-                if i >= 1:
-                    g2 = padded[i - 1] + ch; c2[g2] += wgt; p2[padded[i - 1]] += wgt
-                if i >= 2:
-                    g3 = padded[i - 2] + padded[i - 1] + ch; c3[g3] += wgt; p3[padded[i - 2] + padded[i - 1]] += wgt
-            tot[0] += wgt * len(padded); tot[1] += wgt * (len(padded) - 1); tot[2] += wgt * (len(padded) - 2)
-        model = (c1, c2, c3, p2, p3, tuple(tot))
-        self._personal_spell[lang] = (count, model)
-        return model
+        return self.store._personal_spelling_model(lang)
 
 
-    def _spell_logprob(self, lang: str, word: str) -> float:
+    def _spell_logprob(self, lang: str, word: str, personal_model=None) -> float:
         base = self.base(lang)
         if base.total_freq > 0:
             return base.spelling_logprob(word)
-        c1, c2, c3, p2, p3, tot = self._personal_spell_model(lang)
-        if not c1 or tot[0] <= 0:
-            return 0.0
-        v = max(1, len(c1))
-        a = 0.5
-        lp = 0.0
-        n = 0
-        gs = graphemes(word.lower())
-        padded = ["^", "^"] + gs + ["$", "$"]
-        for i, ch in enumerate(padded):
-            p1 = (c1.get(ch, 0.0) + 0.1) / (tot[0] + 0.1 * v)
-            if i == 0:
-                p = p1
-            else:
-                prev = padded[i - 1]
-                p2v = (c2.get(prev + ch, 0.0) + a * p1) / (p2.get(prev, 0.0) + a)
-                if i >= 2:
-                    pref = padded[i - 2] + padded[i - 1]
-                    p = (c3.get(pref + ch, 0.0) + a * p2v) / (p3.get(pref, 0.0) + a)
-                else:
-                    p = p2v
-            lp += math.log(max(p, 1e-12))
-            n += 1
-        return lp / max(1, n)
+        model = personal_model if personal_model is not None else self._personal_spell_model(lang)
+        return model.log_probability(word)
 
 
-    def _edits1(self, word: str, lang: str) -> dict[str, float]:
-        alpha = list(dict.fromkeys(graphemes(self._alphabet(lang))))
+    def _edits1(self, word: str, lang: str, personal_lexicon=None) -> dict[str, float]:
+        base = self.base(lang)
+        lexicon = personal_lexicon if personal_lexicon is not None else self.store._personal_lexicon(lang)
+        out = lexicon.candidates(word)
+        if base.total_freq <= 0:
+            return out
+        alpha = list(dict.fromkeys(graphemes(base.alphabet())))
         units = graphemes(word)
-        out: dict[str, float] = {}
 
         def add(cand: str, cost: float):
-            if cand == word or len(cand) > 64:
+            if cand == word or len(cand) > 64 or not base.is_word(cand):
                 return
             prev = out.get(cand)
             if prev is None or cost < prev:
@@ -134,6 +81,25 @@ class CorrectionMixin:
                     continue
                 add("".join(a + [c] + b), 0.9)
         return out
+
+
+    def _contextual_multi_edit_candidates(self, typed: str, lang: str, context: list[str],
+                                          settings: dict) -> dict[str, float]:
+        typed_units = graphemes(typed)
+        maximum_distance = 2
+        if not context or len(typed_units) <= 2 * maximum_distance:
+            return {}
+        model = self._context_model(lang, context, settings)
+        contextual_words = {word for prepared, _normalizer, _confidence in model
+                            for _weight, counts, _inverse_total in prepared for word in counts
+                            if word and not word.startswith("<")}
+        candidates = {}
+        for word in contextual_words:
+            candidate_units = graphemes(word)
+            distance = _bounded_edit_distance(typed_units, candidate_units, maximum_distance)
+            if distance == maximum_distance and self._context_boost(lang, word, context, settings) > 0.0:
+                candidates[word] = float(distance)
+        return candidates
 
 
     def _word_base_score(self, lang: str, word: str, settings: dict, now: float,
@@ -164,9 +130,9 @@ class CorrectionMixin:
         now = _now()
         typed_fold = fold_key(typed)
         typed_compact = compact_key(typed)
-        typed_spell = None
-
         for lang in langs:
+            typed_spell = None
+            personal_spell = None
             base = self.base(lang)
             manual = self.store.manual_set(lang)
             blocked = self.store.blocked_set(lang)
@@ -194,24 +160,32 @@ class CorrectionMixin:
 
             if ac_on or tc_on:
                 variant_cost = VALID_VARIANT_COST if exists else VARIANT_COST
+                personal_lexicon = self.store._personal_lexicon(lang)
                 seen_alias = set()
                 if ac_on:
-                    for w, _f, _caps, _corp in base.alias_variants(0, typed_fold, 16):
-                        if w != typed:
-                            add_cand(w, variant_cost, "accent")
-                            seen_alias.add(w)
-                if tc_on or ac_on:
-                    for w, _f, _caps, _corp in base.alias_variants(1, typed_compact, 16):
-                        if w == typed or w in seen_alias:
-                            continue
-                        if fold_key(w) == typed_fold:
-                            if ac_on:
-                                add_cand(w, variant_cost, "accent")
-                        elif tc_on:
-                            add_cand(w, variant_cost + 0.1, "contraction")
+                    accent_variants = {word for word, *_evidence in base.alias_variants(0, typed_fold, 16)}
+                    accent_variants.update(personal_lexicon.aliases(typed, include_plain=not exists))
+                    if not exists and base.is_word(typed_fold):
+                        accent_variants.add(typed_fold)
+                    for word in sorted(accent_variants):
+                        if word != typed:
+                            add_cand(word, variant_cost, "accent")
+                            seen_alias.add(word)
+                compact_variants = {word for word, *_evidence in base.alias_variants(1, typed_compact, 16)}
+                compact_variants.update(personal_lexicon.aliases(typed, compact=True, include_plain=not exists))
+                if not exists and base.is_word(typed_compact):
+                    compact_variants.add(typed_compact)
+                for word in sorted(compact_variants):
+                    if word == typed or word in seen_alias:
+                        continue
+                    if fold_key(word) == typed_fold:
+                        if ac_on:
+                            add_cand(word, variant_cost, "accent")
+                    elif tc_on:
+                        add_cand(word, variant_cost + 0.1, "contraction")
 
             if tc_on and not exists:
-                for w, cost in self._edits1(typed, lang).items():
+                for w, cost in self._edits1(typed, lang, personal_lexicon).items():
                     if w == typed:
                         continue
                     wf = fold_key(w)
@@ -224,6 +198,16 @@ class CorrectionMixin:
                     else:
                         add_cand(w, cost, "typo")
 
+            if tc_on and not exists and not cands:
+                for word, cost in self._contextual_multi_edit_candidates(typed, lang, context, settings).items():
+                    if fold_key(word) == typed_fold:
+                        if ac_on:
+                            add_cand(word, VARIANT_COST, "accent")
+                    elif compact_key(word) == typed_compact:
+                        add_cand(word, VARIANT_COST + 0.1, "contraction")
+                    else:
+                        add_cand(word, cost, "typo")
+
             if typed == typed.lower() and self._correction_word_like(typed):
                 cap_prob, cap_ev = self._case_probability(lang, typed, settings)
                 if cap_ev >= CAP_MIN_EVIDENCE and cap_prob >= CAP_MIN_PROB:
@@ -233,18 +217,15 @@ class CorrectionMixin:
                 continue
             allw = list(cands.keys())
             lookup_words = allw + ([typed] if typed not in cands else [])
-            pers = self.store.words_counts_batch(lang, lookup_words)
-            for w in lookup_words:
-                imp, learn, last = pers.get(w, (0, 0, 0))
-                self._counts_cache[(lang, w, self._cache_version)] = (int(imp), int(learn), int(last))
-            biases = self.store.correction_bias_batch(lang, typed, allw)
-            deliberate = self.store.deliberate_correction_rejections_batch(lang, typed, allw)
+            candidate_statistics = self.store._correction_candidate_statistics(lang, typed, lookup_words)
+            for word, statistics in candidate_statistics.items():
+                self._counts_cache[(lang, word, self._cache_version)] = statistics[:3]
             prelim: list[dict] = []
             for w, meta in cands.items():
                 if w in blocked:
                     continue
                 info = base.word_info(w)
-                imp, learn, last = pers.get(w, (0, 0, 0))
+                imp, learn, last, acc, rej, delib = candidate_statistics[w]
                 is_manual = w in manual
                 if not info and not (imp or learn) and not is_manual:
                     continue
@@ -254,16 +235,17 @@ class CorrectionMixin:
                     continue
                 if meta["why"] == "capitalization":
                     freq = max(freq, self._word_base_score(lang, typed, settings, now, manual=manual))
-                acc, rej = biases.get(w, (0, 0))
-                delib = deliberate.get(w, 0)
-                auto_ok = delib == 0 and not (rej >= 2 and acc == 0)
+                auto_ok = (delib == 0 and not (rej >= 2 and acc == 0)
+                           and (meta["cost"] < 2.0 or acc > rej))
                 bias = 0.25 * min(acc, 8) - 0.22 * min(rej, 8)
                 if typed_spell is None:
-                    typed_spell = self._spell_logprob(lang, typed)
-                spell_diff = self._spell_logprob(lang, w) - typed_spell if w != typed else 0.0
+                    if base.total_freq <= 0:
+                        personal_spell = self._personal_spell_model(lang)
+                    typed_spell = self._spell_logprob(lang, typed, personal_spell)
+                spell_diff = self._spell_logprob(lang, w, personal_spell) - typed_spell if w != typed else 0.0
                 base_score = (math.log1p(max(0.0, freq))
                               - EDIT_WEIGHT * meta["cost"]
-                              + CHAR_WEIGHT * spell_diff
+                              + (CHAR_WEIGHT if base.total_freq > 0 else PERSONAL_CHAR_WEIGHT) * spell_diff
                               + bias)
                 if meta["why"] == "capitalization":
                     p = min(max(float(meta.get("cap_prob", 0.9)), 1e-4), 1.0 - 1e-4)
@@ -273,11 +255,12 @@ class CorrectionMixin:
                                "freq": float(freq), "bias": float(bias),
                                "accepted": acc, "rejected": rej, "base": bool(info),
                                "deliberate_rejected": delib, "auto_ok": bool(auto_ok)})
+            if context:
+                for candidate in prelim:
+                    boost = max(0.0, min(4.0, self._context_boost(lang, candidate["word"], context, settings)))
+                    candidate["score"] += CONTEXT_WEIGHT * boost
             prelim.sort(key=lambda c: c["score"], reverse=True)
             for ent in prelim[:12]:
-                if context:
-                    boost = max(0.0, min(4.0, self._context_boost(lang, ent["word"], context, settings)))
-                    ent["score"] += CONTEXT_WEIGHT * boost
                 prev = pool.get(ent["word"])
                 if prev is None or ent["score"] > prev["score"]:
                     pool[ent["word"]] = ent
@@ -295,7 +278,7 @@ class CorrectionMixin:
                 or settings.get("typo_correction", True)):
             return []
         self.sync(settings)
-        key = ("corr", typed, tuple(context[-4:]), tuple(langs), sentence_start, self._cache_version)
+        key = ("corr", buffer, tuple(context[-4:]), tuple(langs), sentence_start, primary, self._cache_version)
         cached = self._correction_cache.get(key)
         if cached is not None:
             return [dict(c) for c in cached[:limit]]
@@ -303,6 +286,8 @@ class CorrectionMixin:
         pool, keep_best = self._collect_correction_candidates(
             typed, langs, settings, context, ctx_lang, sentence_start)
         if not pool:
+            if len(self._correction_cache) >= 300:
+                self._correction_cache.clear()
             self._correction_cache[key] = []
             return []
         scored = sorted(pool.values(), key=lambda c: c["score"], reverse=True)[:12]

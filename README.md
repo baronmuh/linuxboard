@@ -27,7 +27,7 @@ LinuxBoard adds smart word completion, next-word suggestions and autocorrection 
 
 - A Linux desktop using **IBus** (standard on GNOME, Zorin, Ubuntu, Fedora, and most desktops).
 - Python 3.10 or newer.
-- PyGObject with GTK 4, libadwaita, Pango and IBus GI bindings.
+- PyGObject with GTK 4, GTK 3 (suggestion panel and tray), libadwaita, Pango and IBus GI bindings.
 - X11 or Wayland. The settings app, typing, predictions, learning and shortcuts work on both. The optional floating suggestion bar is drawn directly on X11; on Wayland the desktop's native IBus suggestion popup is used instead.
 
 ## Installation
@@ -41,20 +41,20 @@ Installing does **not** need `root` after the system packages below are installe
 ```bash
 sudo apt update
 sudo apt install -y python3 python3-gi python3-gi-cairo \
-  gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-pango-1.0 \
+  gir1.2-gtk-4.0 gir1.2-gtk-3.0 gir1.2-adw-1 gir1.2-pango-1.0 \
   gir1.2-ibus-1.0 ibus ibus-gtk4 fonts-cantarell
 ```
 
 **Fedora**
 
 ```bash
-sudo dnf install -y python3-gobject gtk4 libadwaita ibus ibus-gtk4
+sudo dnf install -y python3-gobject gtk4 gtk3 libadwaita ibus ibus-gtk4
 ```
 
 **Arch Linux / Manjaro**
 
 ```bash
-sudo pacman -S --needed python-gobject gtk4 libadwaita ibus
+sudo pacman -S --needed python-gobject gtk4 gtk3 libadwaita ibus
 ```
 
 ### 2. Download the project
@@ -227,7 +227,6 @@ Technical documentation lives in the repository:
 - [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — feature → files → tests map.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — architectural decisions and rationale.
 - [`docs/STATUS.md`](docs/STATUS.md) — verified status, limitations and backlog.
-- [`audit/`](audit/README.md) — reproducible evidence, benchmarks and audit history.
 
 Run the test suites from a clone:
 
@@ -244,7 +243,7 @@ bash tests/e2e/run_e2e.sh
 - Accuracy on very small training corpora for morphologically rich languages (Korean, Turkish, Hindi) is modest; more text improves results.
 - The X11 suggestion overlay layout for right-to-left languages has not been visually verified in this environment, although RTL text is handled logically.
 - Continuous-script mode predicts the next character but does not retroactively autocorrect already-committed characters.
-- Third-party AI compliance with the dataset-generation prompt cannot be tested offline; the prompt's guidance is based on corpus-quality experiments included in `audit/`.
+- Generated corpus quality depends on the chosen AI model and the user profile.
 - Wayland, Qt, Electron and browser integration were not all end-to-end tested in this environment; X11 E2E tests are included.
 - On Wayland, session lock/login detection uses the standard logind `LockedHint`, but IBus does not expose the focused application ID for native Wayland windows; automatic native-interface detection for those windows relies on X11 EWMH and desktop-entry categories. Manual exclusions/overrides remain available.
 - The update mechanism is verified against a local HTTP release server for success, checksum failure, interrupted recovery and rollback, and against the published GitHub release for real release metadata and artifact verification.

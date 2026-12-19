@@ -43,6 +43,18 @@ class StatisticsMixin:
         return cached
 
 
+    def _unigram_base_weight(self, lang: str, settings: dict) -> float:
+        base_weight = self._base_weight(settings)
+        base_total = self.base(lang).total_freq
+        if BASE_PRIOR_MULTIPLIER <= 0.0 or not base_weight or base_total <= 0.0:
+            return base_weight
+        imported_total, learned_total = self._unigram_total(lang)
+        if imported_total * self._import_weight(settings) + learned_total * self._personal_boost(settings) <= 0:
+            return base_weight
+        prior_mass = BASE_PRIOR_MULTIPLIER * math.sqrt(base_total)
+        return base_weight * min(1.0, prior_mass / base_total)
+
+
     def _unigram_model(self, lang: str, settings: dict):
         key = (lang, self._cache_version)
         cached = self._unigram_models.get(key)
@@ -50,7 +62,7 @@ class StatisticsMixin:
             return cached
         base = self.bases.get(lang) or self.base(lang)
         imp_total, learn_total = self._unigram_total(lang)
-        bw = self._base_weight(settings)
+        bw = self._unigram_base_weight(lang, settings)
         iw = self._import_weight(settings)
         pb = self._personal_boost(settings)
         bt = base.total_freq
@@ -158,6 +170,8 @@ class StatisticsMixin:
             sources.append((sw_imp, imp_counts, imp_eff_total, float(max(1, len(imp_counts)))))
             total_eff += sw_imp * imp_eff_total
         if not sources:
+            if len(self._ctx_cache) >= 600:
+                self._ctx_cache.clear()
             self._ctx_cache[key] = None
             return None
         weight_sum = sum(s[0] for s in sources)
