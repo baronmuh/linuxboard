@@ -65,3 +65,51 @@ class ExactDatasetRemovalTests(unittest.TestCase):
                 self.assertEqual(len(store.list_datasets()), 1)
             finally:
                 store.close()
+
+
+class ConcurrentDatasetRemovalTests(unittest.TestCase):
+    def test_removed_running_dataset_cannot_write_or_finish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "personal.db"
+            import_store = PersonalStore(database_path)
+            removal_store = PersonalStore(database_path)
+            try:
+                import_store.ensure_language("en")
+                dataset_id = import_store.create_dataset("import.txt", "import.txt", "en")
+                import_store.record_event("en", "import", {"w": {"imported": 1}}, dataset_id=dataset_id)
+                removal_store.remove_dataset(dataset_id)
+                with self.assertRaises(KeyError):
+                    import_store.record_event("en", "import", {"w": {"orphan": 1}}, dataset_id=dataset_id)
+                with self.assertRaises(KeyError):
+                    import_store.finish_dataset(dataset_id, 10, 2, 2, 0)
+                self.assertEqual(import_store.word_counts("en", "imported"), (0, 0))
+                self.assertEqual(import_store.word_counts("en", "orphan"), (0, 0))
+                self.assertEqual(import_store.list_datasets(), [])
+                self.assertEqual(import_store.con.execute("SELECT COUNT(*) FROM events WHERE dataset_id=?", (dataset_id,)).fetchone()[0], 0)
+            finally:
+                removal_store.close()
+                import_store.close()
+
+    def test_import_reports_removal_by_another_connection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory_path = Path(directory)
+            import_store = PersonalStore(directory_path / "personal.db")
+            removal_store = PersonalStore(directory_path / "personal.db")
+            corpus_path = directory_path / "corpus.txt"
+            corpus_path.write_text("temporary learning from a removed corpus. " * 300, encoding="utf-8")
+            removed_datasets = []
+            def remove_after_batch(progress):
+                if progress["stage"] == "importing" and not removed_datasets:
+                    dataset_id = removal_store.list_datasets()[0]["id"]
+                    removal_store.remove_dataset(dataset_id)
+                    removed_datasets.append(dataset_id)
+            try:
+                with self.assertRaises(KeyError):
+                    import_text_file(corpus_path, "en", import_store, batch_tokens=10, progress=remove_after_batch)
+                self.assertTrue(removed_datasets)
+                self.assertEqual(import_store.list_datasets(), [])
+                self.assertEqual(import_store.word_counts("en", "temporary"), (0, 0))
+                self.assertEqual(import_store.summary("en")["words"], 0)
+            finally:
+                removal_store.close()
+                import_store.close()

@@ -137,6 +137,10 @@ class LedgerMixin:
         payload = finalize_payload(payload)
         previous_total_changes = self.con.total_changes
         with self.transaction():
+            if dataset_id is not None:
+                dataset = self.con.execute("SELECT lang FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+                if dataset is None or dataset["lang"] != lang:
+                    raise KeyError(f"dataset {dataset_id} is no longer available for {lang}")
             self._apply_payload(lang, payload, source, ts)
             cur = self.con.execute(
                 "INSERT INTO events(ts,lang,source,session,dataset_id,payload) VALUES(?,?,?,?,?,?)",

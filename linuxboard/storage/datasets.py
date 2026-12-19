@@ -17,9 +17,11 @@ class DatasetMixin:
     def finish_dataset(self, dataset_id: int, bytes_: int, tokens: int, words_learned: int,
                        ngrams_learned: int, status: str = "done", error: str | None = None) -> None:
         with self.transaction():
-            self.con.execute(
+            updated_dataset = self.con.execute(
                 "UPDATE datasets SET bytes=?, tokens=?, words_learned=?, ngrams_learned=?, status=?, error=? WHERE id=?",
                 (bytes_, tokens, words_learned, ngrams_learned, status, error, dataset_id))
+            if updated_dataset.rowcount == 0:
+                raise KeyError(f"dataset {dataset_id} is no longer available")
 
 
     def list_datasets(self) -> list[dict]:
